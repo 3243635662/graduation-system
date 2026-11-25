@@ -1,17 +1,29 @@
 import { PermissionCode } from '@graduation/shared'
-import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common'
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
+import { Body, Controller, Get, Param, Patch, Query, Req, Res, UseGuards } from '@nestjs/common'
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger'
 import type { SchemaObject } from '@nestjs/swagger'
+import type { Request, Response } from 'express'
 
 import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
 import { ApiSuccessResponse } from '../../common/decorators/api-success-response.decorator.js'
 import { validationIssuesSchema } from '../../common/openapi/validation-issues.schema.js'
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator.js'
+import { RateLimitGuard } from '../../common/rate-limit/rate-limit.guard.js'
 import { idParamSchema, type IdParam } from '../../common/schemas/id-param.schema.js'
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
 import { AccessTokenGuard } from '../auth/guards/access-token.guard.js'
 import type { AuthUserContext } from '../auth/types/auth-user.type.js'
 import { PermissionsGuard } from '../rbac/authorization/permissions.guard.js'
 import { RequirePermissions } from '../rbac/authorization/require-permissions.decorator.js'
+import { AvatarStorageService } from './avatar-storage.service.js'
+import { streamMultipartAvatar } from './streaming/multipart-avatar.stream.js'
 import {
   updateMyProfileSchema,
   updateUserAccountSchema,
@@ -89,7 +101,10 @@ const userItemSchema: SchemaObject = {
 @UseGuards(AccessTokenGuard, PermissionsGuard)
 @RequirePermissions(PermissionCode.USER_READ)
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly avatarStorageService: AvatarStorageService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -149,6 +164,69 @@ export class UsersController {
     @Body({ schema: updateMyProfileSchema }) body: UpdateMyProfileBody,
   ) {
     return this.usersService.updateMyProfile(authUser.userId, body)
+  }
+
+  /**
+   * 流式上传个人头像至第三方图床并更新当前用户 avatarUrl。
+   */
+  @Patch('me/avatar')
+  @RequirePermissions()
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    message: '头像上传过于频繁，请稍后再试',
+    keyBy: (req) =>
+      `avatar:${(req as Request & { user?: AuthUserContext }).user?.userId ?? req.ip ?? 'unknown'}`,
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['image'],
+      properties: {
+        image: {
+          type: 'string',
+          format: 'binary',
+          description: '头像图片（JPEG/PNG/WebP，最大 2MB）',
+        },
+      },
+    },
+  })
+  @ApiOperation({
+    summary: '流式上传个人头像',
+    description:
+      '接收 multipart/form-data 图片流，校验 Magic Bytes 后流式转发至 img.scdn.io 并更新本人头像。',
+  })
+  @ApiSuccessResponse({ description: '上传成功', dataSchema: { type: 'object' } })
+  @ApiErrorResponse({ status: 400, code: 40001, message: '请求参数校验失败' })
+  @ApiErrorResponse({ status: 401, code: 40101, message: '未登录或登录状态已失效' })
+  @ApiErrorResponse({ status: 413, code: 41300, message: '头像文件大小不能超过 2MB' })
+  @ApiErrorResponse({
+    status: 415,
+    code: 41500,
+    message: '仅支持 JPEG、PNG 或 WebP 格式的图片文件',
+  })
+  @ApiErrorResponse({ status: 429, code: 42900, message: '头像上传过于频繁，请稍后再试' })
+  @ApiErrorResponse({ status: 503, code: 50300, message: '图床服务暂时不可用，请稍后重试' })
+  async uploadMyAvatar(
+    @CurrentUser() authUser: AuthUserContext,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const uploaded = await streamMultipartAvatar({
+      req,
+      res,
+      onValidatedStream: ({ stream, format, filename, signal }) =>
+        this.avatarStorageService.uploadStream({
+          stream,
+          filename,
+          mimeType: format.mimeType,
+          signal,
+        }),
+    })
+
+    return this.usersService.updateMyAvatar(authUser.userId, uploaded.url)
   }
 
   @Patch(':id')

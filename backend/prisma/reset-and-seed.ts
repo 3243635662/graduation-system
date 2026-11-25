@@ -250,7 +250,7 @@ const STAFF: readonly StaffSeed[] = [
   {
     email: 'teacher.se01@demo.local',
     realName: '陈浩',
-    employeeNo: 'T2026001',
+    employeeNo: 'A2026005',
     positionName: '副教授',
     organizationCode: 'SE',
     teacher: {
@@ -263,7 +263,7 @@ const STAFF: readonly StaffSeed[] = [
   {
     email: 'teacher.se02@demo.local',
     realName: '刘静',
-    employeeNo: 'T2026002',
+    employeeNo: 'A2026006',
     positionName: '讲师',
     organizationCode: 'SE',
     teacher: {
@@ -276,7 +276,7 @@ const STAFF: readonly StaffSeed[] = [
   {
     email: 'teacher.cse01@demo.local',
     realName: '赵明远',
-    employeeNo: 'T2026003',
+    employeeNo: 'A2026007',
     positionName: '副教授',
     organizationCode: 'CSE',
     teacher: {
@@ -289,7 +289,7 @@ const STAFF: readonly StaffSeed[] = [
   {
     email: 'teacher.ba01@demo.local',
     realName: '王丽',
-    employeeNo: 'T2026004',
+    employeeNo: 'A2026008',
     positionName: '讲师',
     organizationCode: 'BA',
     teacher: {
@@ -302,7 +302,7 @@ const STAFF: readonly StaffSeed[] = [
   {
     email: 'teacher.ba02@demo.local',
     realName: '张磊',
-    employeeNo: 'T2026005',
+    employeeNo: 'A2026009',
     positionName: '讲师',
     organizationCode: 'BA',
     teacher: {
@@ -315,7 +315,7 @@ const STAFF: readonly StaffSeed[] = [
   {
     email: 'teacher.cs01@demo.local',
     realName: '杨帆',
-    employeeNo: 'T2026006',
+    employeeNo: 'A2026010',
     positionName: '教授',
     organizationCode: 'CS',
     teacher: { teacherNo: 'T2026006', title: '教授', professionalInfo: '数据库系统与信息管理' },

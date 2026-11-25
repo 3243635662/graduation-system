@@ -232,6 +232,11 @@ export class UsersService {
     return this.applyProfileUpdate(userId, input)
   }
 
+  /** 更新本人头像地址（仅在图床上传成功并返回合法 URL 后调用） */
+  async updateMyAvatar(userId: string, avatarUrl: string) {
+    return this.applyProfileUpdate(userId, { avatarUrl })
+  }
+
   /** 管理员修改账号：先做可见性校验，再更新状态与公共资料 */
   async updateAccount(actorId: string, userId: string, input: UpdateUserAccountBody) {
     await this.findOne(actorId, userId)

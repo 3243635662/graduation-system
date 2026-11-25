@@ -61,7 +61,7 @@ backend/
 │   ├── migrations/
 │   ├── schema.prisma
 │   ├── seed.ts
-│   └── seed.dev-org.ts
+│   └── reset-and-seed.ts
 ├── src/
 │   ├── common/
 │   ├── modules/
@@ -1220,13 +1220,13 @@ Seed 分为系统基础 Seed 和开发演示 Seed。
 
 超级管理员凭据必须来自环境变量/安全配置，例如初始用户名与强密码；不得硬编码真实密码或默认弱密码。不得在日志输出凭据。
 
-## 17.2 开发演示 Seed（`seed.dev-org.ts`）
+## 17.2 开发演示 Seed（`reset-and-seed.ts`）
 
-单独生成演示院系、专业、班级、学生、教师、工作人员和测试批次数据。
+通过 `pnpm --filter backend reset:demo-data` 显式重建演示院系、专业、班级、学生、教师、工作人员与角色分配数据。
 
-开发演示 Seed 不得在生产环境默认执行。
+该脚本仅用于本地或演示环境，不得在生产环境执行。
 
-两个 Seed 都必须幂等：多次执行不会重复创建学校、角色、权限、菜单、用户或组织节点。
+系统基础 Seed 与演示 Seed 都必须可安全初始化；演示 Seed 可重复执行以恢复同一套演示数据。
 
 ---
 

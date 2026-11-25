@@ -107,6 +107,30 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /**
+   * 上传个人头像并同步最新用户信息
+   */
+  async function uploadAvatar(
+    file: File,
+    options?: usersApi.UploadAvatarOptions,
+  ): Promise<AuthUser> {
+    const nextUser = await usersApi.uploadMyAvatar(file, options)
+    if (user.value) {
+      user.value = {
+        ...user.value,
+        ...nextUser,
+      }
+    } else {
+      user.value = nextUser
+    }
+
+    try {
+      return await fetchMe()
+    } catch {
+      return user.value as AuthUser
+    }
+  }
+
+  /**
    * 通过邮箱验证码修改/重置密码
    *
    * 密码修改成功后后端会销毁会话，前端主动清理 Session，引导用户重新登录。
@@ -172,6 +196,7 @@ export const useAuthStore = defineStore('auth', () => {
     fetchMe,
     setUser,
     updateProfile,
+    uploadAvatar,
     resetPassword,
     initialize,
   }

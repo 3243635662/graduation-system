@@ -80,6 +80,14 @@ export function unbindEmail(input: UnbindEmailInput): Promise<{ email: null }> {
   })
 }
 
+/** 取消换绑：已解绑时由服务端恢复原邮箱 */
+export function cancelEmailChange(input: UnbindEmailInput): Promise<AuthUser> {
+  return apiRequest<AuthUser>('/auth/email-change/cancel', {
+    method: 'POST',
+    body: input,
+  })
+}
+
 /** 换绑第三步：向新邮箱发送验证码 */
 export function sendBindEmailCode(input: SendBindEmailCodeInput): Promise<SendEmailCodeResult> {
   return apiRequest<SendEmailCodeResult>('/auth/email-codes/bind-email', {

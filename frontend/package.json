@@ -53,6 +53,7 @@
     "@unovis/vue": "^1.7.1",
     "@vueuse/core": "^15.0.0",
     "@vueuse/integrations": "^15.0.0",
+    "axios": "^1.21.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.4.0",
     "dayjs": "^1.11.23",

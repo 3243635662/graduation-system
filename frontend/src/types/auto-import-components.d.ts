@@ -399,5 +399,7 @@ declare module 'vue' {
     UiTooltipContent: typeof import('./../components/ui/tooltip/TooltipContent.vue')['default']
     UiTooltipProvider: typeof import('./../components/ui/tooltip/TooltipProvider.vue')['default']
     UiTooltipTrigger: typeof import('./../components/ui/tooltip/TooltipTrigger.vue')['default']
+    UserAvatar: typeof import('./../components/user-avatar.vue')['default']
+    UserIdentifier: typeof import('./../components/user-identifier.vue')['default']
   }
 }

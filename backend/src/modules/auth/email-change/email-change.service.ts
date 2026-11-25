@@ -67,7 +67,7 @@ export class EmailChangeService {
   ): Promise<{ changeToken: string; expiresIn: number }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { status: true, passwordHash: true },
+      select: { status: true, passwordHash: true, email: true, emailVerifiedAt: true },
     })
 
     if (!user) {
@@ -91,6 +91,8 @@ export class EmailChangeService {
       await client.hSet(key, {
         tokenDigest: hashEmailChangeToken(this.pepper, changeToken),
         stage: STAGE_PENDING_UNBIND,
+        oldEmail: user.email ?? '',
+        oldEmailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? '',
       })
       await client.expire(key, EMAIL_CHANGE_TTL_SECONDS)
     })
@@ -160,6 +162,33 @@ export class EmailChangeService {
       }
 
       throw error
+    }
+
+    await this.runRedis((client) => client.del(key))
+
+    return this.authService.getMe({ userId, sessionId: '' })
+  }
+
+  /**
+   * 中途取消：清理令牌；如果已经解绑，则恢复原邮箱，避免账号停在未绑定状态。
+   */
+  async cancel(userId: string, changeToken: string): Promise<AuthUser> {
+    const key = this.buildKey(userId)
+    const record = await this.runRedis((client) => client.hGetAll(key))
+    const stage = await this.assertToken(key, changeToken)
+
+    const oldEmail = record['oldEmail'] ?? ''
+    if (stage === STAGE_UNBOUND && oldEmail) {
+      const verifiedAt = record['oldEmailVerifiedAt']
+      const parsedDate = verifiedAt ? new Date(verifiedAt) : null
+
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          email: oldEmail,
+          emailVerifiedAt: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null,
+        },
+      })
     }
 
     await this.runRedis((client) => client.del(key))

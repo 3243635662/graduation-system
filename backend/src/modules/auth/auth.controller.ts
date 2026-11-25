@@ -340,6 +340,25 @@ export class AuthController {
     return this.emailChangeService.unbind(authUser.userId, body.changeToken)
   }
 
+  /** 中途取消换绑：清理令牌，已解绑时恢复原邮箱 */
+  @Post('email-change/cancel')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AccessTokenGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: '取消换绑邮箱',
+    description: '若原邮箱已解绑则恢复原邮箱；无论何种阶段都会使换绑令牌失效。',
+  })
+  @ApiSuccessResponse({ description: '换绑已取消', dataSchema: authUserSchema })
+  @ApiErrorResponse({ status: 400, code: 40014, message: '身份验证已过期，请重新验证当前密码' })
+  @ApiErrorResponse({ status: 400, code: 40015, message: '身份验证令牌无效' })
+  async cancelEmailChange(
+    @Body({ schema: unbindEmailSchema }) body: UnbindEmailInput,
+    @CurrentUser() authUser: AuthUserContext,
+  ): Promise<AuthUser> {
+    return this.emailChangeService.cancel(authUser.userId, body.changeToken)
+  }
+
   /** 换绑第三步：向新邮箱发送验证码 */
   @Post('email-codes/bind-email')
   @HttpCode(HttpStatus.OK)

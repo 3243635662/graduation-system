@@ -94,6 +94,27 @@ export const authUserSchema: SchemaObject = {
       description: '当前有效角色的功能权限编码并集，仅用于前端控制入口可见性',
       items: { type: 'string', example: 'student:profile:read' },
     },
+    studentNo: {
+      type: 'string',
+      nullable: true,
+      description: '学号，仅学生档案存在',
+      example: '2024001001',
+    },
+    employeeNo: {
+      type: 'string',
+      nullable: true,
+      description: '工作人员工号，管理员、辅导员、教师等通用',
+      example: 'A2026001',
+    },
+    teacherNo: {
+      type: 'string',
+      nullable: true,
+      description: '教师号，仅具备教师身份时存在',
+      example: 'T2026001',
+    },
+    className: { type: 'string', nullable: true, description: '学生所在班级名称' },
+    organizationName: { type: 'string', nullable: true, description: '工作人员正式归属组织' },
+    title: { type: 'string', nullable: true, description: '教师职称' },
   },
 }
 

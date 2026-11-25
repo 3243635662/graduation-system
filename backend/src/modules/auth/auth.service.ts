@@ -43,6 +43,7 @@ interface UserProfileRecord {
     class?: { name: string } | null
   } | null
   personnelProfile?: {
+    employeeNo?: string | null
     primaryOrganization?: { name: string } | null
     teacherProfile?: {
       teacherNo: string
@@ -169,6 +170,7 @@ function toAuthUser(
     permissions,
     studentNo: user.studentProfile?.studentNo ?? null,
     className: user.studentProfile?.class?.name ?? null,
+    employeeNo: user.personnelProfile?.employeeNo ?? null,
     teacherNo: user.personnelProfile?.teacherProfile?.teacherNo ?? null,
     title: user.personnelProfile?.teacherProfile?.title ?? null,
     organizationName: user.personnelProfile?.primaryOrganization?.name ?? null,
@@ -194,6 +196,7 @@ const userProfileSelect = {
   },
   personnelProfile: {
     select: {
+      employeeNo: true,
       primaryOrganization: {
         select: {
           name: true,

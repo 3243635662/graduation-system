@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +14,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import UserAvatar from '@/components/user-avatar.vue'
 import { useAuth } from '@/composables/use-auth'
 import { useAuthStore } from '@/stores/auth'
 import { ChevronsUpDownIcon, LogOutIcon, UserRoundIcon } from '@lucide/vue'
@@ -62,10 +62,13 @@ const avatarFallback = computed(() => {
             size="lg"
             class="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           >
-            <Avatar class="size-8 rounded-lg">
-              <AvatarImage :src="avatarUrl" :alt="displayName" />
-              <AvatarFallback class="rounded-lg text-xs">{{ avatarFallback }}</AvatarFallback>
-            </Avatar>
+            <UserAvatar
+              :src="avatarUrl"
+              :alt="displayName"
+              :fallback="avatarFallback"
+              class="size-8 rounded-lg"
+              fallback-class="rounded-lg text-xs"
+            />
             <div class="grid flex-1 text-sm leading-tight text-left">
               <span class="font-semibold truncate">{{ displayName }}</span>
               <span class="text-xs truncate">{{ roleText }}</span>
@@ -82,10 +85,13 @@ const avatarFallback = computed(() => {
         >
           <DropdownMenuLabel class="p-0 font-normal">
             <div class="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-              <Avatar class="size-8 rounded-lg">
-                <AvatarImage :src="avatarUrl" :alt="displayName" />
-                <AvatarFallback class="rounded-lg text-xs">{{ avatarFallback }}</AvatarFallback>
-              </Avatar>
+              <UserAvatar
+                :src="avatarUrl"
+                :alt="displayName"
+                :fallback="avatarFallback"
+                class="size-8 rounded-lg"
+                fallback-class="rounded-lg text-xs"
+              />
               <div class="grid flex-1 text-sm leading-tight text-left">
                 <span class="font-semibold truncate">{{ displayName }}</span>
                 <span v-if="email" class="text-xs truncate text-muted-foreground">{{ email }}</span>

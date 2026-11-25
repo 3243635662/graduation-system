@@ -47,6 +47,8 @@ export interface AuthUser {
   permissions: string[]
   studentNo?: string | null
   className?: string | null
+  /** 工作人员统一档案中的工号（管理员、辅导员、教师均可拥有） */
+  employeeNo?: string | null
   teacherNo?: string | null
   title?: string | null
   organizationName?: string | null

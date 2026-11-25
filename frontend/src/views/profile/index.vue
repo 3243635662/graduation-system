@@ -9,7 +9,6 @@
 import { BasicPage } from '@/components/global-layout'
 import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,12 +32,15 @@ import {
   StepperTrigger,
 } from '@/components/ui/stepper'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import UserAvatar from '@/components/user-avatar.vue'
+import UserIdentifier from '@/components/user-identifier.vue'
 import { useEmailCode } from '@/composables/use-email-code'
 import { useSubmitAction } from '@/composables/use-submit-action'
 import { USER_STATUS_LABEL, USER_STATUS_TONE } from '@/constants/rbac-labels'
 import { ApiError } from '@/lib/api-response'
 import {
   bindEmail,
+  cancelEmailChange,
   sendBindEmailCode,
   sendResetPasswordCode,
   unbindEmail,
@@ -48,6 +50,7 @@ import { useAuthStore } from '@/stores/auth'
 import {
   bindEmailSchema,
   emailChangePasswordSchema,
+  profileFieldSchemas,
   profileSchema,
   resetPasswordSchema,
   sendEmailCodeSchema,
@@ -57,8 +60,8 @@ import type { UpdateMyProfileInput } from '@graduation/shared'
 import {
   AlertCircleIcon,
   ArrowRightIcon,
+  CameraIcon,
   CheckCircle2Icon,
-  CopyIcon,
   EyeIcon,
   EyeOffIcon,
   KeyRoundIcon,
@@ -70,8 +73,11 @@ import {
   RotateCcwIcon,
   SaveIcon,
   ShieldCheckIcon,
+  UploadIcon,
   UserRoundIcon,
+  XIcon,
 } from '@lucide/vue'
+import { isCancel } from 'axios'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -124,6 +130,108 @@ const bindSent = bindCode.sent
 const realName = ref('')
 const phone = ref('')
 const avatarUrl = ref('')
+const profileTouched = ref({ realName: false, phone: false, avatarUrl: false })
+const profileSubmitted = ref(false)
+const avatarLoadFailed = ref(false)
+let suppressUserSync = false
+
+// ── 头像流式上传 ────────────────────────────────────────
+const AVATAR_ACCEPTED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+const AVATAR_MAX_BYTES = 2 * 1024 * 1024
+const avatarFileInput = ref<HTMLInputElement | null>(null)
+const uploadingAvatar = ref(false)
+const avatarUploadProgress = ref(0)
+const localAvatarPreview = ref('')
+let avatarAbortController: AbortController | null = null
+
+function clearLocalAvatarPreview(): void {
+  if (localAvatarPreview.value) {
+    URL.revokeObjectURL(localAvatarPreview.value)
+    localAvatarPreview.value = ''
+  }
+}
+
+function triggerAvatarPicker(): void {
+  if (uploadingAvatar.value) return
+  avatarFileInput.value?.click()
+}
+
+function cancelAvatarUpload(): void {
+  if (!uploadingAvatar.value || !avatarAbortController) return
+  avatarAbortController.abort()
+}
+
+async function handleAvatarFileChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+
+  if (!file || uploadingAvatar.value) return
+
+  if (!AVATAR_ACCEPTED_TYPES.has(file.type)) {
+    toast.error('仅支持 JPEG、PNG 或 WebP 格式的图片')
+    return
+  }
+
+  if (file.size > AVATAR_MAX_BYTES) {
+    toast.error('头像文件大小不能超过 2MB')
+    return
+  }
+
+  clearLocalAvatarPreview()
+  localAvatarPreview.value = URL.createObjectURL(file)
+  avatarLoadFailed.value = false
+  uploadingAvatar.value = true
+  avatarUploadProgress.value = 0
+
+  const controller = new AbortController()
+  avatarAbortController = controller
+
+  try {
+    const updatedUser = await authStore.uploadAvatar(file, {
+      signal: controller.signal,
+      onProgress: (percent) => {
+        avatarUploadProgress.value = percent
+      },
+    })
+    avatarUrl.value = updatedUser.avatarUrl ?? ''
+    toast.success('头像上传成功')
+  } catch (error) {
+    if (isCancel(error)) {
+      toast.info('已取消头像上传')
+    } else {
+      const msg = error instanceof Error ? error.message : '头像上传失败，请稍后重试'
+      toast.error(msg)
+    }
+  } finally {
+    uploadingAvatar.value = false
+    avatarUploadProgress.value = 0
+    avatarAbortController = null
+    clearLocalAvatarPreview()
+  }
+}
+
+type ProfileField = keyof typeof profileFieldSchemas
+
+function resetProfileFormMeta(): void {
+  profileTouched.value = { realName: false, phone: false, avatarUrl: false }
+  profileSubmitted.value = false
+  avatarLoadFailed.value = false
+}
+
+function hydrateProfileForm(): void {
+  const u = authStore.user
+  if (!u) return
+
+  realName.value = u.realName ?? ''
+  phone.value = u.phone ?? ''
+  avatarUrl.value = u.avatarUrl ?? ''
+  resetProfileFormMeta()
+}
+
+function markTouched(field: ProfileField): void {
+  profileTouched.value[field] = true
+}
 
 // ── 修改密码表单 ────────────────────────────────────────
 const pwdCodeValue = ref('')
@@ -149,101 +257,44 @@ const tokenSecondsLeft = computed(() =>
   tokenExpiresAt.value ? Math.max(0, Math.ceil((tokenExpiresAt.value - nowTs.value) / 1000)) : 0,
 )
 
-// ── 复制状态微动效 ──────────────────────────────────────
-const copied = ref(false)
-let copyTimer: ReturnType<typeof setTimeout> | null = null
-
-// ── 身份编号识别（学号 / 工号 / 系统编号） ───────────────
-const userIdentifier = computed(() => {
-  const u = authStore.user
-  if (!u) {
-    return {
-      label: '编号',
-      value: '—',
-      secondary: null,
-      copyLabel: '编号',
-      canCopy: false,
-      isPlaceholder: false,
-      fullCopyValue: '',
-    }
-  }
-
-  const isStudentRole = u.roles?.some((r) => r.code === 'STUDENT' || r.name.includes('学生'))
-  const isTeacherRole = u.roles?.some(
-    (r) => r.code === 'TEACHER' || r.name.includes('教师') || r.name.includes('导师'),
-  )
-
-  if (u.studentNo || isStudentRole) {
-    const hasNo = Boolean(u.studentNo)
-    return {
-      label: '学号',
-      value: u.studentNo || '未录入学号',
-      secondary: u.className || (hasNo ? '学生档案' : '请联系教务管理员录入学籍'),
-      copyLabel: '学号',
-      canCopy: hasNo,
-      isPlaceholder: !hasNo,
-      fullCopyValue: u.studentNo || '',
-    }
-  }
-
-  if (u.teacherNo || isTeacherRole) {
-    const hasNo = Boolean(u.teacherNo)
-    const parts = [u.organizationName, u.title].filter(Boolean)
-    return {
-      label: '工号',
-      value: u.teacherNo || '未录入工号',
-      secondary:
-        parts.length > 0 ? parts.join(' · ') : hasNo ? '教工档案' : '请联系管理员录入人事档案',
-      copyLabel: '工号',
-      canCopy: hasNo,
-      isPlaceholder: !hasNo,
-      fullCopyValue: u.teacherNo || '',
-    }
-  }
-
-  const roleNames = u.roles?.map((r) => r.name).join(' · ') || '系统账号'
-  const shortId = u.id ? `${u.id.slice(0, 8)}...` : '—'
-  return {
-    label: '账号标识',
-    value: shortId,
-    secondary: roleNames,
-    copyLabel: '用户编号',
-    canCopy: Boolean(u.id),
-    isPlaceholder: false,
-    fullCopyValue: u.id,
-  }
-})
-
-async function copyIdentifier() {
-  const item = userIdentifier.value
-  if (!item.canCopy) {
-    toast.info(`${item.label}暂未录入，无法复制`)
-    return
-  }
-  const textToCopy = item.fullCopyValue || item.value
-  if (!textToCopy || textToCopy === '—') return
-  try {
-    await navigator.clipboard.writeText(textToCopy)
-    copied.value = true
-    if (copyTimer) clearTimeout(copyTimer)
-    copyTimer = setTimeout(() => {
-      copied.value = false
-    }, 1800)
-    toast.success(`${item.copyLabel}已复制`)
-  } catch {
-    toast.error('复制失败，请手动选择复制')
-  }
-}
-
 async function handleRefreshUser() {
-  await submitRefreshUser(() => authStore.fetchMe(), {
-    success: '已同步最新档案与角色信息',
-  })
+  const preserveEdits = isDirty.value
+  if (preserveEdits) toast.info('当前有未保存的修改，仅同步账号与角色信息，表单内容已保留')
+
+  suppressUserSync = true
+
+  try {
+    await submitRefreshUser(() => authStore.fetchMe(), {
+      success: '已同步最新档案与角色信息',
+    })
+  } finally {
+    suppressUserSync = false
+    if (!preserveEdits) hydrateProfileForm()
+  }
 }
 
 function formatMsg(msg: string) {
   return te(msg) ? t(msg) : msg
 }
+
+function fieldError(field: ProfileField): string {
+  const values = { realName: realName.value, phone: phone.value, avatarUrl: avatarUrl.value }
+  const value = values[field]
+  const result = profileFieldSchemas[field].safeParse(value)
+
+  if (result.success) return ''
+
+  // 没输入、或没失焦且未提交过时保持安静，避免打扰用户
+  if (!profileSubmitted.value && (value.trim() === '' || !profileTouched.value[field])) return ''
+
+  return formatMsg(result.error.issues[0]?.message ?? '')
+}
+
+const realNameError = computed(() => fieldError('realName'))
+const phoneError = computed(() => fieldError('phone'))
+const avatarUrlError = computed(() => fieldError('avatarUrl'))
+
+if (authStore.user) hydrateProfileForm()
 
 onMounted(async () => {
   try {
@@ -251,19 +302,8 @@ onMounted(async () => {
   } catch {
     /* silent */
   }
+  if (!isDirty.value) hydrateProfileForm()
 })
-
-watch(
-  () => authStore.user,
-  (u) => {
-    if (u) {
-      realName.value = u.realName ?? ''
-      phone.value = u.phone ?? ''
-      avatarUrl.value = u.avatarUrl ?? ''
-    }
-  },
-  { immediate: true },
-)
 
 watch(newEmail, () => {
   bindCodeValue.value = ''
@@ -271,15 +311,18 @@ watch(newEmail, () => {
 })
 
 onUnmounted(() => {
-  if (copyTimer) clearTimeout(copyTimer)
   clearChangeTimers()
+  avatarAbortController?.abort()
+  clearLocalAvatarPreview()
 })
 
 // ── 资料预览与脏检查 ────────────────────────────────────
 const previewName = computed(
   () => realName.value.trim() || authStore.user?.realName || '未设置姓名',
 )
-const previewAvatar = computed(() => avatarUrl.value.trim() || authStore.user?.avatarUrl || '')
+const previewAvatar = computed(
+  () => localAvatarPreview.value || avatarUrl.value.trim() || authStore.user?.avatarUrl || '',
+)
 const avatarFallback = computed(() => {
   const n = previewName.value
   if (!n || n === '未设置姓名') return 'U'
@@ -290,6 +333,15 @@ const isDirty = computed(
     realName.value !== (authStore.user?.realName ?? '') ||
     phone.value !== (authStore.user?.phone ?? '') ||
     avatarUrl.value !== (authStore.user?.avatarUrl ?? ''),
+)
+
+// 用户正在编辑时不覆盖表单；手动刷新/拉取资料时由对应流程显式同步
+watch(
+  () => authStore.user,
+  () => {
+    if (suppressUserSync || isDirty.value) return
+    hydrateProfileForm()
+  },
 )
 
 // ── 修改密码 ────────────────────────────────────────────
@@ -354,7 +406,9 @@ function clearChangeTimers(): void {
   tokenExpiresAt.value = 0
 }
 
-function resetEmailChangeFlow(message?: string): void {
+async function resetEmailChangeFlow(message?: string): Promise<void> {
+  const token = emailChangeToken.value
+
   clearChangeTimers()
   emailChangeToken.value = ''
   currentPassword.value = ''
@@ -364,6 +418,19 @@ function resetEmailChangeFlow(message?: string): void {
   bindCode.reset()
   emailStep.value = 1
   if (message) toast.info(message)
+
+  // 令牌还在时通知服务端清理；已解绑的情况下服务端会一并恢复原邮箱
+  if (token) {
+    try {
+      const user = await cancelEmailChange({ changeToken: token })
+      authStore.setUser(user)
+      toast.success(
+        user.email ? '已取消换绑，原邮箱已恢复' : '换绑已取消，当前邮箱仍未绑定，请重新完成绑定',
+      )
+    } catch {
+      // 令牌过期或已失效时无需额外处理，前端状态已经回到第一步
+    }
+  }
 }
 
 function startChangeTimers(seconds: number): void {
@@ -381,13 +448,13 @@ function startChangeTimers(seconds: number): void {
 
 // ── 操作 ────────────────────────────────────────────────
 function handleReset() {
-  realName.value = authStore.user?.realName ?? ''
-  phone.value = authStore.user?.phone ?? ''
-  avatarUrl.value = authStore.user?.avatarUrl ?? ''
+  hydrateProfileForm()
   toast.info('已还原为保存的数据')
 }
 
 async function handleSaveProfile() {
+  profileSubmitted.value = true
+
   const parsed = profileSchema.safeParse({
     realName: realName.value,
     phone: phone.value,
@@ -398,11 +465,12 @@ async function handleSaveProfile() {
     return
   }
   const payload: UpdateMyProfileInput = {
-    ...(parsed.data.realName ? { realName: parsed.data.realName } : {}),
+    realName: parsed.data.realName,
     phone: parsed.data.phone || null,
     avatarUrl: parsed.data.avatarUrl || null,
   }
   await submitProfile(() => authStore.updateProfile(payload), { success: '个人资料已保存' })
+  resetProfileFormMeta()
 }
 
 async function handleSendCode() {
@@ -530,20 +598,46 @@ async function handleBindEmail() {
 
 <template>
   <BasicPage title="个人中心" description="集中管理个人资料、登录密码与绑定邮箱。">
-    <div class="flex max-w-5xl flex-col gap-6">
+    <div class="flex w-full flex-col gap-6">
       <!-- 顶部身份名片 -->
       <Card class="border shadow-xs">
         <CardContent class="p-5">
           <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div class="flex min-w-0 items-center gap-4">
-              <Avatar class="size-14 shrink-0 rounded-full ring-1 ring-border">
-                <AvatarImage :src="previewAvatar" :alt="previewName" class="object-cover" />
-                <AvatarFallback
-                  class="bg-primary/10 text-sm font-semibold text-primary dark:bg-primary/20"
+              <div class="relative shrink-0">
+                <input
+                  ref="avatarFileInput"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  class="hidden"
+                  @change="handleAvatarFileChange"
+                />
+                <button
+                  type="button"
+                  class="group relative block rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  :class="uploadingAvatar ? 'cursor-wait' : 'cursor-pointer'"
+                  :disabled="uploadingAvatar"
+                  :title="
+                    uploadingAvatar ? '头像上传中…' : '点击上传新头像（JPEG/PNG/WebP，最大 2MB）'
+                  "
+                  @click="triggerAvatarPicker"
                 >
-                  {{ avatarFallback }}
-                </AvatarFallback>
-              </Avatar>
+                  <UserAvatar
+                    :src="previewAvatar"
+                    :alt="previewName"
+                    :fallback="avatarFallback"
+                    class="size-14 shrink-0 rounded-full ring-1 ring-border"
+                    fallback-class="bg-primary/10 text-sm font-semibold text-primary dark:bg-primary/20"
+                  />
+                  <span
+                    class="absolute inset-0 flex items-center justify-center rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                    :class="{ 'opacity-100': uploadingAvatar }"
+                  >
+                    <Spinner v-if="uploadingAvatar" class="size-4 text-white" />
+                    <CameraIcon v-else class="size-4" />
+                  </span>
+                </button>
+              </div>
 
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
@@ -595,42 +689,9 @@ async function handleBindEmail() {
               class="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 pt-3 sm:justify-end sm:border-0 sm:pt-0"
             >
               <div
-                class="flex flex-col items-start justify-center rounded-lg border bg-muted/30 px-3 py-1.5 transition-colors hover:bg-muted/50 sm:items-end sm:text-right"
+                class="rounded-lg border bg-muted/30 px-3 py-1.5 transition-colors hover:bg-muted/50"
               >
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[11px] font-medium text-muted-foreground">{{
-                    userIdentifier.label
-                  }}</span>
-                  <span
-                    class="font-mono text-xs font-semibold tracking-tight"
-                    :class="
-                      userIdentifier.isPlaceholder
-                        ? 'font-normal italic text-muted-foreground'
-                        : 'text-foreground'
-                    "
-                    >{{ userIdentifier.value }}</span
-                  >
-                  <Button
-                    v-if="userIdentifier.canCopy"
-                    variant="ghost"
-                    size="icon"
-                    class="ml-0.5 size-5 cursor-pointer text-muted-foreground transition-transform hover:text-foreground active:scale-90"
-                    :title="`复制${userIdentifier.copyLabel}`"
-                    @click="copyIdentifier"
-                  >
-                    <CheckCircle2Icon
-                      v-if="copied"
-                      class="size-3.5 text-emerald-600 dark:text-emerald-400"
-                    />
-                    <CopyIcon v-else class="size-3.5" />
-                  </Button>
-                </div>
-                <span
-                  v-if="userIdentifier.secondary"
-                  class="mt-0.5 text-[10px] font-normal tracking-tight text-muted-foreground/80"
-                >
-                  {{ userIdentifier.secondary }}
-                </span>
+                <UserIdentifier :user="currentUser" />
               </div>
 
               <Button
@@ -669,8 +730,20 @@ async function handleBindEmail() {
               <Label for="f-name" class="text-xs font-medium">
                 真实姓名 <span class="ml-0.5 text-destructive">*</span>
               </Label>
-              <Input id="f-name" v-model="realName" placeholder="与学籍 / 人事档案一致" />
-              <p class="text-[11px] text-muted-foreground">用于课题申报、论文评审与记录署名。</p>
+              <Input
+                id="f-name"
+                v-model="realName"
+                placeholder="与学籍 / 人事档案一致"
+                :aria-invalid="Boolean(realNameError)"
+                @blur="markTouched('realName')"
+              />
+              <p v-if="realNameError" class="flex items-center gap-1 text-[11px] text-destructive">
+                <AlertCircleIcon class="size-3 shrink-0" />
+                {{ realNameError }}
+              </p>
+              <p v-else class="text-[11px] text-muted-foreground">
+                用于课题申报、论文评审与记录署名。
+              </p>
             </div>
 
             <div class="flex flex-col gap-1.5">
@@ -681,22 +754,101 @@ async function handleBindEmail() {
                 <PhoneIcon
                   class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                 />
-                <Input id="f-phone" v-model="phone" placeholder="13800000000" class="pl-8" />
+                <Input
+                  id="f-phone"
+                  v-model="phone"
+                  placeholder="13800000000"
+                  class="pl-8"
+                  :aria-invalid="Boolean(phoneError)"
+                  @blur="markTouched('phone')"
+                />
               </div>
-              <p class="text-[11px] text-muted-foreground">留空保存即可解绑手机号。</p>
+              <p v-if="phoneError" class="flex items-center gap-1 text-[11px] text-destructive">
+                <AlertCircleIcon class="size-3 shrink-0" />
+                {{ phoneError }}
+              </p>
+              <p v-else class="text-[11px] text-muted-foreground">留空保存即可解绑手机号。</p>
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <Label for="f-avatar" class="text-xs font-medium">
-                头像链接 <span class="ml-1 font-normal text-muted-foreground">（选填）</span>
-              </Label>
-              <Input
-                id="f-avatar"
-                v-model="avatarUrl"
-                placeholder="https://..."
-                class="font-mono text-xs"
-              />
-              <p class="text-[11px] text-muted-foreground">
+              <div class="flex items-center justify-between">
+                <Label for="f-avatar" class="text-xs font-medium">
+                  头像链接
+                  <span class="ml-1 font-normal text-muted-foreground">（选填，支持手动修改）</span>
+                </Label>
+                <div class="flex items-center gap-1.5">
+                  <Button
+                    v-if="uploadingAvatar"
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="h-6 cursor-pointer gap-1 px-2 text-[11px] text-destructive hover:text-destructive"
+                    @click="cancelAvatarUpload"
+                  >
+                    <XIcon class="size-3" />
+                    取消上传 ({{ avatarUploadProgress }}%)
+                  </Button>
+                  <Button
+                    v-else
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="h-6 cursor-pointer gap-1 px-2 text-[11px]"
+                    @click="triggerAvatarPicker"
+                  >
+                    <UploadIcon class="size-3" />
+                    上传图片
+                  </Button>
+                </div>
+              </div>
+              <div
+                v-if="uploadingAvatar"
+                class="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                role="progressbar"
+                :aria-valuenow="avatarUploadProgress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
+                <div
+                  class="h-full bg-primary transition-all duration-150"
+                  :style="{ width: `${avatarUploadProgress}%` }"
+                />
+              </div>
+              <div class="relative">
+                <Input
+                  id="f-avatar"
+                  v-model="avatarUrl"
+                  placeholder="https://..."
+                  class="pr-12 font-mono text-xs"
+                  :disabled="uploadingAvatar"
+                  :aria-invalid="Boolean(avatarUrlError) || avatarLoadFailed"
+                  @input="avatarLoadFailed = false"
+                  @blur="markTouched('avatarUrl')"
+                />
+                <div class="absolute right-1 top-1/2 -translate-y-1/2">
+                  <UserAvatar
+                    :src="previewAvatar"
+                    alt="头像预览"
+                    :fallback="avatarFallback"
+                    class="size-8 rounded-md border bg-muted"
+                    fallback-class="rounded-md text-[10px] font-medium text-muted-foreground"
+                    @load="avatarLoadFailed = false"
+                    @error="avatarLoadFailed = true"
+                  />
+                </div>
+              </div>
+              <p v-if="avatarUrlError" class="flex items-center gap-1 text-[11px] text-destructive">
+                <AlertCircleIcon class="size-3 shrink-0" />
+                {{ avatarUrlError }}
+              </p>
+              <p
+                v-else-if="avatarLoadFailed"
+                class="flex items-center gap-1 text-[11px] text-destructive"
+              >
+                <AlertCircleIcon class="size-3 shrink-0" />
+                头像链接无法加载，请检查地址是否正确。
+              </p>
+              <p v-else class="text-[11px] text-muted-foreground">
                 支持标准 http(s) 图片链接，留空则自动生成首字头像。
               </p>
             </div>
@@ -951,7 +1103,11 @@ async function handleBindEmail() {
                     :step="item.step"
                     class="min-w-0 flex-1"
                   >
-                    <StepperTrigger class="w-full">
+                    <StepperTrigger
+                      class="pointer-events-none w-full"
+                      aria-disabled="true"
+                      tabindex="-1"
+                    >
                       <StepperIndicator class="size-7 text-[11px]">{{
                         item.step
                       }}</StepperIndicator>

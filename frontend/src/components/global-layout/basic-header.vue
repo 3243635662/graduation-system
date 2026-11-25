@@ -10,7 +10,7 @@ defineProps<LayoutHeaderProps>()
   <header
     :class="
       cn(
-        'flex flex-col md:flex-row gap-2 justify-between py-2',
+        'flex w-full min-w-0 flex-col md:flex-row gap-2 justify-between py-2',
         sticky ? 'sticky top-14 z-40 bg-background' : '',
       )
     "

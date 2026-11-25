@@ -1,8 +1,18 @@
+import { API_BASE_URL, API_TIMEOUT } from '@/constants/app-config'
+import { getAccessToken } from '@/lib/access-token'
 import { apiRequest } from '@/lib/api-client'
+import { ApiError, unwrapApiResponse } from '@/lib/api-response'
 import { toQueryParams } from '@/lib/query'
+import type { ApiResponse, ApiValidationIssue } from '@/services/types/response.type'
 import type { AuthUser, PaginatedData, UpdateMyProfileInput } from '@graduation/shared'
+import axios, { isAxiosError, isCancel } from 'axios'
 
 import type { UserAccountItem, UserListQuery } from '../types/rbac.type'
+
+export interface UploadAvatarOptions {
+  onProgress?: (percent: number) => void
+  signal?: AbortSignal
+}
 
 /**
  * 用户账号接口
@@ -27,4 +37,49 @@ export function updateMyProfile(input: UpdateMyProfileInput): Promise<AuthUser> 
     method: 'PATCH',
     body: input,
   })
+}
+
+/**
+ * 使用 Axios + FormData 上传个人头像至本站 NestJS 接口（流式转发至 img.scdn.io）。
+ * 支持上传进度回调与 AbortSignal 取消请求。
+ */
+export async function uploadMyAvatar(
+  file: File,
+  options: UploadAvatarOptions = {},
+): Promise<AuthUser> {
+  const formData = new FormData()
+  formData.append('image', file)
+
+  const token = getAccessToken()
+
+  try {
+    const response = await axios.patch<ApiResponse<AuthUser>>('/users/me/avatar', formData, {
+      baseURL: API_BASE_URL,
+      timeout: Math.max(API_TIMEOUT ?? 5000, 25_000),
+      withCredentials: true,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      signal: options.signal,
+      onUploadProgress: (event) => {
+        if (!options.onProgress || !event.total) return
+        const percent = Math.min(100, Math.round((event.loaded / event.total) * 100))
+        options.onProgress(percent)
+      },
+    })
+
+    return unwrapApiResponse(response.data)
+  } catch (error) {
+    if (isCancel(error)) {
+      throw error
+    }
+
+    if (isAxiosError(error) && error.response?.data) {
+      const body = error.response.data as Partial<ApiResponse<unknown>>
+      if (typeof body.code === 'number' && typeof body.message === 'string') {
+        const issues = Array.isArray(body.data) ? (body.data as ApiValidationIssue[]) : []
+        throw new ApiError(body.code, body.message, issues, error.response.status)
+      }
+    }
+
+    throw error
+  }
 }

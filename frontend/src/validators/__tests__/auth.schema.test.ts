@@ -168,8 +168,13 @@ describe('auth schemas', () => {
   })
 
   describe('profileSchema', () => {
-    it('允许全部留空（表示不修改/清空）', () => {
-      expect(profileSchema.safeParse({ realName: '', phone: '', avatarUrl: '' }).success).toBe(true)
+    it('真实姓名必填，手机号与头像地址可以留空', () => {
+      expect(profileSchema.safeParse({ realName: '', phone: '', avatarUrl: '' }).success).toBe(
+        false,
+      )
+      expect(profileSchema.safeParse({ realName: '张三', phone: '', avatarUrl: '' }).success).toBe(
+        true,
+      )
     })
 
     it('校验手机号与头像地址格式', () => {
