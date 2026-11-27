@@ -116,7 +116,6 @@ export interface LoginInput {
 export interface UpdateMyProfileInput {
   realName?: string
   phone?: string | null
-  avatarUrl?: string | null
 }
 
 /**

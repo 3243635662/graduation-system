@@ -168,29 +168,20 @@ describe('auth schemas', () => {
   })
 
   describe('profileSchema', () => {
-    it('真实姓名必填，手机号与头像地址可以留空', () => {
-      expect(profileSchema.safeParse({ realName: '', phone: '', avatarUrl: '' }).success).toBe(
-        false,
-      )
-      expect(profileSchema.safeParse({ realName: '张三', phone: '', avatarUrl: '' }).success).toBe(
-        true,
-      )
+    it('真实姓名必填，手机号可以留空', () => {
+      expect(profileSchema.safeParse({ realName: '', phone: '' }).success).toBe(false)
+      expect(profileSchema.safeParse({ realName: '张三', phone: '' }).success).toBe(true)
     })
 
-    it('校验手机号与头像地址格式', () => {
-      expect(
-        profileSchema.safeParse({ realName: '张三', phone: 'abc', avatarUrl: '' }).success,
-      ).toBe(false)
-      expect(
-        profileSchema.safeParse({ realName: '张三', phone: '', avatarUrl: 'ftp://a.png' }).success,
-      ).toBe(false)
+    it('校验手机号格式，并忽略传入的头像地址字段', () => {
+      expect(profileSchema.safeParse({ realName: '张三', phone: 'abc' }).success).toBe(false)
       expect(
         profileSchema.safeParse({
           realName: '张三',
           phone: '13800000000',
           avatarUrl: 'https://cdn.example.com/a.png',
-        }).success,
-      ).toBe(true)
+        }),
+      ).toEqual({ success: true, data: { realName: '张三', phone: '13800000000' } })
     })
   })
 })

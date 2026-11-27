@@ -225,8 +225,8 @@ export class UsersService {
   /**
    * 修改本人公共资料。
    *
-   * 只允许真名、手机号与头像；学号、工号、班级与正式组织归属
-   * 必须通过各自的档案接口变更，避免绕过历史记录。
+   * 只允许真名与手机号；头像必须通过上传图片接口变更。
+   * 学号、工号、班级与正式组织归属必须通过各自的档案接口变更，避免绕过历史记录。
    */
   async updateMyProfile(userId: string, input: UpdateMyProfileBody) {
     return this.applyProfileUpdate(userId, input)

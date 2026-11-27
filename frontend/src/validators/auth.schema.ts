@@ -132,7 +132,7 @@ export type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>
  * 个人资料表单校验
  *
  * 真实姓名必填且与后端 realNameSchema 对齐；
- * 手机号与头像地址选填，留空表示解绑/清空。
+ * 手机号选填，留空表示解绑/清空。头像只能通过上传图片修改。
  */
 const optionalPhoneSchema = z
   .string()
@@ -141,23 +141,14 @@ const optionalPhoneSchema = z
     message: 'validation.phoneFormat',
   })
 
-const optionalAvatarSchema = z
-  .string()
-  .trim()
-  .refine((value) => value === '' || /^https?:\/\/\S+$/i.test(value), {
-    message: 'validation.avatarUrlFormat',
-  })
-
 export const profileSchema = z.object({
   realName: realNameSchema,
   phone: optionalPhoneSchema,
-  avatarUrl: optionalAvatarSchema,
 })
 
 export const profileFieldSchemas = {
   realName: realNameSchema,
   phone: optionalPhoneSchema,
-  avatarUrl: optionalAvatarSchema,
 } as const
 
 export type ProfileFormValues = z.infer<typeof profileSchema>

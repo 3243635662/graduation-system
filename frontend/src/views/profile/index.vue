@@ -129,13 +129,11 @@ const bindSent = bindCode.sent
 // ── 个人资料表单 ────────────────────────────────────────
 const realName = ref('')
 const phone = ref('')
-const avatarUrl = ref('')
-const profileTouched = ref({ realName: false, phone: false, avatarUrl: false })
+const profileTouched = ref({ realName: false, phone: false })
 const profileSubmitted = ref(false)
-const avatarLoadFailed = ref(false)
 let suppressUserSync = false
 
-// ── 头像流式上传 ────────────────────────────────────────
+// ── 头像流式上传（仅支持照片文件，不接受外链 URL） ──────
 const AVATAR_ACCEPTED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const AVATAR_MAX_BYTES = 2 * 1024 * 1024
 const avatarFileInput = ref<HTMLInputElement | null>(null)
@@ -180,7 +178,6 @@ async function handleAvatarFileChange(event: Event): Promise<void> {
 
   clearLocalAvatarPreview()
   localAvatarPreview.value = URL.createObjectURL(file)
-  avatarLoadFailed.value = false
   uploadingAvatar.value = true
   avatarUploadProgress.value = 0
 
@@ -188,13 +185,12 @@ async function handleAvatarFileChange(event: Event): Promise<void> {
   avatarAbortController = controller
 
   try {
-    const updatedUser = await authStore.uploadAvatar(file, {
+    await authStore.uploadAvatar(file, {
       signal: controller.signal,
       onProgress: (percent) => {
         avatarUploadProgress.value = percent
       },
     })
-    avatarUrl.value = updatedUser.avatarUrl ?? ''
     toast.success('头像上传成功')
   } catch (error) {
     if (isCancel(error)) {
@@ -214,9 +210,8 @@ async function handleAvatarFileChange(event: Event): Promise<void> {
 type ProfileField = keyof typeof profileFieldSchemas
 
 function resetProfileFormMeta(): void {
-  profileTouched.value = { realName: false, phone: false, avatarUrl: false }
+  profileTouched.value = { realName: false, phone: false }
   profileSubmitted.value = false
-  avatarLoadFailed.value = false
 }
 
 function hydrateProfileForm(): void {
@@ -225,7 +220,6 @@ function hydrateProfileForm(): void {
 
   realName.value = u.realName ?? ''
   phone.value = u.phone ?? ''
-  avatarUrl.value = u.avatarUrl ?? ''
   resetProfileFormMeta()
 }
 
@@ -278,7 +272,7 @@ function formatMsg(msg: string) {
 }
 
 function fieldError(field: ProfileField): string {
-  const values = { realName: realName.value, phone: phone.value, avatarUrl: avatarUrl.value }
+  const values = { realName: realName.value, phone: phone.value }
   const value = values[field]
   const result = profileFieldSchemas[field].safeParse(value)
 
@@ -292,7 +286,6 @@ function fieldError(field: ProfileField): string {
 
 const realNameError = computed(() => fieldError('realName'))
 const phoneError = computed(() => fieldError('phone'))
-const avatarUrlError = computed(() => fieldError('avatarUrl'))
 
 if (authStore.user) hydrateProfileForm()
 
@@ -320,9 +313,7 @@ onUnmounted(() => {
 const previewName = computed(
   () => realName.value.trim() || authStore.user?.realName || '未设置姓名',
 )
-const previewAvatar = computed(
-  () => localAvatarPreview.value || avatarUrl.value.trim() || authStore.user?.avatarUrl || '',
-)
+const previewAvatar = computed(() => localAvatarPreview.value || authStore.user?.avatarUrl || '')
 const avatarFallback = computed(() => {
   const n = previewName.value
   if (!n || n === '未设置姓名') return 'U'
@@ -331,8 +322,7 @@ const avatarFallback = computed(() => {
 const isDirty = computed(
   () =>
     realName.value !== (authStore.user?.realName ?? '') ||
-    phone.value !== (authStore.user?.phone ?? '') ||
-    avatarUrl.value !== (authStore.user?.avatarUrl ?? ''),
+    phone.value !== (authStore.user?.phone ?? ''),
 )
 
 // 用户正在编辑时不覆盖表单；手动刷新/拉取资料时由对应流程显式同步
@@ -458,7 +448,6 @@ async function handleSaveProfile() {
   const parsed = profileSchema.safeParse({
     realName: realName.value,
     phone: phone.value,
-    avatarUrl: avatarUrl.value,
   })
   if (!parsed.success) {
     toast.error(formatMsg(firstIssueMessage(parsed.error)))
@@ -467,7 +456,6 @@ async function handleSaveProfile() {
   const payload: UpdateMyProfileInput = {
     realName: parsed.data.realName,
     phone: parsed.data.phone || null,
-    avatarUrl: parsed.data.avatarUrl || null,
   }
   await submitProfile(() => authStore.updateProfile(payload), { success: '个人资料已保存' })
   resetProfileFormMeta()
@@ -772,10 +760,7 @@ async function handleBindEmail() {
 
             <div class="flex flex-col gap-1.5">
               <div class="flex items-center justify-between">
-                <Label for="f-avatar" class="text-xs font-medium">
-                  头像链接
-                  <span class="ml-1 font-normal text-muted-foreground">（选填，支持手动修改）</span>
-                </Label>
+                <Label class="text-xs font-medium">头像</Label>
                 <div class="flex items-center gap-1.5">
                   <Button
                     v-if="uploadingAvatar"
@@ -814,42 +799,17 @@ async function handleBindEmail() {
                   :style="{ width: `${avatarUploadProgress}%` }"
                 />
               </div>
-              <div class="relative">
-                <Input
-                  id="f-avatar"
-                  v-model="avatarUrl"
-                  placeholder="https://..."
-                  class="pr-12 font-mono text-xs"
-                  :disabled="uploadingAvatar"
-                  :aria-invalid="Boolean(avatarUrlError) || avatarLoadFailed"
-                  @input="avatarLoadFailed = false"
-                  @blur="markTouched('avatarUrl')"
+              <div class="relative py-1">
+                <UserAvatar
+                  :src="previewAvatar"
+                  alt="头像预览"
+                  :fallback="avatarFallback"
+                  class="size-14 rounded-md border bg-muted ring-1 ring-border"
+                  fallback-class="rounded-md text-xs font-medium text-muted-foreground"
                 />
-                <div class="absolute right-1 top-1/2 -translate-y-1/2">
-                  <UserAvatar
-                    :src="previewAvatar"
-                    alt="头像预览"
-                    :fallback="avatarFallback"
-                    class="size-8 rounded-md border bg-muted"
-                    fallback-class="rounded-md text-[10px] font-medium text-muted-foreground"
-                    @load="avatarLoadFailed = false"
-                    @error="avatarLoadFailed = true"
-                  />
-                </div>
               </div>
-              <p v-if="avatarUrlError" class="flex items-center gap-1 text-[11px] text-destructive">
-                <AlertCircleIcon class="size-3 shrink-0" />
-                {{ avatarUrlError }}
-              </p>
-              <p
-                v-else-if="avatarLoadFailed"
-                class="flex items-center gap-1 text-[11px] text-destructive"
-              >
-                <AlertCircleIcon class="size-3 shrink-0" />
-                头像链接无法加载，请检查地址是否正确。
-              </p>
-              <p v-else class="text-[11px] text-muted-foreground">
-                支持标准 http(s) 图片链接，留空则自动生成首字头像。
+              <p class="text-[11px] text-muted-foreground">
+                仅支持上传 JPEG、PNG 或 WebP 图片，最大 2MB；上传成功后立即生效。
               </p>
             </div>
 

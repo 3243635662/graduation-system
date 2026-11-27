@@ -148,7 +148,8 @@ export class UsersController {
   @RequirePermissions()
   @ApiOperation({
     summary: '修改本人公共资料',
-    description: '只允许真名、手机号与头像；学号、工号、班级与组织归属必须走各自档案接口。',
+    description:
+      '只允许真名与手机号；头像请通过上传图片接口修改，学号、工号、班级与组织归属必须走各自档案接口。',
   })
   @ApiSuccessResponse({ description: '修改成功', dataSchema: { type: 'object' } })
   @ApiErrorResponse({
@@ -233,7 +234,7 @@ export class UsersController {
   @RequirePermissions(PermissionCode.USER_UPDATE)
   @ApiOperation({
     summary: '修改账号状态与公共资料',
-    description: '不包含学号、工号、班级归属与正式组织归属；这些必须通过对应档案接口变更。',
+    description: '不包含学号、工号、班级归属、正式组织归属与头像；这些必须通过对应接口变更。',
   })
   @ApiSuccessResponse({ description: '修改成功', dataSchema: { type: 'object' } })
   @ApiErrorResponse({ status: 403, code: 40300, message: '该用户不在当前访问范围内' })

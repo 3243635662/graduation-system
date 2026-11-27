@@ -286,7 +286,6 @@
     "realNameMax": "Real name must be at most 50 characters",
     "realNameFormat": "Real name may only contain Chinese characters, letters, middle dots or spaces",
     "phoneFormat": "Please enter a valid phone number",
-    "avatarUrlFormat": "Avatar must be an http(s) URL",
     "emailCodeFormat": "Verification code must be 6 digits",
     "passwordMin": "Password must be at least 8 characters",
     "passwordMax": "Password must be at most 128 characters",

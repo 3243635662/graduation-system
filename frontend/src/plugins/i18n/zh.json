@@ -259,7 +259,6 @@
     "realNameMax": "真实姓名最多 50 个字符",
     "realNameFormat": "真实姓名只能包含中文、英文字母、间隔号或空格",
     "phoneFormat": "请输入正确的手机号",
-    "avatarUrlFormat": "头像地址必须是 http(s) 链接",
     "emailCodeFormat": "验证码必须是 6 位数字",
     "passwordMin": "密码至少 8 位",
     "passwordMax": "密码最多 128 位",

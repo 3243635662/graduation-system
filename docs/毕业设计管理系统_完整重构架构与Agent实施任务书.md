@@ -1008,7 +1008,7 @@ erDiagram
 - `POST /auth/refresh`
 - `POST /auth/logout`
 - `GET /auth/me`
-- `PATCH /users/me/profile`（displayName、avatarUrl 等公共资料）
+- `PATCH /users/me/profile`（realName、phone 等公共资料；头像仅通过上传图片接口修改）
 
 注册面向学生默认流程；教师和工作人员账号由管理员创建/邀请/分配，不开放公开管理员注册。
 
