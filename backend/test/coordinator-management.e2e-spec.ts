@@ -43,6 +43,8 @@ describe('班级职责与 CLASS_COORDINATOR 管理 (e2e)', () => {
 
   let studentId: string
   let student2Id: string
+  /** 独立学生，避免与前一个辅导员用例共享协管角色状态 */
+  let student3Id: string
   let teacherProfileId: string
   let teacherUserId: string
 
@@ -133,6 +135,7 @@ describe('班级职责与 CLASS_COORDINATOR 管理 (e2e)', () => {
 
     studentId = await createUser('student', 'STUDENT')
     student2Id = await createUser('student-b', 'STUDENT')
+    student3Id = await createUser('student-c', 'STUDENT')
     teacherUserId = await createUser('teacher')
 
     await prisma.studentProfile.create({
@@ -140,6 +143,9 @@ describe('班级职责与 CLASS_COORDINATOR 管理 (e2e)', () => {
     })
     await prisma.studentProfile.create({
       data: { userId: student2Id, studentNo: `CM-${suffix}-2`, classId: classB },
+    })
+    await prisma.studentProfile.create({
+      data: { userId: student3Id, studentNo: `CM-${suffix}-3`, classId: classA },
     })
 
     // 教师身份挂在工作人员档案下
@@ -362,10 +368,10 @@ describe('班级职责与 CLASS_COORDINATOR 管理 (e2e)', () => {
       .send({ userId: student2Id, roleCode: 'CLASS_COORDINATOR', scopeOrgUnitId: classA })
       .expect(403)
 
-    // student 在籍于 classA，具备 STUDENT_SELF 资格
+    // student3 在籍于 classA，具备 STUDENT_SELF 资格
     const eligibility = await request(app.getHttpServer())
       .get(`${api}/coordinator/eligibility`)
-      .query({ userId: studentId, classId: classA })
+      .query({ userId: student3Id, classId: classA })
       .set({ Authorization: `Bearer ${schoolToken}` })
       .expect(200)
 
@@ -374,13 +380,13 @@ describe('班级职责与 CLASS_COORDINATOR 管理 (e2e)', () => {
     const first = await request(app.getHttpServer())
       .post(`${api}/role-assignments`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ userId: studentId, roleCode: 'CLASS_COORDINATOR', scopeOrgUnitId: classA })
+      .send({ userId: student3Id, roleCode: 'CLASS_COORDINATOR', scopeOrgUnitId: classA })
       .expect(201)
 
     await request(app.getHttpServer())
       .post(`${api}/role-assignments`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ userId: studentId, roleCode: 'CLASS_COORDINATOR', scopeOrgUnitId: classA })
+      .send({ userId: student3Id, roleCode: 'CLASS_COORDINATOR', scopeOrgUnitId: classA })
       .expect(409)
 
     const assignmentId = first.body.data.id as string
@@ -408,7 +414,7 @@ describe('班级职责与 CLASS_COORDINATOR 管理 (e2e)', () => {
     await request(app.getHttpServer())
       .post(`${api}/role-assignments`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ userId: studentId, roleCode: 'CLASS_COORDINATOR', scopeOrgUnitId: classA })
+      .send({ userId: student3Id, roleCode: 'CLASS_COORDINATOR', scopeOrgUnitId: classA })
       .expect(201)
   })
 

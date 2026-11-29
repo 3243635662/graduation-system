@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 
+import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
 import { CoordinatorActorPolicy } from './coordinator-actor-policy.service.js'
@@ -183,38 +184,39 @@ export class TeacherClassDutyService {
           : {}),
     }
 
-    const [total, list] = await Promise.all([
-      this.prisma.teacherClassDuty.count({ where }),
-      this.prisma.teacherClassDuty.findMany({
-        where,
-        select: {
-          id: true,
-          teacherId: true,
-          classId: true,
-          dutyType: true,
-          validFrom: true,
-          validUntil: true,
-          revokedAt: true,
-          revokedById: true,
-          teacher: {
-            select: {
-              teacherNo: true,
-              personnelProfile: {
-                select: { user: { select: { realName: true, email: true } } },
+    const result = await paginate(
+      params,
+      (args) =>
+        this.prisma.teacherClassDuty.findMany({
+          where,
+          select: {
+            id: true,
+            teacherId: true,
+            classId: true,
+            dutyType: true,
+            validFrom: true,
+            validUntil: true,
+            revokedAt: true,
+            revokedById: true,
+            teacher: {
+              select: {
+                teacherNo: true,
+                personnelProfile: {
+                  select: { user: { select: { realName: true, email: true } } },
+                },
               },
             },
+            class: { select: { id: true, name: true, code: true } },
           },
-          class: { select: { id: true, name: true, code: true } },
-        },
-        orderBy: [{ validFrom: 'desc' }, { id: 'desc' }],
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
-      }),
-    ])
+          orderBy: [{ validFrom: 'desc' }, { id: 'desc' }],
+          ...args,
+        }),
+      () => this.prisma.teacherClassDuty.count({ where }),
+    )
 
     return {
-      total,
-      list: list.map((item) => ({
+      ...result,
+      list: result.list.map((item) => ({
         id: item.id,
         teacherId: item.teacherId,
         teacherNo: item.teacher.teacherNo,

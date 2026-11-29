@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common'
 
 import type { EmploymentStatus } from '../../../generated/prisma/client.js'
+import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
 import type { OrganizationTreeNode } from '../rbac/organizations/organization.types.js'
@@ -247,32 +248,33 @@ export class PersonnelProfileService {
       ...(matchFilters.length > 0 ? { AND: matchFilters } : {}),
     }
 
-    const [total, rows] = await Promise.all([
-      this.prisma.personnelProfile.count({ where }),
-      this.prisma.personnelProfile.findMany({
-        where,
-        select: {
-          id: true,
-          userId: true,
-          employeeNo: true,
-          positionName: true,
-          status: true,
-          updatedAt: true,
-          primaryOrganization: { select: { id: true, name: true, type: true } },
-          user: {
-            select: { id: true, realName: true, email: true, phone: true, status: true },
+    const result = await paginate(
+      params,
+      (args) =>
+        this.prisma.personnelProfile.findMany({
+          where,
+          select: {
+            id: true,
+            userId: true,
+            employeeNo: true,
+            positionName: true,
+            status: true,
+            updatedAt: true,
+            primaryOrganization: { select: { id: true, name: true, type: true } },
+            user: {
+              select: { id: true, realName: true, email: true, phone: true, status: true },
+            },
+            teacherProfile: { select: { id: true, teacherNo: true, title: true } },
           },
-          teacherProfile: { select: { id: true, teacherNo: true, title: true } },
-        },
-        orderBy: [{ employeeNo: 'asc' }, { id: 'asc' }],
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
-      }),
-    ])
+          orderBy: [{ employeeNo: 'asc' }, { id: 'asc' }],
+          ...args,
+        }),
+      () => this.prisma.personnelProfile.count({ where }),
+    )
 
     return {
-      total,
-      list: rows.map((row) => ({
+      ...result,
+      list: result.list.map((row) => ({
         id: row.id,
         userId: row.userId,
         employeeNo: row.employeeNo,

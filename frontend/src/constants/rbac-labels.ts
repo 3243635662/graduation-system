@@ -65,6 +65,54 @@ export const ORGANIZATION_STATUS_LABEL: Record<OrganizationStatus, string> = {
   DISABLED: '停用',
 }
 
+/**
+ * 组织层级色
+ *
+ * 只映射到主题变量，具体颜色由当前套系的 chart 色盘决定；
+ * 学校使用中性蓝灰，避免与 chart-1 主色撞色。
+ */
+export const ORGANIZATION_TYPE_COLOR_VAR: Record<OrganizationType, string> = {
+  SCHOOL: 'var(--org-school)',
+  DEPARTMENT: 'var(--org-department)',
+  MAJOR: 'var(--org-major)',
+  CLASS: 'var(--org-class)',
+}
+
+/**
+ * 角色简称
+ *
+ * 列表等空间受限场景使用；完整名称仍以接口返回的 role.name 为准。
+ * 后端出现新角色时回退到完整名称，不做静默丢弃。
+ */
+export const ROLE_SHORT_LABEL: Readonly<Partial<Record<string, string>>> = {
+  PLATFORM_SUPER_ADMIN: '平台超管',
+  SCHOOL_ADMIN: '学校管理员',
+  DEPARTMENT_ADMIN: '院系管理员',
+  MAJOR_ADMIN: '专业管理员',
+  CLASS_COORDINATOR: '协管员',
+  TEACHER: '教师',
+  STUDENT: '学生',
+}
+
+/**
+ * 角色徽章色
+ *
+ * 只映射到主题变量，具体颜色由当前套系的 --chart-* / --foreground 决定。
+ * 切换 6 套主题或明暗模式时会自动同步，不再使用固定色值。
+ */
+export const ROLE_BADGE_COLOR_VAR: Readonly<Partial<Record<string, string>>> = {
+  PLATFORM_SUPER_ADMIN: 'var(--role-platform)',
+  SCHOOL_ADMIN: 'var(--role-school)',
+  DEPARTMENT_ADMIN: 'var(--role-department)',
+  MAJOR_ADMIN: 'var(--role-major)',
+  CLASS_COORDINATOR: 'var(--role-coordinator)',
+  TEACHER: 'var(--role-teacher)',
+  STUDENT: 'var(--role-student)',
+}
+
+/** 未登记的新角色回退到中性色，避免与既有角色混淆 */
+export const ROLE_BADGE_FALLBACK_COLOR_VAR = 'var(--muted-foreground)'
+
 export const ASSIGNMENT_RECORD_STATUS_LABEL: Record<AssignmentRecordStatus, string> = {
   EFFECTIVE: '当前有效',
   REVOKED: '已撤销',

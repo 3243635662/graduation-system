@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 
+import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
 import { hasOverlap, lockClassRows } from './coordinator-concurrency.js'
@@ -159,25 +160,26 @@ export class CoordinatorOverrideService {
           : {}),
     }
 
-    const [total, list] = await Promise.all([
-      this.prisma.coordinatorQualificationOverride.count({ where }),
-      this.prisma.coordinatorQualificationOverride.findMany({
-        where,
-        include: {
-          user: { select: { id: true, realName: true, email: true } },
-          class: { select: { id: true, name: true, code: true } },
-          grantedBy: { select: { id: true, realName: true } },
-          revokedBy: { select: { id: true, realName: true } },
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
-      }),
-    ])
+    const result = await paginate(
+      params,
+      (args) =>
+        this.prisma.coordinatorQualificationOverride.findMany({
+          where,
+          include: {
+            user: { select: { id: true, realName: true, email: true } },
+            class: { select: { id: true, name: true, code: true } },
+            grantedBy: { select: { id: true, realName: true } },
+            revokedBy: { select: { id: true, realName: true } },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          ...args,
+        }),
+      () => this.prisma.coordinatorQualificationOverride.count({ where }),
+    )
 
     return {
-      total,
-      list: list.map((item) => ({
+      ...result,
+      list: result.list.map((item) => ({
         id: item.id,
         userId: item.userId,
         userName: item.user.realName,

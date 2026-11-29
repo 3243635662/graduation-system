@@ -43,5 +43,8 @@ export async function paginate<T>(
   return {
     list,
     total,
+    page: query.page,
+    pageSize: query.pageSize,
+    pageCount: total === 0 ? 0 : Math.ceil(total / query.pageSize),
   }
 }

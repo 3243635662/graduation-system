@@ -39,13 +39,29 @@ export function ApiPaginatedSuccessResponse({
     status,
     dataSchema: {
       type: 'object',
-      required: ['list', 'total'],
+      required: ['list', 'total', 'page', 'pageSize', 'pageCount'],
       properties: {
         list: {
           type: 'array',
           items: itemSchema,
         },
         total: {
+          type: 'integer',
+          minimum: 0,
+          example: 0,
+        },
+        page: {
+          type: 'integer',
+          minimum: 1,
+          example: 1,
+        },
+        pageSize: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 100,
+          example: 10,
+        },
+        pageCount: {
           type: 'integer',
           minimum: 0,
           example: 0,

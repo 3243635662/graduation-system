@@ -50,6 +50,28 @@
    * 底衬颜色也就不该跟着主题走，否则白字一会儿够看一会儿不够看。
    */
   --media-scrim: oklch(0.16 0.02 250);
+
+  /*
+   * 角色徽章色：只做「角色 → 当前套系色盘」的映射。
+   * 这里引用的是变量而不是字面色值，因此切换 theme-* 或明暗模式时，
+   * 同一角色会自动跟随该套系的 primary / chart / muted 色。
+   */
+  --role-platform: oklch(0.4 0.02 260);
+  --role-school: var(--chart-1);
+  --role-department: var(--chart-2);
+  --role-major: var(--chart-3);
+  --role-coordinator: var(--chart-4);
+  --role-teacher: var(--chart-5);
+  --role-student: oklch(0.6 0.015 260);
+
+  /*
+   * 组织层级色：学校用中性蓝灰（避免与 chart-1 主色撞色），
+   * 院系/专业/班级依次取当前套系的前三个 chart 色。
+   */
+  --org-school: oklch(0.4 0.02 260);
+  --org-department: var(--chart-1);
+  --org-major: var(--chart-2);
+  --org-class: var(--chart-3);
 }
 
 .dark {
@@ -211,6 +233,129 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/* ==========================================
+   角色徽章
+
+   角色色来自 --role-*，由当前套系决定。
+   但部分套系的 chart 色本来是图表填充色（明度极高或极低、饱和度很低），
+   直接当文字色会看不清，所以这里做一次可读性校正：
+   - 亮色：明度收敛到 0.42–0.60，饱和度保底 0.09
+   - 暗色：明度抬到 0.70–0.86，饱和度保底 0.08
+   色相保持不变，因此同一套系内的区分关系不会变。
+   ========================================== */
+@utility role-badge {
+  --role-fg: oklch(from var(--role-color) clamp(0.42, l, 0.6) max(0.09, c) h);
+  background-color: color-mix(in oklab, var(--role-fg) 14%, transparent);
+  color: var(--role-fg);
+  border-color: transparent;
+
+  @variant dark {
+    --role-fg: oklch(from var(--role-color) clamp(0.7, l, 0.86) max(0.08, c) h);
+    background-color: color-mix(in oklab, var(--role-fg) 20%, transparent);
+  }
+}
+
+/* ==========================================
+   组织层级图标与类型徽标
+
+   两者共用 --org-type-color，保证同一个层级里图标和徽标颜色一致。
+   亮色收敛到 0.45–0.60 明度，暗色抬到 0.70–0.86，
+   确保 6 套主题下都能看清。
+   ========================================== */
+@utility org-type-icon {
+  color: oklch(from var(--org-type-color) clamp(0.45, l, 0.6) max(0.12, c) h);
+
+  @variant dark {
+    color: oklch(from var(--org-type-color) clamp(0.7, l, 0.86) max(0.1, c) h);
+  }
+}
+
+@utility org-type-badge {
+  --org-type-fg: oklch(from var(--org-type-color) clamp(0.45, l, 0.6) max(0.12, c) h);
+
+  background-color: color-mix(in oklab, var(--org-type-color) 12%, transparent);
+
+  @variant dark {
+    --org-type-fg: oklch(from var(--org-type-color) clamp(0.7, l, 0.86) max(0.1, c) h);
+    background-color: color-mix(in oklab, var(--org-type-color) 20%, transparent);
+  }
+}
+
+/* ==========================================
+   组织停用徽标
+
+   颜色来自主题的 --destructive，但部分套系的 destructive 明度很低
+   （例如 blossom 暗色仅 0.23），直接当文字色会看不清。
+   这里只对徽章前景做明度/饱和度校正，不改变主题本身的 destructive。
+   ========================================== */
+@utility organization-status-disabled {
+  --status-disabled-fg: oklch(from var(--destructive) clamp(0.48, l, 0.6) max(0.16, c) h);
+  --status-disabled-bg: color-mix(in oklab, var(--destructive) 12%, transparent);
+
+  background-color: var(--status-disabled-bg);
+  color: var(--status-disabled-fg);
+
+  @variant dark {
+    --status-disabled-fg: oklch(from var(--destructive) clamp(0.7, l, 0.86) max(0.14, c) h);
+    --status-disabled-bg: color-mix(in oklab, var(--destructive) 20%, transparent);
+  }
+}
+
+/* ==========================================
+   组织树子树展开/收起
+
+   reka-ui 的 CollapsibleContent 会提供
+   --reka-collapsible-content-height，这里只负责高度与透明度过渡。
+   搜索/筛选时使用 -instant 关闭动画，避免大量节点同时展开造成卡顿。
+   ========================================== */
+.organization-tree-content {
+  overflow: hidden;
+}
+
+.organization-tree-content[data-state='open'] {
+  animation: organization-tree-down 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.organization-tree-content[data-state='closed'] {
+  animation: organization-tree-up 160ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.organization-tree-content-instant[data-state='open'],
+.organization-tree-content-instant[data-state='closed'] {
+  animation: none;
+}
+
+@keyframes organization-tree-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+
+  to {
+    height: var(--reka-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes organization-tree-up {
+  from {
+    height: var(--reka-collapsible-content-height);
+    opacity: 1;
+  }
+
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .organization-tree-content[data-state='open'],
+  .organization-tree-content[data-state='closed'] {
+    animation: none;
   }
 }
 

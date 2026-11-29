@@ -168,7 +168,7 @@ export class UsersService {
     const roleRows = await this.loadRoleRows(result.list.map((item) => item.id))
 
     return {
-      total: result.total,
+      ...result,
       list: result.list.map((item) =>
         this.toListItem(item, roleRows, {
           studentScope,

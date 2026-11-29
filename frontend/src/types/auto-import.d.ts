@@ -24,8 +24,14 @@ declare global {
   const HOME_PATH: typeof import('../constants/app').HOME_PATH
   const LOGIN_PATH: typeof import('../constants/app').LOGIN_PATH
   const ORGANIZATION_STATUS_LABEL: typeof import('../constants/rbac-labels').ORGANIZATION_STATUS_LABEL
+  const ORGANIZATION_TYPE_COLOR_VAR: typeof import('../constants/rbac-labels').ORGANIZATION_TYPE_COLOR_VAR
   const ORGANIZATION_TYPE_LABEL: typeof import('../constants/rbac-labels').ORGANIZATION_TYPE_LABEL
   const PAGE_SIZES: typeof import('../constants/app').PAGE_SIZES
+  const ROLE_BADGE_CLASS: typeof import('../constants/rbac-labels').ROLE_BADGE_CLASS
+  const ROLE_BADGE_COLOR_VAR: typeof import('../constants/rbac-labels').ROLE_BADGE_COLOR_VAR
+  const ROLE_BADGE_FALLBACK_CLASS: typeof import('../constants/rbac-labels').ROLE_BADGE_FALLBACK_CLASS
+  const ROLE_BADGE_FALLBACK_COLOR_VAR: typeof import('../constants/rbac-labels').ROLE_BADGE_FALLBACK_COLOR_VAR
+  const ROLE_SHORT_LABEL: typeof import('../constants/rbac-labels').ROLE_SHORT_LABEL
   const SELECTED_OPTION_CLASS: typeof import('../constants/themes').SELECTED_OPTION_CLASS
   const THEMES: typeof import('../constants/themes').THEMES
   const THEME_PRIMARY_COLORS: typeof import('../constants/themes').THEME_PRIMARY_COLORS
@@ -98,7 +104,11 @@ declare global {
   const useMenuStore: typeof import('../stores/menu').useMenuStore
   const useModal: typeof import('../composables/use-modal').useModal
   const useModel: typeof import('vue').useModel
+  const useOrganizationFilters: typeof import('../composables/use-organization-filters').useOrganizationFilters
   const useOrganizationOptions: typeof import('../composables/use-organization-options').useOrganizationOptions
+  const useOrganizationSelection: typeof import('../composables/use-organization-selection').useOrganizationSelection
+  const useOrganizationTreeExpansion: typeof import('../composables/use-organization-tree-expansion').useOrganizationTreeExpansion
+  const useOrganizationTreeStore: typeof import('../stores/organization-tree').useOrganizationTreeStore
   const useRoute: typeof import('vue-router').useRoute
   const useRouter: typeof import('vue-router').useRouter
   const useSidebarConfigStore: typeof import('../stores/sidebar-config').useSidebarConfigStore

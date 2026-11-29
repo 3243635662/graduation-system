@@ -32,6 +32,7 @@ import { OrganizationController } from '../src/modules/rbac/organizations/organi
 import { OrganizationService } from '../src/modules/rbac/organizations/organization.service.js'
 import { RolesController } from '../src/modules/rbac/roles/roles.controller.js'
 import { RolesService } from '../src/modules/rbac/roles/roles.service.js'
+import { AvatarStorageService } from '../src/modules/users/avatar-storage.service.js'
 import { UsersController } from '../src/modules/users/users.controller.js'
 import { UsersService } from '../src/modules/users/users.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
@@ -632,6 +633,12 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
         PermissionsGuard,
         RoleAssignmentsService,
         UsersService,
+        {
+          provide: AvatarStorageService,
+          useValue: {
+            uploadStream: async () => ({ url: 'https://esaimg.cdn1.vip/i/e2e-avatar.webp' }),
+          },
+        },
         MenuCacheService,
         MenuCacheInvalidatorService,
         MenusService,
@@ -755,6 +762,20 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
       expect(schoolTree.body.data[0].children.map((node: { code: string }) => node.code)).toEqual([
         'ECON',
       ])
+
+      // 管理树（includeDisabled=true）必须仍返回刚停用的院系，否则页面上无法再恢复
+      const manageableTree = await request(app.getHttpServer())
+        .get(`${api}/organizations/tree?includeDisabled=true`)
+        .set(auth('10000000-0000-4000-8000-000000000001'))
+        .expect(200)
+
+      const manageableChildren = manageableTree.body.data[0].children as Array<{
+        code: string
+        status: string
+      }>
+
+      expect(manageableChildren.map((node) => node.code)).toEqual(['CS', 'ECON'])
+      expect(manageableChildren.find((node) => node.code === 'CS')?.status).toBe('DISABLED')
 
       // 停用期间也不能在已停用范围内创建授权
       await request(app.getHttpServer())

@@ -97,12 +97,19 @@ export class OrganizationScopeService {
     return { kind: 'SUBTREE', orgUnitIds: [...orgUnitIds] }
   }
 
-  /** 列表查询条件：ALL 不加过滤，其余必须真正落到 SQL 条件里（失败关闭） */
+  /**
+   * 列表查询条件：ALL 不加过滤，其余必须真正落到 SQL 条件里（失败关闭）
+   *
+   * includeDisabledDescendants 仅供管理树使用：
+   * 停用节点必须仍能被上级管理员查到并重新启用，
+   * 否则停用后节点会立刻从列表消失，且无法恢复。
+   */
   async buildOrgUnitFilter(
     userId: string,
     permissionCode: string,
+    options: { includeDisabledDescendants?: boolean } = {},
   ): Promise<OrganizationUnitFilter | undefined> {
-    const scope = await this.resolve(userId, permissionCode)
+    const scope = await this.resolve(userId, permissionCode, options)
 
     if (scope.kind === 'ALL') return undefined
     if (scope.kind === 'NONE') throw organizationForbidden()

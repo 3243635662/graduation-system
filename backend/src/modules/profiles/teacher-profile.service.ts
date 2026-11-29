@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
 
 import type { EmploymentStatus, Prisma } from '../../../generated/prisma/client.js'
+import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
 import { lockClassRows } from './coordinator-concurrency.js'
@@ -223,38 +224,39 @@ export class TeacherProfileService {
       ],
     }
 
-    const [total, rows] = await Promise.all([
-      this.prisma.teacherProfile.count({ where }),
-      this.prisma.teacherProfile.findMany({
-        where,
-        select: {
-          id: true,
-          teacherNo: true,
-          title: true,
-          status: true,
-          updatedAt: true,
-          personnelProfile: {
-            select: {
-              id: true,
-              employeeNo: true,
-              positionName: true,
-              primaryOrganizationUnitId: true,
-              primaryOrganization: { select: { id: true, name: true, type: true } },
-              user: {
-                select: { id: true, realName: true, email: true, phone: true, status: true },
+    const result = await paginate(
+      params,
+      (args) =>
+        this.prisma.teacherProfile.findMany({
+          where,
+          select: {
+            id: true,
+            teacherNo: true,
+            title: true,
+            status: true,
+            updatedAt: true,
+            personnelProfile: {
+              select: {
+                id: true,
+                employeeNo: true,
+                positionName: true,
+                primaryOrganizationUnitId: true,
+                primaryOrganization: { select: { id: true, name: true, type: true } },
+                user: {
+                  select: { id: true, realName: true, email: true, phone: true, status: true },
+                },
               },
             },
           },
-        },
-        orderBy: [{ teacherNo: 'asc' }, { id: 'asc' }],
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
-      }),
-    ])
+          orderBy: [{ teacherNo: 'asc' }, { id: 'asc' }],
+          ...args,
+        }),
+      () => this.prisma.teacherProfile.count({ where }),
+    )
 
     return {
-      total,
-      list: rows.map((row) => ({
+      ...result,
+      list: result.list.map((row) => ({
         id: row.id,
         teacherNo: row.teacherNo,
         title: row.title,

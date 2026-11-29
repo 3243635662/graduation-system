@@ -31,7 +31,7 @@ function flatten(nodes: OrganizationNode[], parentPath = '', depth = 0): Organiz
  * 组织树选项
  *
  * 多个页面需要「班级 / 院系」下拉，统一在这里加载与扁平化。
- * 默认包含已停用节点（用于管理页展示），但选择框里会过滤掉停用节点。
+ * `tree` 保留停用节点供管理页展示与恢复，`options` 只含启用节点用于业务选择。
  */
 export function useOrganizationOptions() {
   const tree = shallowRef<OrganizationNode[]>([])
@@ -52,7 +52,8 @@ export function useOrganizationOptions() {
     }
   }
 
-  const options = computed(() => flatten(tree.value))
+  /** 扁平化后的启用节点，用于下拉选择；停用节点不参与业务选择 */
+  const options = computed(() => flatten(tree.value).filter((item) => item.status === 'ACTIVE'))
 
   /** 可选的班级（只保留启用的节点） */
   const classOptions = computed(() =>

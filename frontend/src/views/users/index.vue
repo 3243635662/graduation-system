@@ -28,12 +28,19 @@ import {
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useListQuery } from '@/composables/use-list-query'
-import { USER_STATUS_LABEL, USER_STATUS_OPTIONS, USER_STATUS_TONE } from '@/constants/rbac-labels'
+import {
+  ROLE_BADGE_COLOR_VAR,
+  ROLE_BADGE_FALLBACK_COLOR_VAR,
+  ROLE_SHORT_LABEL,
+  USER_STATUS_LABEL,
+  USER_STATUS_OPTIONS,
+  USER_STATUS_TONE,
+} from '@/constants/rbac-labels'
 import { formatDateTime, orPlaceholder } from '@/lib/format'
 import { getUser, listUsers } from '@/services/api/users.api'
 import type { UserAccountItem, UserListQuery } from '@/services/types/rbac.type'
-import { RefreshCwIcon, SearchIcon } from '@lucide/vue'
-import { ref } from 'vue'
+import { MoreHorizontalIcon, RefreshCwIcon, SearchIcon } from '@lucide/vue'
+import { computed, ref } from 'vue'
 
 type UserFilters = Omit<UserListQuery, 'page' | 'pageSize'>
 
@@ -52,13 +59,13 @@ const { rows, total, page, pageSize, loading, error, reload, search, changePage,
   })
 
 const columns: DataTableColumn[] = [
-  { key: 'realName', title: '姓名', width: '140px' },
-  { key: 'email', title: '邮箱', width: '200px' },
-  { key: 'status', title: '账号状态', width: '100px' },
-  { key: 'roles', title: '角色', width: '220px' },
+  { key: 'realName', title: '姓名', width: '120px' },
+  { key: 'email', title: '邮箱', width: '220px' },
+  { key: 'status', title: '账号状态', width: '100px', align: 'center' },
+  { key: 'roles', title: '角色', width: '240px' },
   { key: 'profiles', title: '档案', width: '180px', hideOnMobile: true },
   { key: 'lastLoginAt', title: '最近登录', width: '150px', hideOnMobile: true },
-  { key: 'actions', title: '操作', width: '80px', align: 'right' },
+  { key: 'actions', title: '操作', width: '64px', align: 'center' },
 ]
 
 function handleStatusChange(value: unknown): void {
@@ -108,10 +115,70 @@ function handleRowClick(row: UserAccountItem): void {
   void openDetail(row)
 }
 
-/** 角色徽章：显示角色名 + 组织范围，超出两个折叠 */
+/** 完整角色描述：角色名 + 组织范围，用于悬停提示与详情抽屉 */
 function roleLabel(role: UserAccountItem['roles'][number]): string {
   return role.scopeOrgUnitName ? `${role.name} · ${role.scopeOrgUnitName}` : role.name
 }
+
+/** 列表使用的角色简称；未登记的新角色回退到完整名称 */
+function roleShortLabel(role: UserAccountItem['roles'][number]): string {
+  return ROLE_SHORT_LABEL[role.code] ?? role.name
+}
+
+interface RoleBadgeItem {
+  code: string
+  label: string
+  count: number
+  title: string
+}
+
+interface RoleBadgeSummary {
+  visible: RoleBadgeItem[]
+  restCount: number
+}
+
+/**
+ * 同一角色可能被授予多个组织范围（例如同时协管两个班级）。
+ * 列表按角色去重合并，避免出现「协管员 协管员」；完整范围保留在 title。
+ */
+function buildRoleBadges(roles: UserAccountItem['roles']): RoleBadgeItem[] {
+  const grouped = new Map<string, RoleBadgeItem>()
+
+  for (const role of roles) {
+    const existing = grouped.get(role.code)
+
+    if (existing) {
+      existing.count += 1
+      existing.title = `${existing.title}\n${roleLabel(role)}`
+      continue
+    }
+
+    grouped.set(role.code, {
+      code: role.code,
+      label: roleShortLabel(role),
+      count: 1,
+      title: roleLabel(role),
+    })
+  }
+
+  return [...grouped.values()]
+}
+
+/** 每行最多展示两个角色，其余折叠为 +N，保证行高与起始位置稳定 */
+const roleBadgesByUserId = computed(() => {
+  const map = new Map<string, RoleBadgeSummary>()
+
+  for (const row of rows.value) {
+    const badges = buildRoleBadges(row.roles)
+
+    map.set(row.id, {
+      visible: badges.slice(0, 2),
+      restCount: Math.max(0, badges.length - 2),
+    })
+  }
+
+  return map
+})
 </script>
 
 <template>
@@ -123,7 +190,7 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
       </Button>
     </template>
 
-    <div class="space-y-4">
+    <div class="flex flex-col gap-4">
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div class="relative flex-1 sm:max-w-xs">
           <SearchIcon
@@ -179,7 +246,7 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
         </template>
 
         <template #cell-email="{ row }">
-          <span class="text-muted-foreground">{{ row.email }}</span>
+          <span class="block max-w-[200px] truncate text-muted-foreground">{{ row.email }}</span>
         </template>
 
         <template #cell-status="{ row }">
@@ -190,30 +257,49 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
         </template>
 
         <template #cell-roles="{ row }">
-          <div v-if="row.roles.length" class="flex flex-wrap items-center gap-1">
+          <div v-if="row.roles.length" class="flex flex-nowrap items-center gap-1 overflow-hidden">
             <Badge
-              v-for="role in row.roles.slice(0, 2)"
-              :key="role.id"
-              variant="secondary"
-              class="max-w-[170px] truncate font-normal"
-              :title="roleLabel(role)"
+              v-for="badge in roleBadgesByUserId.get(row.id)?.visible ?? []"
+              :key="badge.code"
+              variant="outline"
+              class="role-badge h-5 max-w-[90px] shrink-0 border-transparent px-2 py-0 text-[11px] font-normal leading-none"
+              :style="{
+                '--role-color': ROLE_BADGE_COLOR_VAR[badge.code] ?? ROLE_BADGE_FALLBACK_COLOR_VAR,
+                color: 'var(--role-fg)',
+              }"
+              :title="badge.title"
             >
-              {{ roleLabel(role) }}
+              <span class="truncate">
+                {{ badge.count > 1 ? `${badge.label} ×${badge.count}` : badge.label }}
+              </span>
             </Badge>
-            <Badge v-if="row.roles.length > 2" variant="outline" class="font-normal">
-              +{{ row.roles.length - 2 }}
+            <Badge
+              v-if="(roleBadgesByUserId.get(row.id)?.restCount ?? 0) > 0"
+              variant="outline"
+              class="h-5 shrink-0 px-2 py-0 text-[11px] font-normal leading-none"
+              title="更多角色请查看账号详情"
+            >
+              +{{ roleBadgesByUserId.get(row.id)?.restCount }}
             </Badge>
           </div>
           <span v-else class="text-muted-foreground">—</span>
         </template>
 
         <template #cell-profiles="{ row }">
-          <div class="flex flex-wrap gap-1">
-            <Badge v-if="row.studentProfile" variant="outline" class="font-normal">
-              学生 · {{ row.studentProfile.studentNo }}
+          <div class="flex flex-wrap items-center gap-1">
+            <Badge
+              v-if="row.studentProfile"
+              variant="outline"
+              class="max-w-[190px] min-w-0 font-normal"
+            >
+              <span class="min-w-0 truncate">学生 · {{ row.studentProfile.studentNo }}</span>
             </Badge>
-            <Badge v-if="row.teacherProfile" variant="outline" class="font-normal">
-              教师 · {{ row.teacherProfile.teacherNo }}
+            <Badge
+              v-if="row.teacherProfile"
+              variant="outline"
+              class="max-w-[190px] min-w-0 font-normal"
+            >
+              <span class="min-w-0 truncate">教师 · {{ row.teacherProfile.teacherNo }}</span>
             </Badge>
             <span v-if="!row.studentProfile && !row.teacherProfile" class="text-muted-foreground">
               —
@@ -226,7 +312,16 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
         </template>
 
         <template #cell-actions="{ row }">
-          <Button variant="ghost" size="sm" @click.stop="openDetail(row)">详情</Button>
+          <div class="flex justify-center">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="查看账号详情"
+              @click.stop="openDetail(row)"
+            >
+              <MoreHorizontalIcon />
+            </Button>
+          </div>
         </template>
       </DataTable>
     </div>
@@ -238,8 +333,8 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
           <SheetDescription>账号基础信息、角色授权与人员档案摘要。</SheetDescription>
         </SheetHeader>
 
-        <div class="flex-1 space-y-5 overflow-y-auto px-4 pb-4">
-          <div v-if="detailLoading" class="space-y-2">
+        <div class="flex flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
+          <div v-if="detailLoading" class="flex flex-col gap-2">
             <Skeleton class="h-4 w-1/2" />
             <Skeleton class="h-4 w-2/3" />
             <Skeleton class="h-20 w-full" />
@@ -248,7 +343,7 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
           <p v-else-if="detailError" class="text-sm text-destructive">{{ detailError }}</p>
 
           <template v-else-if="detail">
-            <section class="space-y-2">
+            <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">基础信息</h3>
               <dl class="grid grid-cols-3 gap-y-2 text-sm">
                 <dt class="text-muted-foreground">姓名</dt>
@@ -273,12 +368,12 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
 
             <Separator />
 
-            <section class="space-y-2">
+            <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">角色授权</h3>
               <p v-if="detail.roles.length === 0" class="text-sm text-muted-foreground">
                 当前范围内没有可见的角色授权。
               </p>
-              <ul v-else class="space-y-2">
+              <ul v-else class="flex flex-col gap-2">
                 <li
                   v-for="role in detail.roles"
                   :key="role.id"
@@ -301,7 +396,7 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
 
             <Separator />
 
-            <section class="space-y-2">
+            <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">学生档案</h3>
               <div v-if="detail.studentProfile" class="rounded-md border p-2.5 text-sm">
                 <p>学号：{{ detail.studentProfile.studentNo }}</p>
@@ -312,7 +407,7 @@ function roleLabel(role: UserAccountItem['roles'][number]): string {
               <p v-else class="text-sm text-muted-foreground">无可见学生档案。</p>
             </section>
 
-            <section class="space-y-2">
+            <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">教师档案</h3>
               <div v-if="detail.teacherProfile" class="rounded-md border p-2.5 text-sm">
                 <p>教师编号：{{ detail.teacherProfile.teacherNo }}</p>

@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { useAuthStore } from '../auth'
+import { useOrganizationTreeStore } from '../organization-tree'
 import { useSidebarConfigStore } from '../sidebar-config'
 import { useThemeStore } from '../theme'
 
@@ -55,5 +56,28 @@ describe('stores', () => {
     sidebarConfigStore.setNavigationMode('vercel')
 
     expect(sidebarConfigStore.navigationMode).toBe('vercel')
+  })
+
+  it('updates organization tree collapse state', () => {
+    const treeStore = useOrganizationTreeStore()
+
+    expect(treeStore.collapsedIds).toEqual([])
+
+    treeStore.toggleCollapsed('org-cs')
+    treeStore.toggleCollapsed('org-mgt')
+
+    expect(treeStore.collapsedIds).toEqual(['org-cs', 'org-mgt'])
+
+    treeStore.toggleCollapsed('org-cs')
+
+    expect(treeStore.collapsedIds).toEqual(['org-mgt'])
+
+    treeStore.collapseAll(['org-cs', 'org-mgt', 'org-cs'])
+
+    expect(treeStore.collapsedIds).toEqual(['org-cs', 'org-mgt'])
+
+    treeStore.expandAll()
+
+    expect(treeStore.collapsedIds).toEqual([])
   })
 })

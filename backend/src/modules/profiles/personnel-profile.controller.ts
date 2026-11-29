@@ -7,13 +7,14 @@ import {
   Param,
   Patch,
   Post,
-  Query,
   UseGuards,
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 
 import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
+import { ApiPaginatedSuccessResponse } from '../../common/decorators/api-paginated-success-response.decorator.js'
 import { ApiSuccessResponse } from '../../common/decorators/api-success-response.decorator.js'
+import { PaginatedQuery } from '../../common/decorators/paginated-query.decorator.js'
 import { validationIssuesSchema } from '../../common/openapi/validation-issues.schema.js'
 import { idParamSchema, type IdParam } from '../../common/schemas/id-param.schema.js'
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
@@ -57,12 +58,12 @@ export class PersonnelProfileController {
     summary: '分页查询授权组织范围内的工作人员档案',
     description: 'organizationId 只能把范围收窄到授权范围内的某个节点，不能扩大范围。',
   })
-  @ApiSuccessResponse({ description: '查询成功', dataSchema: { type: 'object' } })
+  @ApiPaginatedSuccessResponse({ itemSchema: { type: 'object' } })
   @ApiErrorResponse({ status: 401, code: 40101, message: '未登录或登录状态已失效' })
   @ApiErrorResponse({ status: 403, code: 40300, message: '没有访问该组织范围工作人员档案的权限' })
   async list(
     @CurrentUser() authUser: AuthUserContext,
-    @Query({ schema: personnelProfileListQuerySchema }) query: PersonnelProfileListQuery,
+    @PaginatedQuery(personnelProfileListQuerySchema) query: PersonnelProfileListQuery,
   ) {
     const organizationIds = await this.resolveOrganizationIds(
       authUser.userId,

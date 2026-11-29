@@ -70,12 +70,17 @@ export class OrganizationController {
     @CurrentUser() authUser: AuthUserContext,
     @Query({ schema: organizationTreeQuerySchema }) query: OrganizationTreeQuery,
   ) {
+    const includeDisabled = query.includeDisabled === 'true'
+
+    // 管理树需要看到并恢复停用节点，因此范围解析包含停用后代；
+    // 默认读取（includeDisabled=false）仍只返回 ACTIVE 范围。
     const filter = await this.scopeService.buildOrgUnitFilter(
       authUser.userId,
       PermissionCode.ORGANIZATION_READ,
+      { includeDisabledDescendants: includeDisabled },
     )
 
-    return this.organizationService.getTree(query.includeDisabled === 'true', filter?.id.in)
+    return this.organizationService.getTree(includeDisabled, filter?.id.in)
   }
 
   @Get(':id')

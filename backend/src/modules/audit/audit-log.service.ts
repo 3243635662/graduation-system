@@ -96,7 +96,7 @@ export class AuditLogService {
     )
 
     return {
-      total: result.total,
+      ...result,
       list: result.list.map((row) => this.toListItem(row)),
     }
   }

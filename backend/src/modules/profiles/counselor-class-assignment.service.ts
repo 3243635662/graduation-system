@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
 
+import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
 import { CoordinatorActorPolicy } from './coordinator-actor-policy.service.js'
@@ -171,23 +172,24 @@ export class CounselorClassAssignmentService {
           : {}),
     }
 
-    const [total, list] = await Promise.all([
-      this.prisma.counselorClassAssignment.count({ where }),
-      this.prisma.counselorClassAssignment.findMany({
-        where,
-        include: {
-          user: { select: { id: true, realName: true, email: true, status: true } },
-          class: { select: { id: true, name: true, code: true } },
-        },
-        orderBy: [{ validFrom: 'desc' }, { id: 'desc' }],
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
-      }),
-    ])
+    const result = await paginate(
+      params,
+      (args) =>
+        this.prisma.counselorClassAssignment.findMany({
+          where,
+          include: {
+            user: { select: { id: true, realName: true, email: true, status: true } },
+            class: { select: { id: true, name: true, code: true } },
+          },
+          orderBy: [{ validFrom: 'desc' }, { id: 'desc' }],
+          ...args,
+        }),
+      () => this.prisma.counselorClassAssignment.count({ where }),
+    )
 
     return {
-      total,
-      list: list.map((item) => ({
+      ...result,
+      list: result.list.map((item) => ({
         id: item.id,
         userId: item.userId,
         userName: item.user.realName,

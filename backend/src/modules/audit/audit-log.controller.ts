@@ -1,10 +1,11 @@
 import { PermissionCode } from '@graduation/shared'
-import { Controller, Get, Query, UseGuards } from '@nestjs/common'
+import { Controller, Get, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import type { SchemaObject } from '@nestjs/swagger'
 
 import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
 import { ApiPaginatedSuccessResponse } from '../../common/decorators/api-paginated-success-response.decorator.js'
+import { PaginatedQuery } from '../../common/decorators/paginated-query.decorator.js'
 import { validationIssuesSchema } from '../../common/openapi/validation-issues.schema.js'
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
 import { AccessTokenGuard } from '../auth/guards/access-token.guard.js'
@@ -89,7 +90,7 @@ export class AuditLogController {
   @ApiErrorResponse({ status: 403, code: 40300, message: '没有查询该组织范围审计日志的权限' })
   list(
     @CurrentUser() authUser: AuthUserContext,
-    @Query({ schema: auditLogListQuerySchema }) query: AuditLogListQuery,
+    @PaginatedQuery(auditLogListQuerySchema) query: AuditLogListQuery,
   ) {
     return this.auditLogService.list(authUser.userId, query)
   }

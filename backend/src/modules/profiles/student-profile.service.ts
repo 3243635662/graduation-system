@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common'
 
 import type { EnrollmentStatus } from '../../../generated/prisma/client.js'
+import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
@@ -127,42 +128,43 @@ export class StudentProfileService {
         : {}),
     }
 
-    const [total, rows] = await Promise.all([
-      this.prisma.studentProfile.count({ where }),
-      this.prisma.studentProfile.findMany({
-        where,
-        select: {
-          id: true,
-          studentNo: true,
-          classId: true,
-          enrollmentYear: true,
-          enrollmentStatus: true,
-          userId: true,
-          updatedAt: true,
-          user: {
-            select: {
-              realName: true,
-              email: true,
-              status: true,
+    const result = await paginate(
+      params,
+      (args) =>
+        this.prisma.studentProfile.findMany({
+          where,
+          select: {
+            id: true,
+            studentNo: true,
+            classId: true,
+            enrollmentYear: true,
+            enrollmentStatus: true,
+            userId: true,
+            updatedAt: true,
+            user: {
+              select: {
+                realName: true,
+                email: true,
+                status: true,
+              },
+            },
+            class: {
+              select: {
+                id: true,
+                name: true,
+                parent: { select: { id: true, name: true, type: true } },
+              },
             },
           },
-          class: {
-            select: {
-              id: true,
-              name: true,
-              parent: { select: { id: true, name: true, type: true } },
-            },
-          },
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (params.page - 1) * params.pageSize,
-        take: params.pageSize,
-      }),
-    ])
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          ...args,
+        }),
+      () => this.prisma.studentProfile.count({ where }),
+    )
 
     return {
-      total,
-      list: rows.map((row) => ({
+      ...result,
+      list: result.list.map((row) => ({
         id: row.id,
         studentNo: row.studentNo,
         userId: row.userId,

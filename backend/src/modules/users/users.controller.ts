@@ -1,5 +1,5 @@
 import { PermissionCode } from '@graduation/shared'
-import { Body, Controller, Get, Param, Patch, Query, Req, Res, UseGuards } from '@nestjs/common'
+import { Body, Controller, Get, Param, Patch, Req, Res, UseGuards } from '@nestjs/common'
 import {
   ApiBearerAuth,
   ApiBody,
@@ -12,7 +12,9 @@ import type { SchemaObject } from '@nestjs/swagger'
 import type { Request, Response } from 'express'
 
 import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
+import { ApiPaginatedSuccessResponse } from '../../common/decorators/api-paginated-success-response.decorator.js'
 import { ApiSuccessResponse } from '../../common/decorators/api-success-response.decorator.js'
+import { PaginatedQuery } from '../../common/decorators/paginated-query.decorator.js'
 import { validationIssuesSchema } from '../../common/openapi/validation-issues.schema.js'
 import { RateLimit } from '../../common/rate-limit/rate-limit.decorator.js'
 import { RateLimitGuard } from '../../common/rate-limit/rate-limit.guard.js'
@@ -113,15 +115,9 @@ export class UsersController {
       '账号可见性由学生档案班级、工作人员档案正式组织归属、有效管理角色、有效辅导员分配共同决定；' +
       '查询参数只能收窄范围。',
   })
-  @ApiSuccessResponse({
+  @ApiPaginatedSuccessResponse({
     description: '查询成功',
-    dataSchema: {
-      type: 'object',
-      properties: {
-        total: { type: 'number' },
-        list: { type: 'array', items: userItemSchema },
-      },
-    },
+    itemSchema: userItemSchema,
   })
   @ApiErrorResponse({
     status: 400,
@@ -133,7 +129,7 @@ export class UsersController {
   @ApiErrorResponse({ status: 403, code: 40300, message: '没有访问该组织范围用户的权限' })
   list(
     @CurrentUser() authUser: AuthUserContext,
-    @Query({ schema: userListQuerySchema }) query: UserListQuery,
+    @PaginatedQuery(userListQuerySchema) query: UserListQuery,
   ) {
     return this.usersService.list(authUser.userId, query)
   }

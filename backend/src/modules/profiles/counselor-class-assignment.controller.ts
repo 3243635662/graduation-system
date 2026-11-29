@@ -1,18 +1,11 @@
 import { PermissionCode } from '@graduation/shared'
-import {
-  Body,
-  Controller,
-  ForbiddenException,
-  Get,
-  Param,
-  Post,
-  Query,
-  UseGuards,
-} from '@nestjs/common'
+import { Body, Controller, ForbiddenException, Get, Param, Post, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 
 import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
+import { ApiPaginatedSuccessResponse } from '../../common/decorators/api-paginated-success-response.decorator.js'
 import { ApiSuccessResponse } from '../../common/decorators/api-success-response.decorator.js'
+import { PaginatedQuery } from '../../common/decorators/paginated-query.decorator.js'
 import { validationIssuesSchema } from '../../common/openapi/validation-issues.schema.js'
 import { idParamSchema, type IdParam } from '../../common/schemas/id-param.schema.js'
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
@@ -45,11 +38,11 @@ export class CounselorClassAssignmentController {
   @Get()
   @RequirePermissions(PermissionCode.COUNSELOR_READ)
   @ApiOperation({ summary: '分页查询授权班级范围内的辅导员分配' })
-  @ApiSuccessResponse({ description: '查询成功', dataSchema: { type: 'object' } })
+  @ApiPaginatedSuccessResponse({ itemSchema: { type: 'object' } })
   @ApiErrorResponse({ status: 403, code: 40300, message: '没有访问该班级辅导员分配的权限' })
   async list(
     @CurrentUser() authUser: AuthUserContext,
-    @Query({ schema: counselorListQuerySchema }) query: CounselorListQuery,
+    @PaginatedQuery(counselorListQuerySchema) query: CounselorListQuery,
   ) {
     const classIds = await this.resolveClassIds(
       authUser.userId,

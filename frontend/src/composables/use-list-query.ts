@@ -27,6 +27,7 @@ export function useListQuery<TItem, TFilters extends object>(
   const pageSize = ref(options.pageSize ?? 10)
   const rows = shallowRef<TItem[]>([])
   const total = ref(0)
+  const pageCount = ref(0)
   const loading = ref(false)
   const error = ref('')
 
@@ -49,10 +50,12 @@ export function useListQuery<TItem, TFilters extends object>(
 
       rows.value = result.list
       total.value = result.total
+      pageCount.value =
+        result.pageCount > 0 ? result.pageCount : Math.ceil(result.total / pageSize.value)
 
       // 删除最后一页的最后一条后，回退到上一页
       if (result.list.length === 0 && result.total > 0 && page.value > 1) {
-        page.value = Math.max(1, Math.ceil(result.total / pageSize.value))
+        page.value = Math.max(1, pageCount.value)
 
         return
       }
@@ -61,6 +64,7 @@ export function useListQuery<TItem, TFilters extends object>(
 
       rows.value = []
       total.value = 0
+      pageCount.value = 0
       error.value = rawError instanceof Error ? rawError.message : '加载失败，请稍后重试'
     } finally {
       if (seq === requestSeq) loading.value = false
@@ -79,7 +83,7 @@ export function useListQuery<TItem, TFilters extends object>(
   }
 
   function changePage(next: number): void {
-    const maxPage = Math.max(1, Math.ceil(total.value / pageSize.value))
+    const maxPage = Math.max(1, pageCount.value || Math.ceil(total.value / pageSize.value))
     const target = Math.min(Math.max(1, next), maxPage)
 
     if (target === page.value) return
@@ -109,6 +113,7 @@ export function useListQuery<TItem, TFilters extends object>(
     pageSize,
     rows,
     total,
+    pageCount,
     loading,
     error,
     reload,
