@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 import { ORGANIZATION_TYPE_LABEL } from '@/constants/rbac-labels'
 import type { OrganizationFlatNode } from '@/lib/organization-tree'
 import { firstIssueMessage, organizationCreateSchema } from '@/validators/rbac.schema'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
 type CreatableType = 'DEPARTMENT' | 'MAJOR' | 'CLASS'
@@ -39,16 +39,20 @@ const emit = defineEmits<{
       code: string
       type: CreatableType
       sortOrder: string
+      gradeYear: string
     },
   ]
 }>()
 
-const form = ref({ name: '', code: '', sortOrder: '' })
+const form = ref({ name: '', code: '', sortOrder: '', gradeYear: '' })
+
+/** 入学年份只属于班级：其它类型的表单不渲染该字段 */
+const isClass = computed(() => props.type === 'CLASS')
 
 watch(open, (value) => {
   if (!value) return
 
-  form.value = { name: '', code: '', sortOrder: '' }
+  form.value = { name: '', code: '', sortOrder: '', gradeYear: '' }
 })
 
 function handleSubmit(): void {
@@ -65,6 +69,7 @@ function handleSubmit(): void {
     code: parsed.data.code,
     type: parsed.data.type,
     sortOrder: parsed.data.sortOrder,
+    gradeYear: isClass.value ? parsed.data.gradeYear : '',
   })
 }
 </script>
@@ -123,6 +128,21 @@ function handleSubmit(): void {
             />
           </Field>
         </FieldGroup>
+
+        <Field v-if="isClass">
+          <FieldLabel for="new-org-grade-year">入学年份（届别）</FieldLabel>
+          <Input
+            id="new-org-grade-year"
+            :model-value="form.gradeYear"
+            inputmode="numeric"
+            maxlength="4"
+            placeholder="如 2023，可留空"
+            @update:model-value="form.gradeYear = String($event)"
+          />
+          <p class="text-[11px] text-muted-foreground">
+            该班对应的入学年份，2000-2100 的整数；留空表示暂未设置。
+          </p>
+        </Field>
 
         <p class="text-[11px] text-muted-foreground">类型由上级节点自动决定，不可手动修改。</p>
       </FieldGroup>

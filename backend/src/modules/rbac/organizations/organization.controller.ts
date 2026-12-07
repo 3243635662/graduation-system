@@ -20,10 +20,17 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator.js'
 import { AccessTokenGuard } from '../../auth/guards/access-token.guard.js'
 import type { AuthUserContext } from '../../auth/types/auth-user.type.js'
 import { MenuCacheInvalidatorService } from '../../menus/menu-cache-invalidator.service.js'
-import { OrganizationScopeService } from '../authorization/organization-scope.service.js'
+import {
+  OrganizationScopeService,
+  toOrganizationTreeScope,
+} from '../authorization/organization-scope.service.js'
 import { PermissionsGuard } from '../authorization/permissions.guard.js'
 import { RequirePermissions } from '../authorization/require-permissions.decorator.js'
-import { organizationTreeNodeSchema } from './organization-response.schema.js'
+import {
+  organizationDisableBlockedSchema,
+  organizationTreeNodeSchema,
+  organizationUpdateResultSchema,
+} from './organization-response.schema.js'
 import {
   createOrganizationSchema,
   organizationTreeQuerySchema,
@@ -74,13 +81,14 @@ export class OrganizationController {
 
     // 管理树需要看到并恢复停用节点，因此范围解析包含停用后代；
     // 默认读取（includeDisabled=false）仍只返回 ACTIVE 范围。
-    const filter = await this.scopeService.buildOrgUnitFilter(
+    const scope = await this.scopeService.resolve(
       authUser.userId,
       PermissionCode.ORGANIZATION_READ,
       { includeDisabledDescendants: includeDisabled },
     )
 
-    return this.organizationService.getTree(includeDisabled, filter?.id.in)
+    // NONE 在这里直接 403：绝不允许「没有范围」退化成全量读取
+    return this.organizationService.getTreeInScope(toOrganizationTreeScope(scope), includeDisabled)
   }
 
   @Get(':id')
@@ -131,6 +139,11 @@ export class OrganizationController {
   })
   @ApiErrorResponse({ status: 403, code: 40300, message: '没有访问该组织范围数据的权限' })
   @ApiErrorResponse({ status: 409, code: 40900, message: '组织编码已存在' })
+  @ApiErrorResponse({
+    status: 409,
+    code: 40900,
+    message: '同一上级组织下已存在相同名称',
+  })
   async create(
     @CurrentUser() authUser: AuthUserContext,
     @Body({ schema: createOrganizationSchema }) body: CreateOrganizationBody,
@@ -156,6 +169,7 @@ export class OrganizationController {
         type: body.type,
         parentId: body.parentId,
         sortOrder: body.sortOrder,
+        gradeYear: body.gradeYear,
       },
       authUser.userId,
     )
@@ -165,14 +179,18 @@ export class OrganizationController {
   @RequirePermissions(PermissionCode.ORGANIZATION_UPDATE)
   @ApiOperation({
     summary: '修改组织节点',
-    description: '只允许修改名称、排序与启用状态；编码、类型与父节点不可变。',
+    description:
+      '只允许修改名称、排序、启用状态与班级入学年份；编码、类型与父节点不可变。gradeYear 仅对班级有效，传 null 表示清空。',
   })
   @ApiParam({
     name: 'id',
     description: '组织节点 ID（UUID）',
     schema: { type: 'string', format: 'uuid' },
   })
-  @ApiSuccessResponse({ description: '修改组织节点成功', dataSchema: organizationTreeNodeSchema })
+  @ApiSuccessResponse({
+    description: '修改组织节点成功；停用成功且子树内仍有有效关系时附带 warnings',
+    dataSchema: organizationUpdateResultSchema,
+  })
   @ApiErrorResponse({
     status: 400,
     code: 40001,
@@ -181,6 +199,12 @@ export class OrganizationController {
   })
   @ApiErrorResponse({ status: 403, code: 40300, message: '没有访问该组织范围数据的权限' })
   @ApiErrorResponse({ status: 404, code: 40400, message: '组织节点不存在' })
+  @ApiErrorResponse({
+    status: 409,
+    code: 40900,
+    message: '同一上级组织下已存在相同名称；或存在启用的下级组织 / 在读学生而无法停用',
+    dataSchema: organizationDisableBlockedSchema,
+  })
   async update(
     @CurrentUser() authUser: AuthUserContext,
     @Param({ schema: idParamSchema }) params: IdParam,
@@ -197,11 +221,11 @@ export class OrganizationController {
 
     // 只有状态变化会影响授权与菜单，改名/排序无需让全局菜单缓存失效
     if (body.status === undefined) {
-      return this.organizationService.update(params.id, body)
+      return this.organizationService.update(params.id, body, authUser.userId)
     }
 
     return this.menuCacheInvalidator.commitThenInvalidate('organization.update-status', () =>
-      this.organizationService.update(params.id, body),
+      this.organizationService.update(params.id, body, authUser.userId),
     )
   }
 }

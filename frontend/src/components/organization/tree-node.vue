@@ -86,6 +86,15 @@ const nameClass = computed(() => {
 
               <OrganizationTypeBadge :type="node.type" compact />
 
+              <!-- 班级年份只在已填写时显示，避免树行拥挤 -->
+              <span
+                v-if="node.type === 'CLASS' && node.gradeYear !== null"
+                class="shrink-0 rounded border px-1 text-[10px] leading-4 text-muted-foreground tabular-nums"
+                :title="`入学年份 ${node.gradeYear}`"
+              >
+                {{ node.gradeYear }}
+              </span>
+
               <OrganizationStatusBadge
                 v-if="node.status === 'DISABLED'"
                 :status="node.status"

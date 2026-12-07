@@ -65,6 +65,17 @@ export const ORGANIZATION_STATUS_LABEL: Record<OrganizationStatus, string> = {
   DISABLED: '停用',
 }
 
+/** 数据范围中文名，用于角色分配时的说明 */
+export const DATA_SCOPE_LABEL: Readonly<Partial<Record<string, string>>> = {
+  GLOBAL: '全局',
+  SCHOOL: '全校',
+  DEPARTMENT: '院系',
+  MAJOR: '专业',
+  CLASS: '班级',
+  ASSIGNED: '指定范围',
+  SELF: '本人',
+}
+
 /**
  * 组织层级色
  *

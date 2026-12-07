@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common'
 
 import type { Prisma } from '../../../generated/prisma/client.js'
+import { effectiveRelationWhere } from '../../common/utils/effective-relation.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import type { EffectiveRoleAssignment } from '../rbac/authorization/permission.service.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
@@ -193,9 +194,7 @@ export class CoordinatorEligibilityService {
         db.teacherClassDuty.findMany({
           where: {
             classId: { in: classIds },
-            revokedAt: null,
-            validFrom: { lte: now },
-            OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+            ...effectiveRelationWhere(now),
             teacher: {
               status: 'ACTIVE',
               personnelProfile: { userId: { in: userIds }, status: 'ACTIVE' },
@@ -210,9 +209,7 @@ export class CoordinatorEligibilityService {
           where: {
             userId: { in: userIds },
             classId: { in: classIds },
-            revokedAt: null,
-            validFrom: { lte: now },
-            OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+            ...effectiveRelationWhere(now),
           },
           select: { userId: true, classId: true },
         }),
@@ -220,9 +217,7 @@ export class CoordinatorEligibilityService {
           where: {
             userId: { in: userIds },
             classId: { in: classIds },
-            revokedAt: null,
-            validFrom: { lte: now },
-            OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+            ...effectiveRelationWhere(now),
           },
           select: { userId: true, classId: true },
         }),
@@ -339,9 +334,7 @@ export class CoordinatorEligibilityService {
         db.teacherClassDuty.findMany({
           where: {
             classId: { in: uniqueClassIds },
-            revokedAt: null,
-            validFrom: { lte: now },
-            OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+            ...effectiveRelationWhere(now),
             teacher: { status: 'ACTIVE', personnelProfile: { userId, status: 'ACTIVE' } },
           },
           select: { classId: true, validUntil: true },
@@ -350,9 +343,7 @@ export class CoordinatorEligibilityService {
           where: {
             userId,
             classId: { in: uniqueClassIds },
-            revokedAt: null,
-            validFrom: { lte: now },
-            OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+            ...effectiveRelationWhere(now),
           },
           select: { classId: true, validUntil: true },
         }),
@@ -360,9 +351,7 @@ export class CoordinatorEligibilityService {
           where: {
             userId,
             classId: { in: uniqueClassIds },
-            revokedAt: null,
-            validFrom: { lte: now },
-            OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+            ...effectiveRelationWhere(now),
           },
           select: { classId: true, validUntil: true },
         }),

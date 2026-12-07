@@ -4,7 +4,7 @@ import { apiRequest } from '@/lib/api-client'
 import { ApiError, unwrapApiResponse } from '@/lib/api-response'
 import { toQueryParams } from '@/lib/query'
 import type { ApiResponse, ApiValidationIssue } from '@/services/types/response.type'
-import type { AuthUser, PaginatedData, UpdateMyProfileInput } from '@graduation/shared'
+import type { AuthUser, PaginatedData, UpdateMyProfileInput, UserStatus } from '@graduation/shared'
 import axios, { isAxiosError, isCancel } from 'axios'
 
 import type { UserAccountItem, UserListQuery } from '../types/rbac.type'
@@ -29,6 +29,24 @@ export function listUsers(query: UserListQuery): Promise<PaginatedData<UserAccou
 
 export function getUser(id: string): Promise<UserAccountItem> {
   return apiRequest<UserAccountItem>(`/users/${id}`, { method: 'GET' })
+}
+
+export interface UpdateUserAccountInput {
+  status?: UserStatus
+  realName?: string
+  phone?: string | null
+}
+
+/**
+ * 管理员修改账号状态与公共资料
+ *
+ * 不包含头像、学号、工号、班级与组织归属；返回后由调用方重新拉取列表/详情。
+ */
+export function updateUserAccount(
+  id: string,
+  input: UpdateUserAccountInput,
+): Promise<void> {
+  return apiRequest<void>(`/users/${id}`, { method: 'PATCH', body: input })
 }
 
 /** 修改本人公共资料；返回最新的 AuthUser，供 Store 同步 */

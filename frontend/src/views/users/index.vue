@@ -10,7 +10,23 @@ import { BasicPage } from '@/components/global-layout'
 import StatusBadge from '@/components/status-badge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -28,6 +44,7 @@ import {
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useListQuery } from '@/composables/use-list-query'
+import { useSubmitAction } from '@/composables/use-submit-action'
 import {
   ROLE_BADGE_COLOR_VAR,
   ROLE_BADGE_FALLBACK_COLOR_VAR,
@@ -37,10 +54,16 @@ import {
   USER_STATUS_TONE,
 } from '@/constants/rbac-labels'
 import { formatDateTime, orPlaceholder } from '@/lib/format'
-import { getUser, listUsers } from '@/services/api/users.api'
+import { getUser, listUsers, updateUserAccount } from '@/services/api/users.api'
 import type { UserAccountItem, UserListQuery } from '@/services/types/rbac.type'
+import { useAuthStore } from '@/stores/auth'
+import { profileSchema } from '@/validators/auth.schema'
+import { firstIssueMessage } from '@/validators/rbac.schema'
+import type { UserStatus } from '@graduation/shared'
 import { MoreHorizontalIcon, RefreshCwIcon, SearchIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 type UserFilters = Omit<UserListQuery, 'page' | 'pageSize'>
 
@@ -58,14 +81,28 @@ const { rows, total, page, pageSize, loading, error, reload, search, changePage,
     filters,
   })
 
+const authStore = useAuthStore()
+const { submitting, submit } = useSubmitAction()
+const { t, te } = useI18n()
+
+/** 表单校验的 message 可能是 i18n key，展示前统一翻译 */
+function formatMsg(message: string): string {
+  return te(message) ? t(message) : message
+}
+
+/** 只有具备 user:update 的账号才显示编辑与状态变更入口 */
+const canUpdateUsers = computed(
+  () => authStore.user?.permissions.includes('user:update') ?? false,
+)
+
 const columns: DataTableColumn[] = [
-  { key: 'realName', title: '姓名', width: '120px' },
-  { key: 'email', title: '邮箱', width: '220px' },
-  { key: 'status', title: '账号状态', width: '100px', align: 'center' },
-  { key: 'roles', title: '角色', width: '240px' },
-  { key: 'profiles', title: '档案', width: '180px', hideOnMobile: true },
-  { key: 'lastLoginAt', title: '最近登录', width: '150px', hideOnMobile: true },
-  { key: 'actions', title: '操作', width: '64px', align: 'center' },
+  { key: 'realName', title: '姓名', width: '14%' },
+  { key: 'email', title: '邮箱', width: '22%' },
+  { key: 'profiles', title: '档案', width: '16%', hideOnMobile: true },
+  { key: 'roles', title: '角色', width: '20%' },
+  { key: 'status', title: '账号状态', width: '10%', align: 'center' },
+  { key: 'lastLoginAt', title: '最近登录', width: '12%', hideOnMobile: true },
+  { key: 'actions', title: '操作', width: '6%', align: 'center' },
 ]
 
 function handleStatusChange(value: unknown): void {
@@ -113,6 +150,68 @@ async function openDetail(row: UserAccountItem): Promise<void> {
 
 function handleRowClick(row: UserAccountItem): void {
   void openDetail(row)
+}
+
+// ——————————————————————————————————————————————
+// 编辑资料与状态
+// ——————————————————————————————————————————————
+
+const editOpen = ref(false)
+const editTarget = ref<UserAccountItem | null>(null)
+const editForm = ref({ realName: '', phone: '' })
+
+function openEdit(row: UserAccountItem): void {
+  editTarget.value = row
+  editForm.value = { realName: row.realName, phone: row.phone ?? '' }
+  editOpen.value = true
+}
+
+async function submitEdit(): Promise<void> {
+  const target = editTarget.value
+
+  if (!target) return
+
+  const parsed = profileSchema.safeParse(editForm.value)
+
+  if (!parsed.success) {
+    toast.error(formatMsg(firstIssueMessage(parsed.error)))
+
+    return
+  }
+
+  await submit(
+    () =>
+      updateUserAccount(target.id, {
+        realName: parsed.data.realName,
+        phone: parsed.data.phone || null,
+      }),
+    {
+      success: '账号资料已更新',
+      onSuccess: async () => {
+        editOpen.value = false
+        await reload()
+
+        if (detail.value?.id === target.id) {
+          detail.value = await getUser(target.id)
+        }
+      },
+    },
+  )
+}
+
+async function changeStatus(row: UserAccountItem, status: UserStatus): Promise<void> {
+  if (row.status === status) return
+
+  await submit(() => updateUserAccount(row.id, { status }), {
+    success: `账号状态已更新为${USER_STATUS_LABEL[status]}`,
+    onSuccess: async () => {
+      await reload()
+
+      if (detail.value?.id === row.id) {
+        detail.value = await getUser(row.id)
+      }
+    },
+  })
 }
 
 /** 完整角色描述：角色名 + 组织范围，用于悬停提示与详情抽屉 */
@@ -234,6 +333,8 @@ const roleBadgesByUserId = computed(() => {
         :total="total"
         :page="page"
         :page-size="pageSize"
+        table-class="table-fixed"
+        cell-class="px-3"
         clickable
         empty-title="没有匹配的账号"
         empty-description="调整搜索条件或状态筛选后重试。"
@@ -312,19 +413,69 @@ const roleBadgesByUserId = computed(() => {
         </template>
 
         <template #cell-actions="{ row }">
-          <div class="flex justify-center">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="查看账号详情"
-              @click.stop="openDetail(row)"
-            >
-              <MoreHorizontalIcon />
-            </Button>
+          <div class="flex justify-center" @click.stop>
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <Button variant="ghost" size="icon-sm" aria-label="更多操作">
+                  <MoreHorizontalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" class="w-44">
+                <DropdownMenuItem @click="openDetail(row)">查看详情</DropdownMenuItem>
+                <template v-if="canUpdateUsers">
+                  <DropdownMenuItem @click="openEdit(row)">编辑资料</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    v-for="item in USER_STATUS_OPTIONS"
+                    :key="item.value"
+                    :disabled="row.status === item.value"
+                    @click="changeStatus(row, item.value)"
+                  >
+                    设为{{ item.label }}
+                  </DropdownMenuItem>
+                </template>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </template>
       </DataTable>
     </div>
+
+    <Dialog v-model:open="editOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>编辑账号资料</DialogTitle>
+          <DialogDescription>
+            仅修改真名与手机号；邮箱、角色与组织归属请通过对应功能维护。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1.5">
+            <Label for="edit-real-name">真名</Label>
+            <Input
+              id="edit-real-name"
+              :model-value="editForm.realName"
+              @update:model-value="editForm.realName = String($event)"
+            />
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <Label for="edit-phone">手机号</Label>
+            <Input
+              id="edit-phone"
+              :model-value="editForm.phone"
+              placeholder="留空表示未填写"
+              @update:model-value="editForm.phone = String($event)"
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" :disabled="submitting" @click="editOpen = false">取消</Button>
+          <Button :disabled="submitting" @click="submitEdit">保存</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <Sheet v-model:open="detailOpen">
       <SheetContent class="w-full sm:max-w-md">

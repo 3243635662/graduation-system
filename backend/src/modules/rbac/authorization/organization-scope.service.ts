@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common'
 
 import type { DataScope } from '../../../../generated/prisma/client.js'
 import { OrganizationService } from '../organizations/organization.service.js'
+import type { OrganizationTreeScope } from '../organizations/organization.types.js'
 import { PermissionService } from './permission.service.js'
 
 /**
@@ -35,6 +36,19 @@ export function organizationForbidden(
   message = '没有访问该组织范围数据的权限',
 ): ForbiddenException {
   return new ForbiddenException({ code: 40300, data: null, message })
+}
+
+/**
+ * 把授权范围转换成「组织树读取范围」
+ *
+ * NONE 在这里直接 403，绝不返回「无范围」或「全量」：
+ * 组织树读取接口必须显式区分 ALL 与 SUBTREE，没有第三种含义。
+ */
+export function toOrganizationTreeScope(scope: OrganizationScope): OrganizationTreeScope {
+  if (scope.kind === 'ALL') return { kind: 'ALL' }
+  if (scope.kind === 'NONE') throw organizationForbidden()
+
+  return { kind: 'SUBTREE', orgUnitIds: scope.orgUnitIds }
 }
 
 /**

@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
 
+import { effectiveRelationWhere } from '../../common/utils/effective-relation.util.js'
 import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
@@ -228,12 +229,6 @@ export class CounselorClassAssignmentService {
   private effectiveWhere(includeRevoked: boolean) {
     if (includeRevoked) return {}
 
-    const now = new Date()
-
-    return {
-      revokedAt: null,
-      validFrom: { lte: now },
-      OR: [{ validUntil: null }, { validUntil: { gt: now } }],
-    }
+    return effectiveRelationWhere()
   }
 }

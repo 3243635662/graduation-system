@@ -78,6 +78,20 @@ export const roleAssignmentSchema = z
     path: ['validUntil'],
   })
 
+/**
+ * 班级入学年份（届别）：允许留空，填写时必须是 2000-2100 的整数
+ *
+ * 表单里一律用字符串承接输入，提交前用 toYearOrNull 转成 number 或 null。
+ */
+export const optionalGradeYearText = z
+  .string()
+  .trim()
+  .refine(
+    (value) =>
+      value === '' || (/^\d{4}$/.test(value) && Number(value) >= 2000 && Number(value) <= 2100),
+    { message: '入学年份应为 2000-2100 之间的整数' },
+  )
+
 /** 新建组织节点 */
 export const organizationCreateSchema = z.object({
   name: requiredText('请输入组织名称', 100, '组织名称最多 100 个字符'),
@@ -94,6 +108,8 @@ export const organizationCreateSchema = z.object({
     .refine((value) => value === '' || /^\d{1,4}$/.test(value), {
       message: '排序应为 0-9999 的整数',
     }),
+  /** 仅 CLASS 表单展示，其它类型保持空串 */
+  gradeYear: optionalGradeYearText,
 })
 
 /** 修改组织节点 */
@@ -105,6 +121,8 @@ export const organizationUpdateSchema = z.object({
     .refine((value) => value === '' || /^\d{1,4}$/.test(value), {
       message: '排序应为 0-9999 的整数',
     }),
+  /** 仅当被编辑节点是 CLASS 时展示与提交 */
+  gradeYear: optionalGradeYearText,
 })
 
 /**

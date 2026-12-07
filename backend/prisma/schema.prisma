@@ -276,6 +276,10 @@ model OrganizationUnit {
   status    OrganizationStatus @default(ACTIVE)
   sortOrder Int                @default(0) @map("sort_order")
 
+  /// 班级入学年份（届别），仅 CLASS 使用：表示该班对应的入学年份，不代表学生当前就读年级。
+  /// 与 StudentProfile.enrollmentYear 是两个独立字段，不要求相等；历史数据可保持 NULL。
+  gradeYear Int? @map("grade_year")
+
   parentId String?            @map("parent_id") @db.Char(36)
   parent   OrganizationUnit?  @relation("OrganizationTree", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   children OrganizationUnit[] @relation("OrganizationTree")
@@ -298,6 +302,9 @@ model OrganizationUnit {
   studentTransfersTo   StudentClassTransfer[]             @relation("StudentTransferToClass")
   auditLogs            AuditLog[]                         @relation("AuditLogScopeOrgUnit")
 
+  /// 同一上级组织下名称唯一（含停用节点）。
+  /// MySQL 唯一索引对 NULL 不去重，因此学校根节点仍由服务层保证单例。
+  @@unique([parentId, name], map: "uk_organization_units_parent_name")
   @@index([parentId, sortOrder])
   @@index([type, status])
   @@map("organization_units")

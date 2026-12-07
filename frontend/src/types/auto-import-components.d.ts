@@ -50,6 +50,7 @@ declare module 'vue' {
     OrganizationActionsMenu: typeof import('./../components/organization/actions-menu.vue')['default']
     OrganizationCreateDialog: typeof import('./../components/organization/create-dialog.vue')['default']
     OrganizationDetailPanel: typeof import('./../components/organization/detail-panel.vue')['default']
+    OrganizationDisableDialog: typeof import('./../components/organization/disable-dialog.vue')['default']
     OrganizationStatusBadge: typeof import('./../components/organization/status-badge.vue')['default']
     OrganizationTreeNode: typeof import('./../components/organization/tree-node.vue')['default']
     OrganizationTypeBadge: typeof import('./../components/organization/type-badge.vue')['default']

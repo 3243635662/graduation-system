@@ -13,6 +13,8 @@ import type {
 
 export type OrganizationTypeFilter = OrganizationType | 'ALL'
 export type OrganizationStatusFilter = OrganizationStatus | 'ALL'
+/** 年级筛选：全部 / 未设置 / 具体年份；只对 CLASS 生效，其它类型仅作为上下文祖先保留 */
+export type OrganizationGradeYearFilter = number | 'ALL' | 'UNSET'
 
 /** 扁平化后的组织节点，包含展示与筛选所需的派生字段 */
 export interface OrganizationFlatNode {
@@ -22,6 +24,8 @@ export interface OrganizationFlatNode {
   type: OrganizationType
   status: OrganizationStatus
   sortOrder: number
+  /** 班级入学年份（届别）；非班级恒为 null */
+  gradeYear: number | null
   parentId: string | null
   /** 从根开始的层级深度，根为 0 */
   depth: number
@@ -37,6 +41,7 @@ export interface OrganizationFilterOptions {
   keyword?: string
   type?: OrganizationTypeFilter
   status?: OrganizationStatusFilter
+  gradeYear?: OrganizationGradeYearFilter
 }
 
 export interface OrganizationFilteredNode {
@@ -76,12 +81,61 @@ function makeFlatNode(
     type: node.type,
     status: node.status,
     sortOrder: node.sortOrder,
+    gradeYear: node.gradeYear ?? null,
     parentId: node.parentId,
     depth,
     path,
     pathIds,
     childCount: node.children?.length ?? 0,
   }
+}
+
+/** 年级展示文案：非班级为占位符，班级未填写时为「未设置」 */
+export function formatGradeYear(node: Pick<OrganizationFlatNode, 'type' | 'gradeYear'>): string {
+  if (node.type !== 'CLASS') return '—'
+
+  return node.gradeYear === null || node.gradeYear === undefined ? '未设置' : String(node.gradeYear)
+}
+
+/**
+ * 年份升序排列
+ *
+ * 前端 tsconfig 的 lib 未包含 ES2023，暂时无法使用 toSorted，
+ * 因此这里复制一份再排序，避免修改调用方传入的数组。
+ */
+function sortYearsAscending(years: Iterable<number>): number[] {
+  // oxlint-disable-next-line unicorn/no-array-sort -- 与上方同样原因：lib 中没有 toSorted
+  return [...years].sort((a, b) => a - b)
+}
+
+/** 从已授权组织树中提取实际存在的班级年份（升序、去重） */
+export function collectClassGradeYears(nodes: readonly OrganizationNode[]): number[] {
+  const years = new Set<number>()
+
+  const walk = (list: readonly OrganizationNode[]): void => {
+    for (const node of list) {
+      if (node.type === 'CLASS' && typeof node.gradeYear === 'number') {
+        years.add(node.gradeYear)
+      }
+
+      if (node.children?.length) walk(node.children)
+    }
+  }
+
+  walk(nodes)
+
+  return sortYearsAscending(years)
+}
+
+/**
+ * 年级下拉选项
+ *
+ * 只展示当前已授权组织树中 CLASS 实际存在的年份（升序去重），
+ * 不补充固定年份：数据里没有的年份不该出现在筛选里。
+ * 「全部年份」与「未设置」是静态选项，不参与该列表。
+ */
+export function buildGradeYearOptions(years: readonly number[]): number[] {
+  return sortYearsAscending(new Set(years))
 }
 
 /** 先序扁平化整棵树，并计算层级、路径与路径 ID 链 */
@@ -112,13 +166,14 @@ export function flattenOrganizationTree(nodes: OrganizationNode[]): Organization
 }
 
 /**
- * 按关键词 / 类型 / 状态过滤组织树
+ * 按关键词 / 类型 / 状态 / 年级过滤组织树
  *
  * 规则：
  * 1. 命中节点保留，并保留其必要的祖先，保证用户能看到层级位置；
  * 2. 状态筛选为「启用」时，停用节点及其整棵子树不参与（与业务上的不可用语义一致）；
  * 3. 状态筛选为「停用」时，只把停用节点标记为命中，祖先作为上下文保留；
- * 4. 不做任何隐式排序，顺序沿用后端树。
+ * 4. 年级筛选只命中 CLASS 节点，非班级节点在该筛选下仅作为上下文祖先保留；
+ * 5. 不做任何隐式排序，顺序沿用后端树。
  */
 export function filterOrganizationTree(
   nodes: OrganizationNode[],
@@ -127,6 +182,7 @@ export function filterOrganizationTree(
   const keyword = options.keyword?.trim().toLowerCase() ?? ''
   const typeFilter = options.type ?? 'ALL'
   const statusFilter = options.status ?? 'ALL'
+  const gradeYearFilter = options.gradeYear ?? 'ALL'
 
   interface WalkResult {
     filtered: OrganizationFilteredNode[]
@@ -157,7 +213,13 @@ export function filterOrganizationTree(
         keyword === '' ||
         node.name.toLowerCase().includes(keyword) ||
         node.code.toLowerCase().includes(keyword)
-      const matched = typeMatches && statusMatches && keywordMatches
+      const gradeYearMatches =
+        gradeYearFilter === 'ALL' ||
+        (node.type === 'CLASS' &&
+          (gradeYearFilter === 'UNSET'
+            ? node.gradeYear === null || node.gradeYear === undefined
+            : node.gradeYear === gradeYearFilter))
+      const matched = typeMatches && statusMatches && keywordMatches && gradeYearMatches
 
       const childResult = walk(node.children ?? [], depth + 1, path, pathIds)
 

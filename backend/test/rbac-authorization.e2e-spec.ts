@@ -10,11 +10,12 @@ import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import request from 'supertest'
 import type { App } from 'supertest/types.js'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { configureGlobalEnhancers } from '../src/common/configure-global-enhancers.js'
 import { REDIS_CLIENT } from '../src/common/redis/redis.constants.js'
 import { RedisService } from '../src/common/redis/redis.service.js'
+import { AuditService } from '../src/modules/audit/audit.service.js'
 import { AccessTokenGuard } from '../src/modules/auth/guards/access-token.guard.js'
 import { TokenService } from '../src/modules/auth/services/token.service.js'
 import { MenuCacheInvalidatorService } from '../src/modules/menus/menu-cache-invalidator.service.js'
@@ -28,6 +29,7 @@ import { RoleAssignmentsService } from '../src/modules/rbac/assignments/role-ass
 import { OrganizationScopeService } from '../src/modules/rbac/authorization/organization-scope.service.js'
 import { PermissionService } from '../src/modules/rbac/authorization/permission.service.js'
 import { PermissionsGuard } from '../src/modules/rbac/authorization/permissions.guard.js'
+import { OrganizationDisableCheckService } from '../src/modules/rbac/organizations/organization-disable-check.service.js'
 import { OrganizationController } from '../src/modules/rbac/organizations/organization.controller.js'
 import { OrganizationService } from '../src/modules/rbac/organizations/organization.service.js'
 import { RolesController } from '../src/modules/rbac/roles/roles.controller.js'
@@ -49,6 +51,8 @@ interface OrgRow {
   type: OrgType
   status: 'ACTIVE' | 'DISABLED'
   sortOrder: number
+  /** 班级入学年份（届别），迁移前的老数据保持 NULL */
+  gradeYear?: number | null
   parentId: string | null
   createdAt: Date
 }
@@ -254,6 +258,9 @@ const ASSIGNMENTS: AssignmentRow[] = [
 /** 撤销历史：只追加，用于验证「删除当前行前先写快照」 */
 const HISTORY: Array<Record<string, unknown>> = []
 
+/** 审计行：组织写操作会在这里留下记录，用于断言动作与快照 */
+const AUDIT_ROWS: Array<Record<string, unknown>> = []
+
 /** 菜单行：id 直接使用 code，便于断言 */
 function flattenMenus(
   nodes: MenuTreeNode[],
@@ -327,7 +334,13 @@ function matchesAssignment(
   if ('scopeOrgUnitId' in where) {
     const expected = where['scopeOrgUnitId']
 
-    if ((row.scopeOrgUnitId ?? null) !== (expected ?? null)) return false
+    if (expected && typeof expected === 'object' && 'in' in expected) {
+      const ids = (expected as { in: string[] }).in
+
+      if (!row.scopeOrgUnitId || !ids.includes(row.scopeOrgUnitId)) return false
+    } else if ((row.scopeOrgUnitId ?? null) !== (expected ?? null)) {
+      return false
+    }
   }
 
   const validFrom = where['validFrom'] as { lte: Date } | undefined
@@ -350,7 +363,7 @@ function matchesAssignment(
     if (!ok) return false
   }
 
-  const roleFilter = where['role'] as { status?: string } | undefined
+  const roleFilter = where['role'] as { code?: string; status?: string } | undefined
 
   if (roleFilter?.status) {
     const role = roleById(row.roleId)
@@ -358,8 +371,93 @@ function matchesAssignment(
     if (role?.status !== roleFilter.status) return false
   }
 
+  if (roleFilter?.code) {
+    const role = roleById(row.roleId)
+
+    if (role?.code !== roleFilter.code) return false
+  }
+
   // 隐式：查询有效分配时通常带 validFrom/OR；这里不额外过滤，保持可预测
   void now
+
+  return true
+}
+
+/**
+ * 停用检查依赖的外部关系数据
+ *
+ * 默认全部为空，测试用例按需 push / 清空，
+ * 避免为每个场景重建整个 fake。
+ */
+interface FakeRelations {
+  students: Array<{ classId: string; enrollmentStatus: string }>
+  duties: Array<Record<string, unknown>>
+  counselors: Array<Record<string, unknown>>
+  overrides: Array<Record<string, unknown>>
+}
+
+const RELATIONS: FakeRelations = {
+  students: [],
+  duties: [],
+  counselors: [],
+  overrides: [],
+}
+
+/** 通用 where 匹配：只实现被测代码实际用到的语义 */
+function matchesWhere(
+  candidate: Record<string, unknown>,
+  where: Record<string, unknown> = {},
+): boolean {
+  for (const [key, value] of Object.entries(where)) {
+    if (value === undefined) continue
+
+    if (key === 'OR') {
+      const clauses = value as Array<Record<string, unknown>>
+
+      if (!clauses.some((clause) => matchesWhere(candidate, clause))) return false
+
+      continue
+    }
+
+    if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+      const condition = value as Record<string, unknown>
+      const actual = candidate[key]
+
+      if ('in' in condition) {
+        if (!(condition['in'] as unknown[]).includes(actual)) return false
+
+        continue
+      }
+
+      if ('not' in condition) {
+        if (actual === condition['not']) return false
+
+        continue
+      }
+
+      if ('lte' in condition) {
+        if (!(actual instanceof Date) || actual.getTime() > (condition['lte'] as Date).getTime()) {
+          return false
+        }
+
+        continue
+      }
+
+      if ('gt' in condition) {
+        if (!(actual instanceof Date) || actual.getTime() <= (condition['gt'] as Date).getTime()) {
+          return false
+        }
+
+        continue
+      }
+
+      if (!matchesWhere(actual as Record<string, unknown>, condition)) return false
+
+      continue
+    }
+
+    if ((candidate[key] ?? null) !== value) return false
+  }
 
   return true
 }
@@ -447,6 +545,10 @@ function createPrismaFake() {
 
         return row ? decorateAssignment(row) : null
       },
+      // 同时服务于「按用户统计授权数」与「停用前统计子树内有效 CLASS_COORDINATOR 授权」
+      async count({ where }: { where?: Record<string, unknown> } = {}) {
+        return ASSIGNMENTS.filter((row) => matchesAssignment(row, where ?? {})).length
+      },
       async create({ data }: { data: Record<string, unknown> }) {
         const scopeOrgUnitId = (data['scopeOrgUnitId'] as string | null | undefined) ?? null
         const scopeKey = String(data['scopeKey'])
@@ -488,9 +590,6 @@ function createPrismaFake() {
 
         return { count: 1 }
       },
-      async count({ where }: { where: { userId: string } }) {
-        return ASSIGNMENTS.filter((item) => item.userId === where.userId).length
-      },
     },
     // 撤销 = 先写不可变历史快照，再删除当前授权行
     userRoleHistory: {
@@ -501,40 +600,33 @@ function createPrismaFake() {
       },
     },
     organizationUnit: {
-      async findMany({ where }: { where?: Record<string, unknown> }) {
-        if (!where) return [...ORGS]
-
-        const idFilter = where['id'] as { in: string[] } | undefined
-        const parentFilter = where['parentId'] as { in: string[] } | undefined
-        const statusFilter = where['status'] as string | undefined
-
-        return ORGS.filter((org) => {
-          if (idFilter && !idFilter.in.includes(org.id)) return false
-          if (statusFilter && org.status !== statusFilter) return false
-          if (parentFilter && (!org.parentId || !parentFilter.in.includes(org.parentId))) {
-            return false
-          }
-
-          return true
-        })
+      async findMany({ where }: { where?: Record<string, unknown> } = {}) {
+        return ORGS.filter((org) => matchesWhere(org as unknown as Record<string, unknown>, where))
       },
-      async findUnique({ where }: { where: { id: string } }) {
-        return ORGS.find((org) => org.id === where.id) ?? null
+      async findUnique({ where }: { where: { id?: string; code?: string } }) {
+        return (
+          ORGS.find((org) => (where.id ? org.id === where.id : org.code === where.code)) ?? null
+        )
       },
-      async findFirst({ where }: { where: { type?: string } }) {
-        return ORGS.find((org) => (where.type ? org.type === where.type : true)) ?? null
+      async findFirst({ where }: { where?: Record<string, unknown> } = {}) {
+        return (
+          ORGS.find((org) => matchesWhere(org as unknown as Record<string, unknown>, where)) ?? null
+        )
       },
-      async count() {
-        return ORGS.length
+      async count({ where }: { where?: Record<string, unknown> } = {}) {
+        return ORGS.filter((org) => matchesWhere(org as unknown as Record<string, unknown>, where))
+          .length
       },
       async create({ data }: { data: Record<string, unknown> }) {
         const row: OrgRow = {
-          id: `org-created-${++sequence}`,
+          // 必须是合法 UUID：修改接口的路径参数会做 uuid 校验
+          id: `40000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
           name: String(data['name']),
           code: String(data['code']),
           type: data['type'] as OrgType,
           status: 'ACTIVE',
           sortOrder: Number(data['sortOrder'] ?? 0),
+          gradeYear: (data['gradeYear'] as number | null | undefined) ?? null,
           parentId: (data['parentId'] as string | null | undefined) ?? null,
           createdAt: new Date(),
         }
@@ -551,7 +643,50 @@ function createPrismaFake() {
         return row
       },
     },
-    $transaction: async (callback: (tx: unknown) => unknown) => callback(prisma),
+    studentProfile: {
+      async count({ where }: { where?: Record<string, unknown> } = {}) {
+        return RELATIONS.students.filter((row) =>
+          matchesWhere(row as unknown as Record<string, unknown>, where),
+        ).length
+      },
+    },
+    teacherClassDuty: {
+      async count({ where }: { where?: Record<string, unknown> } = {}) {
+        return RELATIONS.duties.filter((row) => matchesWhere(row, where)).length
+      },
+    },
+    counselorClassAssignment: {
+      async count({ where }: { where?: Record<string, unknown> } = {}) {
+        return RELATIONS.counselors.filter((row) => matchesWhere(row, where)).length
+      },
+    },
+    coordinatorQualificationOverride: {
+      async count({ where }: { where?: Record<string, unknown> } = {}) {
+        return RELATIONS.overrides.filter((row) => matchesWhere(row, where)).length
+      },
+    },
+    // 组织写操作现在同事务写审计：用内存数组承接，便于断言
+    auditLog: {
+      async create({ data }: { data: Record<string, unknown> }) {
+        const row = {
+          id: `audit-${AUDIT_ROWS.length + 1}`,
+          createdAt: new Date(),
+          before: null,
+          after: null,
+          reason: null,
+          requestId: null,
+          ...data,
+        }
+
+        AUDIT_ROWS.push(row)
+
+        return row
+      },
+    },
+    // 锁定语句不参与断言，返回空结果即可
+    $queryRaw: async () => [],
+    $transaction: async (callback: (tx: unknown) => unknown, _options?: unknown) =>
+      callback(prisma),
   }
 
   return prisma
@@ -618,7 +753,9 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
         TokenService,
         AccessTokenGuard,
         PermissionService,
+        AuditService,
         OrganizationService,
+        OrganizationDisableCheckService,
         OrganizationScopeService,
         {
           provide: CoordinatorEligibilityService,
@@ -744,6 +881,9 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
       const versionKey = `${KEY_PREFIX}:version`
       const versionBefore = Number(redisFake.store.get(versionKey) ?? '0')
 
+      // Phase 3：停用必须自下而上，先停班级、再停专业、最后停院系
+      await patchStatus('00000000-0000-4000-8000-000000000005', 'DISABLED').expect(200)
+      await patchStatus('00000000-0000-4000-8000-000000000004', 'DISABLED').expect(200)
       await patchStatus('00000000-0000-4000-8000-000000000002', 'DISABLED').expect(200)
 
       // 状态变化必须触发菜单缓存失效
@@ -777,8 +917,8 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
       expect(manageableChildren.map((node) => node.code)).toEqual(['CS', 'ECON'])
       expect(manageableChildren.find((node) => node.code === 'CS')?.status).toBe('DISABLED')
 
-      // 停用期间也不能在已停用范围内创建授权
-      await request(app.getHttpServer())
+      // 停用期间也不能在已停用范围内创建授权（具体拒绝层可能是范围校验或节点状态校验）
+      const grantAttempt = await request(app.getHttpServer())
         .post(`${api}/role-assignments`)
         .set(auth('10000000-0000-4000-8000-000000000002'))
         .send({
@@ -786,7 +926,8 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
           roleCode: 'CLASS_COORDINATOR',
           scopeOrgUnitId: '00000000-0000-4000-8000-000000000005',
         })
-        .expect(403)
+
+      expect([400, 403]).toContain(grantAttempt.status)
     })
 
     it('院系停用后：院系管理员菜单立即清空', async () => {
@@ -816,7 +957,12 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
       const versionKey = `${KEY_PREFIX}:version`
       const before = Number(redisFake.store.get(versionKey) ?? '0')
 
+      // 已停用祖先的下代不在管理范围内，恢复必须自上而下
+      await patchStatus('00000000-0000-4000-8000-000000000004', 'ACTIVE').expect(403)
+
       await patchStatus('00000000-0000-4000-8000-000000000002', 'ACTIVE').expect(200)
+      await patchStatus('00000000-0000-4000-8000-000000000004', 'ACTIVE').expect(200)
+      await patchStatus('00000000-0000-4000-8000-000000000005', 'ACTIVE').expect(200)
 
       expect(Number(redisFake.store.get(versionKey))).toBeGreaterThan(before)
 
@@ -842,6 +988,14 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
     })
 
     it('专业停用后：班级从可见树中消失且无法直接访问', async () => {
+      // 有启用的下级班级时不允许直接停用专业
+      const blocked = await patchStatus('00000000-0000-4000-8000-000000000004', 'DISABLED').expect(
+        409,
+      )
+
+      expect(blocked.body.data).toMatchObject({ reason: 'ACTIVE_DESCENDANTS' })
+
+      await patchStatus('00000000-0000-4000-8000-000000000005', 'DISABLED').expect(200)
       await patchStatus('00000000-0000-4000-8000-000000000004', 'DISABLED').expect(200)
 
       const tree = await request(app.getHttpServer())
@@ -858,6 +1012,7 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
         .expect(403)
 
       await patchStatus('00000000-0000-4000-8000-000000000004', 'ACTIVE').expect(200)
+      await patchStatus('00000000-0000-4000-8000-000000000005', 'ACTIVE').expect(200)
     })
 
     it('班级停用后不可访问，恢复后重新可用', async () => {
@@ -874,6 +1029,167 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
         .get(`${api}/organizations/00000000-0000-4000-8000-000000000005`)
         .set(auth('10000000-0000-4000-8000-000000000002'))
         .expect(200)
+    })
+  })
+
+  describe('组织同级名称唯一性与停用规则', () => {
+    const schoolAdmin = '10000000-0000-4000-8000-000000000001'
+    const majorId = '00000000-0000-4000-8000-000000000004'
+    const classId = '00000000-0000-4000-8000-000000000005'
+
+    const createOrg = (body: Record<string, unknown>) =>
+      request(app.getHttpServer()).post(`${api}/organizations`).set(auth(schoolAdmin)).send(body)
+
+    const patch = (id: string, body: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .patch(`${api}/organizations/${id}`)
+        .set(auth(schoolAdmin))
+        .send(body)
+
+    const effectiveRow = (extra: Record<string, unknown>) => ({
+      revokedAt: null,
+      validFrom: new Date('2020-01-01T00:00:00.000Z'),
+      validUntil: null,
+      ...extra,
+    })
+
+    afterEach(() => {
+      RELATIONS.students.length = 0
+      RELATIONS.duties.length = 0
+      RELATIONS.counselors.length = 0
+      RELATIONS.overrides.length = 0
+    })
+
+    it('同一上级组织下创建同名组织返回 409', async () => {
+      const response = await createOrg({
+        name: '软件工程一班',
+        code: 'SE-DUP-1',
+        type: 'CLASS',
+        parentId: majorId,
+      }).expect(409)
+
+      expect(response.body.message).toBe('同一上级组织下已存在相同名称')
+    })
+
+    it('不同上级组织下可以创建同名组织', async () => {
+      await createOrg({
+        name: '数据科学',
+        code: 'DS-CS',
+        type: 'MAJOR',
+        parentId: '00000000-0000-4000-8000-000000000002',
+      }).expect(201)
+
+      const response = await createOrg({
+        name: '数据科学',
+        code: 'DS-ECON',
+        type: 'MAJOR',
+        parentId: '00000000-0000-4000-8000-000000000003',
+      }).expect(201)
+
+      expect(response.body.data.name).toBe('数据科学')
+    })
+
+    it('已停用组织仍参与同级名称唯一性校验', async () => {
+      await patch(classId, { status: 'DISABLED' }).expect(200)
+
+      await createOrg({
+        name: '软件工程一班',
+        code: 'SE-DUP-2',
+        type: 'CLASS',
+        parentId: majorId,
+      }).expect(409)
+
+      await patch(classId, { status: 'ACTIVE' }).expect(200)
+    })
+
+    it('更新名称时排除自身，改成其他同级名称返回 409', async () => {
+      await patch(classId, { name: '软件工程一班' }).expect(200)
+
+      const created = await createOrg({
+        name: '软件工程三班',
+        code: 'SE-3',
+        type: 'CLASS',
+        parentId: majorId,
+      }).expect(201)
+
+      const response = await patch(created.body.data.id, { name: '软件工程一班' }).expect(409)
+
+      expect(response.body.message).toBe('同一上级组织下已存在相同名称')
+    })
+
+    it('班级存在在读学生时禁止停用', async () => {
+      RELATIONS.students.push({ classId, enrollmentStatus: 'ACTIVE' })
+
+      const response = await patch(classId, { status: 'DISABLED' }).expect(409)
+
+      expect(response.body.data).toMatchObject({
+        reason: 'STUDENTS_IN_CLASSES',
+        activeStudents: 1,
+        suspendedStudents: 0,
+      })
+    })
+
+    it('班级存在休学学生时同样禁止停用', async () => {
+      RELATIONS.students.push({ classId, enrollmentStatus: 'SUSPENDED' })
+
+      const response = await patch(classId, { status: 'DISABLED' }).expect(409)
+
+      expect(response.body.data).toMatchObject({
+        reason: 'STUDENTS_IN_CLASSES',
+        suspendedStudents: 1,
+      })
+    })
+
+    it('存在有效班主任任职时允许停用并返回 warning', async () => {
+      RELATIONS.duties.push(effectiveRow({ classId }) as never)
+
+      const response = await patch(classId, { status: 'DISABLED' }).expect(200)
+
+      expect(response.body.data.status).toBe('DISABLED')
+      expect(response.body.data.warnings).toEqual([
+        { code: 'TEACHER_CLASS_DUTY', label: '有效班主任任职', count: 1 },
+      ])
+      // 历史记录不会被删除
+      expect(RELATIONS.duties).toHaveLength(1)
+
+      await patch(classId, { status: 'ACTIVE' }).expect(200)
+    })
+
+    it('已撤销任职不计入 warning', async () => {
+      RELATIONS.duties.push(effectiveRow({ classId, revokedAt: new Date() }) as never)
+
+      const response = await patch(classId, { status: 'DISABLED' }).expect(200)
+
+      expect(response.body.data.warnings).toBeUndefined()
+
+      await patch(classId, { status: 'ACTIVE' }).expect(200)
+    })
+
+    it('存在有效协管员授权时返回 warning', async () => {
+      const row: AssignmentRow = {
+        id: '30000000-0000-4000-8000-0000000000ff',
+        userId: '10000000-0000-4000-8000-000000000004',
+        roleId: 'role-CLASS_COORDINATOR',
+        scopeOrgUnitId: classId,
+        scopeKey: classId,
+        assignedById: null,
+        validFrom: new Date('2020-01-01T00:00:00.000Z'),
+        validUntil: null,
+        createdAt: new Date(),
+      }
+
+      ASSIGNMENTS.push(row)
+
+      try {
+        const response = await patch(classId, { status: 'DISABLED' }).expect(200)
+
+        expect(response.body.data.warnings).toEqual([
+          { code: 'CLASS_COORDINATOR', label: '有效协管员授权', count: 1 },
+        ])
+      } finally {
+        ASSIGNMENTS.splice(ASSIGNMENTS.indexOf(row), 1)
+        await patch(classId, { status: 'ACTIVE' })
+      }
     })
   })
 
@@ -1055,6 +1371,261 @@ describe('RBAC 授权与数据范围 (e2e)', () => {
         .get(`${api}/users/10000000-0000-4000-8000-000000000001`)
         .set(auth('10000000-0000-4000-8000-000000000004'))
         .expect(403)
+    })
+  })
+
+  describe('班级入学年份 gradeYear', () => {
+    const schoolAdmin = '10000000-0000-4000-8000-000000000001'
+    const majorId = '00000000-0000-4000-8000-000000000004'
+    const accClassId = '00000000-0000-4000-8000-000000000006'
+
+    const createClass = (code: string, gradeYear?: number | null) =>
+      request(app.getHttpServer())
+        .post(`${api}/organizations`)
+        .set(auth(schoolAdmin))
+        .send({
+          name: `测试班级 ${code}`,
+          code,
+          type: 'CLASS',
+          parentId: majorId,
+          ...(gradeYear === undefined ? {} : { gradeYear }),
+        })
+
+    it('在专业下创建班级并保存 gradeYear', async () => {
+      const created = await createClass('SE-GY-1', 2024).expect(201)
+
+      expect(created.body.data.type).toBe('CLASS')
+      expect(created.body.data.gradeYear).toBe(2024)
+    })
+
+    it('创建班级不传 gradeYear 时返回 null', async () => {
+      const created = await createClass('SE-GY-2').expect(201)
+
+      expect(created.body.data.gradeYear).toBeNull()
+    })
+
+    it('组织树可以读取 gradeYear，非班级节点为 null', async () => {
+      interface TreeFixtureNode {
+        code: string
+        gradeYear: number | null
+        children: TreeFixtureNode[]
+      }
+
+      const tree = await request(app.getHttpServer())
+        .get(`${api}/organizations/tree?includeDisabled=true`)
+        .set(auth(schoolAdmin))
+        .expect(200)
+
+      const data: TreeFixtureNode[] = tree.body.data
+
+      const collect = (nodes: TreeFixtureNode[]): TreeFixtureNode[] =>
+        nodes.flatMap((node) => [node, ...collect(node.children)])
+
+      const rows = collect(data)
+      const classRow = rows.find((node) => node.code === 'SE-GY-1')
+      const majorRow = rows.find((node) => node.code === 'SE')
+
+      expect(classRow?.gradeYear).toBe(2024)
+      expect(majorRow?.gradeYear).toBeNull()
+    })
+
+    it('修改班级年份生效，改为 null 可清空', async () => {
+      const updated = await request(app.getHttpServer())
+        .patch(`${api}/organizations/${accClassId}`)
+        .set(auth(schoolAdmin))
+        .send({ gradeYear: 2025 })
+        .expect(200)
+
+      expect(updated.body.data.gradeYear).toBe(2025)
+
+      const cleared = await request(app.getHttpServer())
+        .patch(`${api}/organizations/${accClassId}`)
+        .set(auth(schoolAdmin))
+        .send({ gradeYear: null })
+        .expect(200)
+
+      expect(cleared.body.data.gradeYear).toBeNull()
+    })
+
+    it('非班级节点写入 gradeYear 返回 400（创建）', async () => {
+      await request(app.getHttpServer())
+        .post(`${api}/organizations`)
+        .set(auth(schoolAdmin))
+        .send({
+          name: '非法院系',
+          code: 'CS-GY',
+          type: 'DEPARTMENT',
+          parentId: '00000000-0000-4000-8000-000000000001',
+          gradeYear: 2023,
+        })
+        .expect(400)
+    })
+
+    it('非班级节点写入 gradeYear 返回 400（更新）', async () => {
+      await request(app.getHttpServer())
+        .patch(`${api}/organizations/${majorId}`)
+        .set(auth(schoolAdmin))
+        .send({ gradeYear: 2023 })
+        .expect(400)
+    })
+
+    it('非班级节点即使传 null 也返回 400', async () => {
+      await request(app.getHttpServer())
+        .patch(`${api}/organizations/${majorId}`)
+        .set(auth(schoolAdmin))
+        .send({ gradeYear: null })
+        .expect(400)
+    })
+
+    it('非法年份返回 400', async () => {
+      await createClass('SE-GY-3', 1999).expect(400)
+      await createClass('SE-GY-4', 2101).expect(400)
+      await createClass('SE-GY-5', 2023.5).expect(400)
+    })
+  })
+
+  describe('组织祖先链与操作审计', () => {
+    const schoolAdmin = '10000000-0000-4000-8000-000000000001'
+    const deptAdmin = '10000000-0000-4000-8000-000000000002'
+    const deptId = '00000000-0000-4000-8000-000000000002'
+    const majorId = '00000000-0000-4000-8000-000000000004'
+    const classId = '00000000-0000-4000-8000-000000000005'
+    const otherClassId = '00000000-0000-4000-8000-000000000006'
+
+    const auditRowsFor = (targetId: string) =>
+      AUDIT_ROWS.filter((row) => row['targetId'] === targetId)
+
+    beforeEach(() => {
+      // 只保留本 describe 产生的审计，避免受前面用例影响
+      AUDIT_ROWS.length = 0
+    })
+
+    it('祖先停用（历史数据）时 HTTP 层在范围解析阶段就失败关闭', async () => {
+      const department = ORGS.find((org) => org.id === deptId)
+      const original = department?.status
+
+      if (department) department.status = 'DISABLED'
+
+      try {
+        // 范围解析只走过 ACTIVE 子孙：院系停用后，其下节点直接不在授权范围内
+        await request(app.getHttpServer())
+          .post(`${api}/organizations`)
+          .set(auth(schoolAdmin))
+          .send({ name: '越级班', code: 'CHAIN-1', type: 'CLASS', parentId: majorId })
+          .expect(403)
+      } finally {
+        if (department && original) department.status = original
+      }
+    })
+
+    it('创建组织写入 create 审计，快照包含关键字段', async () => {
+      const created = await request(app.getHttpServer())
+        .post(`${api}/organizations`)
+        .set(auth(schoolAdmin))
+        .send({
+          name: '审计班级',
+          code: 'AUDIT-1',
+          type: 'CLASS',
+          parentId: majorId,
+          gradeYear: 2025,
+        })
+        .expect(201)
+
+      const rows = auditRowsFor(created.body.data.id)
+
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        action: 'organization.unit.create',
+        targetType: 'ORGANIZATION_UNIT',
+        scopeOrgUnitId: created.body.data.id,
+        actorType: 'USER',
+        actorUserId: schoolAdmin,
+        after: { name: '审计班级', code: 'AUDIT-1', type: 'CLASS', gradeYear: 2025 },
+      })
+    })
+
+    it('改名 / 排序 / 年级分别写入 update 审计并保留 before', async () => {
+      await request(app.getHttpServer())
+        .patch(`${api}/organizations/${classId}`)
+        .set(auth(schoolAdmin))
+        .send({ name: '软件工程一班（审计）' })
+        .expect(200)
+
+      await request(app.getHttpServer())
+        .patch(`${api}/organizations/${classId}`)
+        .set(auth(schoolAdmin))
+        .send({ sortOrder: 7 })
+        .expect(200)
+
+      await request(app.getHttpServer())
+        .patch(`${api}/organizations/${classId}`)
+        .set(auth(schoolAdmin))
+        .send({ gradeYear: 2024 })
+        .expect(200)
+
+      const rows = auditRowsFor(classId)
+
+      expect(rows.map((row) => row['action'])).toEqual([
+        'organization.unit.update',
+        'organization.unit.update',
+        'organization.unit.update',
+      ])
+      expect(rows[0]?.['before']).toEqual({ name: '软件工程一班' })
+      expect(rows[0]?.['after']).toEqual({ name: '软件工程一班（审计）' })
+      expect(rows[1]?.['before']).toEqual({ sortOrder: 1 })
+      expect(rows[1]?.['after']).toEqual({ sortOrder: 7 })
+      expect(rows[2]?.['before']).toEqual({ gradeYear: null })
+      expect(rows[2]?.['after']).toEqual({ gradeYear: 2024 })
+    })
+
+    it('无实际变化时不产生审计记录', async () => {
+      const before = auditRowsFor(classId).length
+
+      await request(app.getHttpServer())
+        .patch(`${api}/organizations/${classId}`)
+        .set(auth(schoolAdmin))
+        .send({ name: '软件工程一班（审计）' })
+        .expect(200)
+
+      expect(auditRowsFor(classId)).toHaveLength(before)
+    })
+
+    it('停用与启用分别写入 disable / enable 审计', async () => {
+      await request(app.getHttpServer())
+        .patch(`${api}/organizations/${classId}`)
+        .set(auth(schoolAdmin))
+        .send({ status: 'DISABLED', reason: '审计测试停用' })
+        .expect(200)
+
+      await request(app.getHttpServer())
+        .patch(`${api}/organizations/${classId}`)
+        .set(auth(schoolAdmin))
+        .send({ status: 'ACTIVE' })
+        .expect(200)
+
+      const rows = auditRowsFor(classId)
+
+      expect(rows.at(-2)).toMatchObject({
+        action: 'organization.unit.disable',
+        reason: '审计测试停用',
+        before: { status: 'ACTIVE' },
+        after: { status: 'DISABLED' },
+      })
+      expect(rows.at(-1)).toMatchObject({
+        action: 'organization.unit.enable',
+        before: { status: 'DISABLED' },
+        after: { status: 'ACTIVE' },
+      })
+    })
+
+    it('越权创建被拒绝时不产生组织审计', async () => {
+      await request(app.getHttpServer())
+        .post(`${api}/organizations`)
+        .set(auth(deptAdmin))
+        .send({ name: '越权班级', code: 'NO-AUDIT', type: 'CLASS', parentId: otherClassId })
+        .expect(403)
+
+      expect(AUDIT_ROWS).toHaveLength(0)
     })
   })
 })

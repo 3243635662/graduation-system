@@ -1,11 +1,13 @@
 import 'dotenv/config'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import type { AuditService } from '../src/modules/audit/audit.service.js'
 import { CoordinatorActorPolicy } from '../src/modules/profiles/coordinator-actor-policy.service.js'
 import { CoordinatorEligibilityService } from '../src/modules/profiles/coordinator-eligibility.service.js'
 import { CoordinatorLifecycleService } from '../src/modules/profiles/coordinator-lifecycle.service.js'
 import { CounselorClassAssignmentService } from '../src/modules/profiles/counselor-class-assignment.service.js'
 import { TeacherClassDutyService } from '../src/modules/profiles/teacher-class-duty.service.js'
+import { OrganizationDisableCheckService } from '../src/modules/rbac/organizations/organization-disable-check.service.js'
 import { OrganizationService } from '../src/modules/rbac/organizations/organization.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
 
@@ -169,7 +171,12 @@ describe('任职时间区间并发防护（真实数据库）', () => {
     teacherAId = teacherA.id
     teacherBId = teacherB.id
 
-    const organizationService = new OrganizationService(prisma)
+    // 该用例只做范围校验，不触发组织写操作；审计桩不会被执行
+    const organizationService = new OrganizationService(
+      prisma,
+      new OrganizationDisableCheckService(prisma),
+      { record: async () => undefined } as unknown as AuditService,
+    )
     const eligibility = new CoordinatorEligibilityService(prisma, organizationService)
     const lifecycle = new CoordinatorLifecycleService(eligibility, {
       invalidate: async () => undefined,

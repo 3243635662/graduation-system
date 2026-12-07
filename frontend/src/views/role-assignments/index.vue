@@ -35,10 +35,18 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useOrganizationOptions } from '@/composables/use-organization-options'
 import { useSubmitAction } from '@/composables/use-submit-action'
 import {
+  DATA_SCOPE_LABEL,
   ORGANIZATION_TYPE_LABEL,
   USER_STATUS_LABEL,
   USER_STATUS_TONE,
 } from '@/constants/rbac-labels'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from '@/components/ui/empty'
+import { useAuthStore } from '@/stores/auth'
 import { formatDate, formatDateTime } from '@/lib/format'
 import {
   assignRole,
@@ -55,12 +63,26 @@ import type {
 } from '@/services/types/rbac.type'
 import type { UserAccountItem } from '@/services/types/rbac.type'
 import { firstIssueMessage, roleAssignmentSchema } from '@/validators/rbac.schema'
-import { SearchIcon, ShieldCheckIcon, ShieldOffIcon, UserRoundSearchIcon } from '@lucide/vue'
+import {
+  SearchIcon,
+  ShieldCheckIcon,
+  ShieldOffIcon,
+  UserRoundSearchIcon,
+  XIcon,
+} from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 const { options: organizationOptions } = useOrganizationOptions()
 const { submitting, submit } = useSubmitAction()
+
+const authStore = useAuthStore()
+const canAssign = computed(
+  () => authStore.user?.permissions.includes('rbac:role-assignment:assign') ?? false,
+)
+const canRevoke = computed(
+  () => authStore.user?.permissions.includes('rbac:role-assignment:revoke') ?? false,
+)
 
 // ——————————————————————————————————————————————
 // 选择用户
@@ -103,6 +125,11 @@ function clearUser(): void {
   selectedUser.value = null
   assignments.value = []
   history.value = []
+  void searchUsers()
+}
+
+function clearUserKeyword(): void {
+  userKeyword.value = ''
   void searchUsers()
 }
 
@@ -276,20 +303,20 @@ onMounted(() => {
       <Button variant="outline" :disabled="listLoading || !selectedUser" @click="refreshSelected">
         刷新授权
       </Button>
-      <Button :disabled="!selectedUser" @click="openAssign">
+      <Button v-if="canAssign" :disabled="!selectedUser" @click="openAssign">
         <ShieldCheckIcon />
         分配角色
       </Button>
     </template>
 
-    <div class="space-y-4">
+    <div class="flex flex-col gap-4">
       <!-- 选择用户 -->
       <Card>
         <CardHeader>
           <CardTitle class="text-base">选择用户</CardTitle>
           <CardDescription>按姓名或邮箱搜索，选定后展示该用户当前的角色授权。</CardDescription>
         </CardHeader>
-        <CardContent class="space-y-3">
+        <CardContent class="flex flex-col gap-3">
           <div v-if="selectedUser" class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0">
               <p class="truncate text-sm font-medium">
@@ -298,6 +325,7 @@ onMounted(() => {
                   class="ml-1"
                   :label="USER_STATUS_LABEL[selectedUser.status]"
                   :tone="USER_STATUS_TONE[selectedUser.status]"
+                  size="sm"
                 />
               </p>
               <p class="truncate text-xs text-muted-foreground">{{ selectedUser.email }}</p>
@@ -313,18 +341,27 @@ onMounted(() => {
                 />
                 <Input
                   :model-value="userKeyword"
-                  class="pl-9"
+                  class="pr-8 pl-9"
                   placeholder="搜索姓名或邮箱"
                   @update:model-value="userKeyword = String($event)"
                   @keyup.enter="searchUsers"
                 />
+                <button
+                  v-if="userKeyword"
+                  type="button"
+                  class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+                  aria-label="清空搜索"
+                  @click="clearUserKeyword"
+                >
+                  <XIcon class="size-3.5" />
+                </button>
               </div>
               <Button variant="outline" :disabled="userLoading" @click="searchUsers">搜索</Button>
             </div>
 
             <p v-if="userError" class="text-xs text-destructive">{{ userError }}</p>
 
-            <div v-else-if="userLoading" class="space-y-1.5">
+            <div v-else-if="userLoading" class="flex flex-col gap-1.5">
               <Skeleton v-for="index in 3" :key="index" class="h-12 w-full" />
             </div>
 
@@ -346,7 +383,12 @@ onMounted(() => {
               </li>
             </ul>
 
-            <p v-else class="text-xs text-muted-foreground">没有匹配的用户。</p>
+            <Empty v-else class="py-6">
+              <EmptyHeader>
+                <EmptyTitle class="text-sm">没有匹配的用户</EmptyTitle>
+                <EmptyDescription class="text-xs">换个关键词再试一次。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           </template>
         </CardContent>
       </Card>
@@ -358,18 +400,23 @@ onMounted(() => {
             <CardTitle class="text-base">当前授权</CardTitle>
             <CardDescription>只展示仍在生效记录表中的授权（撤销即删除）。</CardDescription>
           </CardHeader>
-          <CardContent class="space-y-2">
+          <CardContent class="flex flex-col gap-2">
             <div v-if="listError" class="text-xs text-destructive">{{ listError }}</div>
 
-            <div v-else-if="listLoading" class="space-y-2">
+            <div v-else-if="listLoading" class="flex flex-col gap-2">
               <Skeleton v-for="index in 3" :key="index" class="h-16 w-full" />
             </div>
 
-            <p v-else-if="assignments.length === 0" class="text-sm text-muted-foreground">
-              该用户当前没有可见的角色授权。
-            </p>
+            <Empty v-else-if="assignments.length === 0" class="py-6">
+              <EmptyHeader>
+                <EmptyTitle class="text-sm">暂无角色授权</EmptyTitle>
+                <EmptyDescription class="text-xs">
+                  可通过右上角「分配角色」为用户授权。
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
 
-            <ul v-else class="space-y-2">
+            <ul v-else class="flex flex-col gap-2">
               <li
                 v-for="item in assignments"
                 :key="item.id"
@@ -398,8 +445,10 @@ onMounted(() => {
                     <StatusBadge
                       :label="item.isEffective ? '已生效' : '未生效'"
                       :tone="item.isEffective ? 'success' : 'warning'"
+                      size="sm"
                     />
                     <Button
+                      v-if="canRevoke"
                       variant="ghost"
                       size="xs"
                       class="text-destructive"
@@ -420,16 +469,19 @@ onMounted(() => {
             <CardTitle class="text-base">撤销历史</CardTitle>
             <CardDescription>历史只追加不修改，可完整回溯每一次撤销。</CardDescription>
           </CardHeader>
-          <CardContent class="space-y-2">
-            <div v-if="listLoading" class="space-y-2">
+          <CardContent class="flex flex-col gap-2">
+            <div v-if="listLoading" class="flex flex-col gap-2">
               <Skeleton v-for="index in 2" :key="index" class="h-14 w-full" />
             </div>
 
-            <p v-else-if="history.length === 0" class="text-sm text-muted-foreground">
-              暂无撤销记录。
-            </p>
+            <Empty v-else-if="history.length === 0" class="py-6">
+              <EmptyHeader>
+                <EmptyTitle class="text-sm">暂无撤销记录</EmptyTitle>
+                <EmptyDescription class="text-xs">撤销授权后会在历史中留下记录。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
 
-            <ul v-else class="max-h-96 space-y-2 overflow-y-auto pr-1">
+            <ul v-else class="flex max-h-96 flex-col gap-2 overflow-y-auto pr-1">
               <li v-for="item in history" :key="item.id" class="rounded-md border p-3">
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
@@ -445,6 +497,7 @@ onMounted(() => {
                   <StatusBadge
                     :label="item.revocationReason === 'MANUAL' ? '手动撤销' : '资格失效'"
                     :tone="item.revocationReason === 'MANUAL' ? 'neutral' : 'warning'"
+                    size="sm"
                   />
                 </div>
               </li>
@@ -464,10 +517,10 @@ onMounted(() => {
           </DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-3">
+        <div class="flex flex-col gap-3">
           <div v-if="rolesError" class="text-xs text-destructive">{{ rolesError }}</div>
 
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label>角色</Label>
             <Select
               :model-value="assignForm.roleCode"
@@ -484,7 +537,7 @@ onMounted(() => {
               </SelectContent>
             </Select>
             <p v-if="selectedRole" class="text-[11px] text-muted-foreground">
-              数据范围：{{ selectedRole.dataScope }}
+              数据范围：{{ DATA_SCOPE_LABEL[selectedRole.dataScope] ?? selectedRole.dataScope }}
               <span v-if="requiredScopeType">
                 · 需要指定{{ ORGANIZATION_TYPE_LABEL[requiredScopeType] }}
               </span>
@@ -492,7 +545,7 @@ onMounted(() => {
             </p>
           </div>
 
-          <div v-if="requiredScopeType" class="space-y-1.5">
+          <div v-if="requiredScopeType" class="flex flex-col gap-1.5">
             <Label>组织范围</Label>
             <Select
               :model-value="assignForm.scopeOrgUnitId"
@@ -512,7 +565,7 @@ onMounted(() => {
             </p>
           </div>
 
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label for="valid-until">有效期至（可选）</Label>
             <Input
               id="valid-until"

@@ -31,6 +31,8 @@ export interface OrganizationNode {
   type: OrganizationType
   status: OrganizationStatus
   sortOrder: number
+  /** 班级入学年份（届别），仅 CLASS 可能有值；其余类型恒为 null */
+  gradeYear: number | null
   parentId: string | null
   children: OrganizationNode[]
 }
@@ -41,12 +43,39 @@ export interface CreateOrganizationInput {
   type: OrganizationType
   parentId?: string | null
   sortOrder?: number
+  /** 仅创建 CLASS 时允许传递 */
+  gradeYear?: number | null
 }
 
 export interface UpdateOrganizationInput {
   name?: string
   sortOrder?: number
   status?: OrganizationStatus
+  /** 仅当前节点是 CLASS 时允许传递；null 表示清空 */
+  gradeYear?: number | null
+  /** 可选操作原因：后端只写入审计，不影响业务判断 */
+  reason?: string
+}
+
+/** 停用组织后仍然保留的有效关系（不会被自动撤销） */
+export interface OrganizationDisableWarning {
+  code: 'TEACHER_CLASS_DUTY' | 'COUNSELOR_ASSIGNMENT' | 'CLASS_COORDINATOR' | 'COORDINATOR_OVERRIDE'
+  label: string
+  count: number
+}
+
+/** 修改组织的响应：停用成功且仍有有效关系时附带 warnings */
+export type OrganizationUpdateResult = OrganizationNode & {
+  warnings?: OrganizationDisableWarning[]
+}
+
+/** 停用被拒绝时的 data（409） */
+export interface OrganizationDisableBlockedData {
+  reason: 'ACTIVE_DESCENDANTS' | 'STUDENTS_IN_CLASSES'
+  activeDescendants?: number
+  activeStudents?: number
+  suspendedStudents?: number
+  totalStudents?: number
 }
 
 // ——————————————————————————————————————————————

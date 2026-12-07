@@ -13,6 +13,7 @@ declare global {
   const ASSIGNMENT_RECORD_STATUS_LABEL: typeof import('../constants/rbac-labels').ASSIGNMENT_RECORD_STATUS_LABEL
   const ASSIGNMENT_RECORD_STATUS_OPTIONS: typeof import('../constants/rbac-labels').ASSIGNMENT_RECORD_STATUS_OPTIONS
   const CONTENT_LAYOUTS: typeof import('../constants/themes').CONTENT_LAYOUTS
+  const DATA_SCOPE_LABEL: typeof import('../constants/rbac-labels').DATA_SCOPE_LABEL
   const DEFAULT_PAGE_SIZE: typeof import('../constants/app').DEFAULT_PAGE_SIZE
   const EMPLOYMENT_STATUS_LABEL: typeof import('../constants/rbac-labels').EMPLOYMENT_STATUS_LABEL
   const EMPLOYMENT_STATUS_OPTIONS: typeof import('../constants/rbac-labels').EMPLOYMENT_STATUS_OPTIONS

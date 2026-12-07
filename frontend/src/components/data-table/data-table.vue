@@ -46,6 +46,10 @@ const props = withDefaults(
     /** 是否展示分页，默认在有数据时展示 */
     showPagination?: boolean
     skeletonRows?: number
+    /** 透传给 table 的 class，例如 table-fixed 固定列宽 */
+    tableClass?: string
+    /** 透传给表头与单元格的 class，例如 px-3 加大列间距 */
+    cellClass?: string
   }>(),
   {
     loading: false,
@@ -58,6 +62,8 @@ const props = withDefaults(
     clickable: false,
     showPagination: true,
     skeletonRows: 5,
+    tableClass: '',
+    cellClass: '',
   },
 )
 
@@ -108,7 +114,7 @@ function alignClass(align: DataTableColumn['align']): string {
 <template>
   <div class="overflow-hidden rounded-lg border bg-card">
     <div class="w-full overflow-x-auto">
-      <Table>
+      <Table :class="tableClass">
         <TableHeader>
           <TableRow class="hover:bg-transparent">
             <TableHead
@@ -120,6 +126,7 @@ function alignClass(align: DataTableColumn['align']): string {
                   'h-9 text-xs font-medium tracking-wide text-muted-foreground',
                   alignClass(column.align),
                   column.hideOnMobile && 'hidden md:table-cell',
+                  cellClass,
                 )
               "
             >
@@ -138,7 +145,7 @@ function alignClass(align: DataTableColumn['align']): string {
               <TableCell
                 v-for="column in columns"
                 :key="column.key"
-                :class="cn('py-3', column.hideOnMobile && 'hidden md:table-cell')"
+                :class="cn('py-3', column.hideOnMobile && 'hidden md:table-cell', cellClass)"
               >
                 <Skeleton class="h-4 w-full max-w-[140px]" />
               </TableCell>
@@ -184,6 +191,7 @@ function alignClass(align: DataTableColumn['align']): string {
                     'py-3 text-sm',
                     alignClass(column.align),
                     column.hideOnMobile && 'hidden md:table-cell',
+                    cellClass,
                   )
                 "
               >

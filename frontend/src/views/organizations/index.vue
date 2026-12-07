@@ -15,6 +15,7 @@ import HighlightText from '@/components/highlight-text.vue'
 import OrganizationActionsMenu from '@/components/organization/actions-menu.vue'
 import OrganizationCreateDialog from '@/components/organization/create-dialog.vue'
 import OrganizationDetailPanel from '@/components/organization/detail-panel.vue'
+import OrganizationDisableDialog from '@/components/organization/disable-dialog.vue'
 import OrganizationStatusBadge from '@/components/organization/status-badge.vue'
 import OrganizationTreeNode from '@/components/organization/tree-node.vue'
 import OrganizationTypeBadge from '@/components/organization/type-badge.vue'
@@ -38,10 +39,11 @@ import { useOrganizationOptions } from '@/composables/use-organization-options'
 import { useOrganizationSelection } from '@/composables/use-organization-selection'
 import { useOrganizationTreeExpansion } from '@/composables/use-organization-tree-expansion'
 import { useSubmitAction } from '@/composables/use-submit-action'
-import type { OrganizationFlatNode } from '@/lib/organization-tree'
+import { formatDisableBlockedReason, formatDisableWarnings } from '@/lib/organization-disable'
+import { formatGradeYear, type OrganizationFlatNode } from '@/lib/organization-tree'
 import { createOrganization, updateOrganization } from '@/services/api/organizations.api'
-import type { OrganizationType } from '@/services/types/rbac.type'
-import { firstIssueMessage, organizationUpdateSchema } from '@/validators/rbac.schema'
+import type { OrganizationDisableWarning, OrganizationType } from '@/services/types/rbac.type'
+import { firstIssueMessage, organizationUpdateSchema, toYearOrNull } from '@/validators/rbac.schema'
 import {
   Building2Icon,
   ChevronsDownUpIcon,
@@ -66,6 +68,8 @@ const {
   keyword,
   typeFilter,
   statusFilter,
+  gradeYearFilter,
+  gradeYearOptions,
   page,
   pageSize,
   allRows,
@@ -78,6 +82,7 @@ const {
   clearKeyword,
   handleTypeFilter,
   handleStatusFilter,
+  handleGradeYearFilter,
   handlePageSize,
   resetFilters,
 } = useOrganizationFilters(tree)
@@ -86,6 +91,7 @@ const columns: DataTableColumn[] = [
   { key: 'name', title: '名称', width: '200px' },
   { key: 'code', title: '编码', width: '140px' },
   { key: 'type', title: '类型', width: '90px' },
+  { key: 'gradeYear', title: '入学年份', width: '100px' },
   { key: 'path', title: '组织路径', width: '260px', hideOnMobile: true },
   { key: 'status', title: '状态', width: '90px' },
   { key: 'actions', title: '操作', width: '64px', align: 'right' },
@@ -130,7 +136,11 @@ const treeState = reactive({
 // 编辑名称与排序
 // ——————————————————————————————————————————————
 
-async function submitEdit(payload: { name: string; sortOrder: string }): Promise<void> {
+async function submitEdit(payload: {
+  name: string
+  sortOrder: string
+  gradeYear: string
+}): Promise<void> {
   const node = selectedNode.value
 
   if (!node) return
@@ -148,6 +158,8 @@ async function submitEdit(payload: { name: string; sortOrder: string }): Promise
       updateOrganization(node.id, {
         name: parsed.data.name,
         ...(parsed.data.sortOrder === '' ? {} : { sortOrder: Number(parsed.data.sortOrder) }),
+        // 只有班级提交该字段；空串表示清空（null），非班级根本不传
+        ...(node.type === 'CLASS' ? { gradeYear: toYearOrNull(parsed.data.gradeYear) } : {}),
       }),
     {
       success: '组织节点已更新',
@@ -160,13 +172,67 @@ async function submitEdit(payload: { name: string; sortOrder: string }): Promise
 // 启用 / 停用
 // ——————————————————————————————————————————————
 
-async function setStatus(node: OrganizationFlatNode, next: boolean): Promise<void> {
-  const status = next ? 'ACTIVE' : 'DISABLED'
+/** 停用确认弹窗状态：blockedReason 非空时展示后端 409 的具体原因 */
+const disableOpen = ref(false)
+const disableTarget = ref<OrganizationFlatNode | null>(null)
+const disableBlockedReason = ref('')
 
-  await submit(() => updateOrganization(node.id, { status }), {
-    success: next ? '已启用该节点' : '已停用该节点',
+async function enableNode(node: OrganizationFlatNode): Promise<void> {
+  await submit(() => updateOrganization(node.id, { status: 'ACTIVE' }), {
+    success: '已启用该节点',
     onSuccess: () => reload(),
   })
+}
+
+function requestDisable(node: OrganizationFlatNode): void {
+  disableTarget.value = node
+  disableBlockedReason.value = ''
+  disableOpen.value = true
+}
+
+async function confirmDisable(): Promise<void> {
+  const node = disableTarget.value
+
+  if (!node) return
+
+  let warnings: OrganizationDisableWarning[] = []
+
+  const done = await submit(
+    async () => {
+      const updated = await updateOrganization(node.id, { status: 'DISABLED' })
+
+      warnings = updated.warnings ?? []
+
+      return updated
+    },
+    {
+      success: `已停用「${node.name}」`,
+      onSuccess: () => reload(),
+      // 409 的具体原因放进弹窗，避免只留一个转瞬即逝的 toast
+      onError: (submitError) => {
+        disableBlockedReason.value = formatDisableBlockedReason(submitError)
+      },
+    },
+  )
+
+  if (!done) return
+
+  disableOpen.value = false
+
+  // 停用不会撤销任何任职与授权，必须把保留的数量明确告知管理员
+  for (const message of formatDisableWarnings(warnings)) {
+    toast.warning(message)
+  }
+}
+
+function handleToggleStatus(node: OrganizationFlatNode): void {
+  if (node.status === 'ACTIVE') {
+    requestDisable(node)
+
+    return
+  }
+
+  void enableNode(node)
 }
 
 function toggleSelectedStatus(next: boolean): void {
@@ -174,7 +240,13 @@ function toggleSelectedStatus(next: boolean): void {
 
   if (!node) return
 
-  void setStatus(node, next)
+  if (next) {
+    void enableNode(node)
+
+    return
+  }
+
+  requestDisable(node)
 }
 
 // ——————————————————————————————————————————————
@@ -239,6 +311,7 @@ async function submitCreate(payload: {
   code: string
   type: CreatableType
   sortOrder: string
+  gradeYear: string
 }): Promise<void> {
   const parent = selectedNode.value
 
@@ -254,6 +327,7 @@ async function submitCreate(payload: {
         type: payload.type,
         parentId: parent.id,
         ...(payload.sortOrder === '' ? {} : { sortOrder: Number(payload.sortOrder) }),
+        ...(payload.type === 'CLASS' ? { gradeYear: toYearOrNull(payload.gradeYear) } : {}),
       })
 
       createdId = created.id
@@ -286,10 +360,6 @@ function editNode(node: OrganizationFlatNode): void {
 
 function handleView(node: OrganizationFlatNode): void {
   selectNode(node.id)
-}
-
-function handleToggleStatus(node: OrganizationFlatNode): void {
-  void setStatus(node, node.status !== 'ACTIVE')
 }
 </script>
 
@@ -355,6 +425,22 @@ function handleToggleStatus(node: OrganizationFlatNode): void {
               <SelectItem value="ALL">全部状态</SelectItem>
               <SelectItem value="ACTIVE">启用</SelectItem>
               <SelectItem value="DISABLED">停用</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            :model-value="String(gradeYearFilter)"
+            @update:model-value="handleGradeYearFilter"
+          >
+            <SelectTrigger class="w-full sm:w-[148px]" aria-label="班级入学年份">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">全部年份</SelectItem>
+              <SelectItem value="UNSET">未设置</SelectItem>
+              <SelectItem v-for="year in gradeYearOptions" :key="year" :value="String(year)">
+                {{ year }}
+              </SelectItem>
             </SelectContent>
           </Select>
 
@@ -486,6 +572,15 @@ function handleToggleStatus(node: OrganizationFlatNode): void {
             <OrganizationTypeBadge :type="row.type" />
           </template>
 
+          <template #cell-gradeYear="{ row }">
+            <span
+              class="tabular-nums"
+              :class="row.type === 'CLASS' && row.gradeYear !== null ? '' : 'text-muted-foreground'"
+            >
+              {{ formatGradeYear(row) }}
+            </span>
+          </template>
+
           <template #cell-path="{ row }">
             <span class="text-xs text-muted-foreground">{{ row.path }}</span>
           </template>
@@ -530,6 +625,15 @@ function handleToggleStatus(node: OrganizationFlatNode): void {
       :type="createType"
       :submitting="submitting"
       @submit="submitCreate"
+    />
+
+    <!-- 停用确认 / 阻止原因 -->
+    <OrganizationDisableDialog
+      v-model:open="disableOpen"
+      :node="disableTarget"
+      :submitting="submitting"
+      :blocked-reason="disableBlockedReason"
+      @confirm="confirmDisable"
     />
   </BasicPage>
 </template>

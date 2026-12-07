@@ -16,14 +16,14 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { ORGANIZATION_TYPE_LABEL } from '@/constants/rbac-labels'
-import type { OrganizationFlatNode } from '@/lib/organization-tree'
+import { formatGradeYear, type OrganizationFlatNode } from '@/lib/organization-tree'
 import { Building2Icon, PlusIcon } from '@lucide/vue'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 /**
  * 组织节点详情与编辑面板
  *
- * 内部维护名称/排序草稿，节点变化时自动重置；
+ * 内部维护名称/排序/入学年份草稿，节点变化时自动重置；
  * 校验与提交仍由页面负责，组件只派发原始表单值。
  */
 const props = defineProps<{
@@ -36,12 +36,18 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   selectPath: [id: string]
-  save: [payload: { name: string; sortOrder: string }]
+  save: [payload: { name: string; sortOrder: string; gradeYear: string }]
   toggleStatus: [next: boolean]
   createChild: []
 }>()
 
-const editForm = ref({ name: '', sortOrder: '' })
+const editForm = ref({ name: '', sortOrder: '', gradeYear: '' })
+
+/** 只有班级展示入学年份字段 */
+const isClass = computed(() => props.node?.type === 'CLASS')
+
+/** 详情区展示文案：非班级为「—」，班级未填写为「未设置」 */
+const gradeYearText = computed(() => (props.node ? formatGradeYear(props.node) : '—'))
 
 watch(
   () => props.node,
@@ -49,13 +55,18 @@ watch(
     editForm.value = {
       name: node?.name ?? '',
       sortOrder: node ? String(node.sortOrder) : '',
+      gradeYear: node?.type === 'CLASS' && node.gradeYear !== null ? String(node.gradeYear) : '',
     }
   },
   { immediate: true },
 )
 
 function handleSave(): void {
-  emit('save', { ...editForm.value })
+  emit('save', {
+    name: editForm.value.name,
+    sortOrder: editForm.value.sortOrder,
+    gradeYear: isClass.value ? editForm.value.gradeYear : '',
+  })
 }
 </script>
 
@@ -66,7 +77,7 @@ function handleSave(): void {
         <div>
           <CardTitle class="text-base">节点详情</CardTitle>
           <CardDescription class="mt-1">
-            编码、类型与上级节点不可修改；名称与排序保存后立即生效。
+            编码、类型与上级节点不可修改；名称、排序与班级入学年份保存后立即生效。
           </CardDescription>
         </div>
 
@@ -169,6 +180,21 @@ function handleSave(): void {
               @update:model-value="editForm.sortOrder = String($event)"
             />
           </Field>
+
+          <Field v-if="isClass">
+            <FieldLabel for="org-grade-year">入学年份（届别）</FieldLabel>
+            <Input
+              id="org-grade-year"
+              :model-value="editForm.gradeYear"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="如 2023，留空表示未设置"
+              @update:model-value="editForm.gradeYear = String($event)"
+            />
+            <p class="text-[11px] text-muted-foreground">
+              2000-2100 的整数；清空并保存即可取消届别标记。
+            </p>
+          </Field>
         </FieldGroup>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -184,6 +210,10 @@ function handleSave(): void {
         <dl class="grid grid-cols-3 gap-y-2 text-sm">
           <dt class="text-muted-foreground">节点类型</dt>
           <dd class="col-span-2">{{ ORGANIZATION_TYPE_LABEL[node.type] }}</dd>
+          <template v-if="isClass">
+            <dt class="text-muted-foreground">入学年份</dt>
+            <dd class="col-span-2">{{ gradeYearText }}</dd>
+          </template>
           <dt class="text-muted-foreground">上级节点</dt>
           <dd class="col-span-2">{{ parentName }}</dd>
           <dt class="text-muted-foreground">直接下级</dt>

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { configureGlobalEnhancers } from '../src/common/configure-global-enhancers.js'
 import { REDIS_CLIENT } from '../src/common/redis/redis.constants.js'
 import { RedisService } from '../src/common/redis/redis.service.js'
+import { AuditService } from '../src/modules/audit/audit.service.js'
 import { AccessTokenGuard } from '../src/modules/auth/guards/access-token.guard.js'
 import { TokenService } from '../src/modules/auth/services/token.service.js'
 import { MenuCacheInvalidatorService } from '../src/modules/menus/menu-cache-invalidator.service.js'
@@ -17,6 +18,7 @@ import { MenusController } from '../src/modules/menus/menus.controller.js'
 import { MenusService } from '../src/modules/menus/menus.service.js'
 import { CoordinatorEligibilityService } from '../src/modules/profiles/coordinator-eligibility.service.js'
 import { PermissionService } from '../src/modules/rbac/authorization/permission.service.js'
+import { OrganizationDisableCheckService } from '../src/modules/rbac/organizations/organization-disable-check.service.js'
 import { OrganizationService } from '../src/modules/rbac/organizations/organization.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
 
@@ -257,6 +259,27 @@ function createPrismaFake() {
 
         return MENUS.filter((item) => where.id.in.includes(item.id))
       },
+      async findUnique({ where }: { where: { code: string } }) {
+        return MENUS.find((item) => item.code === where.code) ?? null
+      },
+    },
+    // 教师角色的菜单需要判断是否有有效班主任任职：本套 fake 里没有任何任职
+    teacherClassDuty: {
+      async count() {
+        return 0
+      },
+    },
+    // 组织范围解析会用到（本套用例的分配范围均为 null，不会真正展开子树）
+    organizationUnit: {
+      async findUnique() {
+        return null
+      },
+      async findMany() {
+        return []
+      },
+      async count() {
+        return 0
+      },
     },
   }
 }
@@ -335,6 +358,8 @@ describe('Menus (e2e)', () => {
         MenusService,
         PermissionService,
         OrganizationService,
+        OrganizationDisableCheckService,
+        AuditService,
         {
           provide: CoordinatorEligibilityService,
           useValue: {

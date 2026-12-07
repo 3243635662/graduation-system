@@ -69,6 +69,7 @@ import type {
   TeacherProfileItem,
   UserAccountItem,
 } from '@/services/types/rbac.type'
+import { useAuthStore } from '@/stores/auth'
 import {
   firstIssueMessage,
   personnelCreateSchema,
@@ -77,7 +78,7 @@ import {
   teacherEditSchema,
   toOptionalText,
 } from '@/validators/rbac.schema'
-import { MoreHorizontalIcon, RefreshCwIcon, SearchIcon } from '@lucide/vue'
+import { MoreHorizontalIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -89,6 +90,20 @@ type TeacherFilters = Omit<TeacherListQuery, 'page' | 'pageSize'>
 const activeTab = ref('all')
 const { staffOrganizationOptions } = useOrganizationOptions()
 const { submitting, submit } = useSubmitAction()
+
+const authStore = useAuthStore()
+const canCreatePersonnel = computed(
+  () => authStore.user?.permissions.includes('personnel:profile:create') ?? false,
+)
+const canUpdatePersonnel = computed(
+  () => authStore.user?.permissions.includes('personnel:profile:update') ?? false,
+)
+const canCreateTeacher = computed(
+  () => authStore.user?.permissions.includes('teacher:profile:create') ?? false,
+)
+const canUpdateTeacher = computed(
+  () => authStore.user?.permissions.includes('teacher:profile:update') ?? false,
+)
 
 // ——————————————————————————————————————————————
 // Tab 1：工作人员
@@ -115,14 +130,14 @@ const personnelLoading = personnelList.loading
 const personnelError = personnelList.error
 
 const personnelColumns: DataTableColumn[] = [
-  { key: 'realName', title: '姓名', width: '110px' },
-  { key: 'employeeNo', title: '工号', width: '110px' },
-  { key: 'organizationName', title: '组织归属', width: '150px' },
-  { key: 'positionName', title: '岗位', width: '130px', hideOnMobile: true },
-  { key: 'status', title: '任职状态', width: '100px' },
-  { key: 'teacherFlag', title: '教师身份', width: '110px' },
-  { key: 'accountStatus', title: '账号状态', width: '100px', hideOnMobile: true },
-  { key: 'actions', title: '操作', width: '70px', align: 'right' },
+  { key: 'realName', title: '姓名', width: '13%' },
+  { key: 'employeeNo', title: '工号', width: '12%' },
+  { key: 'organizationName', title: '组织归属', width: '17%' },
+  { key: 'positionName', title: '岗位', width: '14%', hideOnMobile: true },
+  { key: 'status', title: '任职状态', width: '11%', align: 'center' },
+  { key: 'teacherFlag', title: '教师身份', width: '15%', align: 'center' },
+  { key: 'accountStatus', title: '账号状态', width: '11%', align: 'center', hideOnMobile: true },
+  { key: 'actions', title: '操作', width: '7%', align: 'center' },
 ]
 
 // ——————————————————————————————————————————————
@@ -149,13 +164,13 @@ const teacherLoading = teacherList.loading
 const teacherError = teacherList.error
 
 const teacherColumns: DataTableColumn[] = [
-  { key: 'realName', title: '姓名', width: '110px' },
-  { key: 'teacherNo', title: '教师编号', width: '120px' },
-  { key: 'title', title: '职称', width: '110px' },
-  { key: 'organizationName', title: '组织归属', width: '150px' },
-  { key: 'status', title: '在职状态', width: '100px' },
-  { key: 'accountStatus', title: '账号状态', width: '100px', hideOnMobile: true },
-  { key: 'actions', title: '操作', width: '70px', align: 'right' },
+  { key: 'realName', title: '姓名', width: '16%' },
+  { key: 'teacherNo', title: '教师编号', width: '15%' },
+  { key: 'title', title: '职称', width: '14%' },
+  { key: 'organizationName', title: '组织归属', width: '24%' },
+  { key: 'status', title: '在职状态', width: '12%', align: 'center' },
+  { key: 'accountStatus', title: '账号状态', width: '12%', align: 'center', hideOnMobile: true },
+  { key: 'actions', title: '操作', width: '7%', align: 'center' },
 ]
 
 // ——————————————————————————————————————————————
@@ -299,9 +314,11 @@ async function submitStatus(): Promise<void> {
 const detailOpen = ref(false)
 const detailLoading = ref(false)
 const detailError = ref('')
+const detailTitle = ref('工作人员详情')
 const personnelDetail = ref<PersonnelProfileDetail | null>(null)
 
 async function openPersonnelDetail(row: PersonnelProfileItem): Promise<void> {
+  detailTitle.value = '工作人员详情'
   detailOpen.value = true
   detailLoading.value = true
   detailError.value = ''
@@ -314,6 +331,33 @@ async function openPersonnelDetail(row: PersonnelProfileItem): Promise<void> {
   } finally {
     detailLoading.value = false
   }
+}
+
+/** 教师详情复用工作人员详情，教师身份挂在工作人员档案上 */
+async function openTeacherDetail(row: TeacherProfileItem): Promise<void> {
+  detailTitle.value = '教师详情'
+  detailOpen.value = true
+  detailLoading.value = true
+  detailError.value = ''
+  personnelDetail.value = null
+
+  try {
+    personnelDetail.value = await personnelApi.getPersonnel(row.personnelProfileId)
+  } catch (rawError) {
+    detailError.value = rawError instanceof Error ? rawError.message : '加载教师详情失败'
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+function clearPersonnelSearch(): void {
+  personnelKeyword.value = ''
+  void personnelList.search()
+}
+
+function clearTeacherSearch(): void {
+  teacherKeyword.value = ''
+  void teacherList.search()
 }
 
 // ——————————————————————————————————————————————
@@ -452,8 +496,14 @@ async function submitTeacherEdit(): Promise<void> {
         <RefreshCwIcon />
         刷新
       </Button>
-      <Button v-if="activeTab === 'all'" @click="openPersonnelCreate">新建工作人员</Button>
-      <Button v-else @click="openTeacherCreate()">新增教师身份</Button>
+      <Button v-if="activeTab === 'all' && canCreatePersonnel" @click="openPersonnelCreate">
+        <PlusIcon />
+        新建工作人员
+      </Button>
+      <Button v-else-if="activeTab === 'teachers' && canCreateTeacher" @click="openTeacherCreate()">
+        <PlusIcon />
+        新增教师身份
+      </Button>
     </template>
 
     <Tabs v-model="activeTab">
@@ -463,7 +513,7 @@ async function submitTeacherEdit(): Promise<void> {
       </TabsList>
 
       <!-- 全部人员 -->
-      <TabsContent value="all" class="space-y-4 pt-3">
+      <TabsContent value="all" class="flex flex-col gap-4 pt-3">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div class="relative flex-1 sm:max-w-xs">
             <SearchIcon
@@ -471,11 +521,20 @@ async function submitTeacherEdit(): Promise<void> {
             />
             <Input
               :model-value="personnelKeyword"
-              class="pl-9"
+              class="pr-8 pl-9"
               placeholder="搜索姓名、工号或邮箱"
               @update:model-value="personnelKeyword = String($event)"
               @keyup.enter="personnelList.search"
             />
+            <button
+              v-if="personnelKeyword"
+              type="button"
+              class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+              aria-label="清空搜索"
+              @click="clearPersonnelSearch"
+            >
+              <XIcon class="size-3.5" />
+            </button>
           </div>
 
           <Select
@@ -530,10 +589,14 @@ async function submitTeacherEdit(): Promise<void> {
           :total="personnelTotal"
           :page="personnelPage"
           :page-size="personnelPageSize"
+          table-class="table-fixed"
+          cell-class="px-3"
+          clickable
           empty-title="没有匹配的工作人员"
           empty-description="调整筛选条件，或为账号创建工作人员档案。"
           @update:page="personnelList.changePage"
           @update:page-size="personnelList.changePageSize"
+          @row-click="openPersonnelDetail"
         >
           <template #cell-realName="{ row }">
             <span class="font-medium">{{ row.realName }}</span>
@@ -560,12 +623,18 @@ async function submitTeacherEdit(): Promise<void> {
             <StatusBadge
               :label="EMPLOYMENT_STATUS_LABEL[row.status]"
               :tone="EMPLOYMENT_STATUS_TONE[row.status]"
+              size="sm"
             />
           </template>
 
           <template #cell-teacherFlag="{ row }">
-            <Badge v-if="row.isTeacher" variant="secondary" class="font-normal">
-              教师 · {{ row.teacherNo ?? '未编号' }}
+            <Badge
+              v-if="row.isTeacher"
+              variant="secondary"
+              class="h-5 max-w-[140px] min-w-0 px-2 py-0 text-[11px] font-normal leading-none"
+              :title="`教师 · ${row.teacherNo ?? '未编号'}`"
+            >
+              <span class="truncate">教师 · {{ row.teacherNo ?? '未编号' }}</span>
             </Badge>
             <span v-else class="text-xs text-muted-foreground">普通人员</span>
           </template>
@@ -574,34 +643,42 @@ async function submitTeacherEdit(): Promise<void> {
             <StatusBadge
               :label="USER_STATUS_LABEL[row.accountStatus]"
               :tone="USER_STATUS_TONE[row.accountStatus]"
+              size="sm"
             />
           </template>
 
           <template #cell-actions="{ row }">
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="icon-sm" aria-label="更多操作">
-                  <MoreHorizontalIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" class="w-44">
-                <DropdownMenuItem @click="openPersonnelDetail(row)">查看详情</DropdownMenuItem>
-                <DropdownMenuItem @click="openPersonnelEdit(row)">编辑档案</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem v-if="!row.isTeacher" @click="openTeacherCreate(row)">
-                  提升为教师
-                </DropdownMenuItem>
-                <DropdownMenuItem @click="openStatus(row, 'personnel')"
-                  >修改任职状态</DropdownMenuItem
-                >
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div class="flex justify-center" @click.stop>
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <Button variant="ghost" size="icon-sm" aria-label="更多操作">
+                    <MoreHorizontalIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" class="w-44">
+                  <DropdownMenuItem @click="openPersonnelDetail(row)">查看详情</DropdownMenuItem>
+                  <DropdownMenuItem v-if="canUpdatePersonnel" @click="openPersonnelEdit(row)">
+                    编辑档案
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator v-if="canUpdatePersonnel || canCreateTeacher" />
+                  <DropdownMenuItem
+                    v-if="canCreateTeacher && !row.isTeacher"
+                    @click="openTeacherCreate(row)"
+                  >
+                    提升为教师
+                  </DropdownMenuItem>
+                  <DropdownMenuItem v-if="canUpdatePersonnel" @click="openStatus(row, 'personnel')">
+                    修改任职状态
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </template>
         </DataTable>
       </TabsContent>
 
       <!-- 仅教师 -->
-      <TabsContent value="teachers" class="space-y-4 pt-3">
+      <TabsContent value="teachers" class="flex flex-col gap-4 pt-3">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div class="relative flex-1 sm:max-w-xs">
             <SearchIcon
@@ -609,11 +686,20 @@ async function submitTeacherEdit(): Promise<void> {
             />
             <Input
               :model-value="teacherKeyword"
-              class="pl-9"
+              class="pr-8 pl-9"
               placeholder="搜索姓名、教师编号"
               @update:model-value="teacherKeyword = String($event)"
               @keyup.enter="teacherList.search"
             />
+            <button
+              v-if="teacherKeyword"
+              type="button"
+              class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+              aria-label="清空搜索"
+              @click="clearTeacherSearch"
+            >
+              <XIcon class="size-3.5" />
+            </button>
           </div>
 
           <Select
@@ -668,10 +754,14 @@ async function submitTeacherEdit(): Promise<void> {
           :total="teacherTotal"
           :page="teacherPage"
           :page-size="teacherPageSize"
+          table-class="table-fixed"
+          cell-class="px-3"
+          clickable
           empty-title="还没有教师档案"
           empty-description="在「全部人员」中把工作人员提升为教师。"
           @update:page="teacherList.changePage"
           @update:page-size="teacherList.changePageSize"
+          @row-click="openTeacherDetail"
         >
           <template #cell-realName="{ row }">
             <span class="font-medium">{{ row.realName }}</span>
@@ -698,6 +788,7 @@ async function submitTeacherEdit(): Promise<void> {
             <StatusBadge
               :label="EMPLOYMENT_STATUS_LABEL[row.status]"
               :tone="EMPLOYMENT_STATUS_TONE[row.status]"
+              size="sm"
             />
           </template>
 
@@ -705,24 +796,30 @@ async function submitTeacherEdit(): Promise<void> {
             <StatusBadge
               :label="USER_STATUS_LABEL[row.accountStatus]"
               :tone="USER_STATUS_TONE[row.accountStatus]"
+              size="sm"
             />
           </template>
 
           <template #cell-actions="{ row }">
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="icon-sm" aria-label="更多操作">
-                  <MoreHorizontalIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" class="w-36">
-                <DropdownMenuItem @click="openTeacherEdit(row)">编辑教师档案</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem @click="openStatus(row, 'teacher')"
-                  >修改在职状态</DropdownMenuItem
-                >
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div class="flex justify-center" @click.stop>
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <Button variant="ghost" size="icon-sm" aria-label="更多操作">
+                    <MoreHorizontalIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" class="w-40">
+                  <DropdownMenuItem @click="openTeacherDetail(row)">查看详情</DropdownMenuItem>
+                  <template v-if="canUpdateTeacher">
+                    <DropdownMenuItem @click="openTeacherEdit(row)">编辑教师档案</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem @click="openStatus(row, 'teacher')">
+                      修改在职状态
+                    </DropdownMenuItem>
+                  </template>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </template>
         </DataTable>
       </TabsContent>
@@ -736,13 +833,13 @@ async function submitTeacherEdit(): Promise<void> {
           <DialogDescription>先选择账号，再指定正式组织归属（院系或专业）。</DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-4">
-          <div class="space-y-1.5">
+        <div class="flex flex-col gap-4">
+          <div class="flex flex-col gap-1.5">
             <Label>绑定账号</Label>
             <UserPicker v-model="personnelCreateUser" :disabled="submitting" />
           </div>
 
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label>正式组织归属</Label>
             <Select
               :model-value="personnelCreateForm.primaryOrganizationUnitId"
@@ -766,7 +863,7 @@ async function submitTeacherEdit(): Promise<void> {
           </div>
 
           <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1.5">
+            <div class="flex flex-col gap-1.5">
               <Label for="employee-no">工号（可选）</Label>
               <Input
                 id="employee-no"
@@ -774,7 +871,7 @@ async function submitTeacherEdit(): Promise<void> {
                 @update:model-value="personnelCreateForm.employeeNo = String($event)"
               />
             </div>
-            <div class="space-y-1.5">
+            <div class="flex flex-col gap-1.5">
               <Label for="position-name">岗位（可选）</Label>
               <Input
                 id="position-name"
@@ -803,8 +900,8 @@ async function submitTeacherEdit(): Promise<void> {
           <DialogDescription>{{ personnelEditTarget?.realName }}</DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-3">
-          <div class="space-y-1.5">
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1.5">
             <Label for="edit-employee-no">工号</Label>
             <Input
               id="edit-employee-no"
@@ -813,7 +910,7 @@ async function submitTeacherEdit(): Promise<void> {
               @update:model-value="personnelEditForm.employeeNo = String($event)"
             />
           </div>
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label for="edit-position-name">岗位</Label>
             <Input
               id="edit-position-name"
@@ -821,7 +918,7 @@ async function submitTeacherEdit(): Promise<void> {
               @update:model-value="personnelEditForm.positionName = String($event)"
             />
           </div>
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label>正式组织归属</Label>
             <Select
               :model-value="personnelEditForm.primaryOrganizationUnitId"
@@ -894,8 +991,8 @@ async function submitTeacherEdit(): Promise<void> {
           </DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-4">
-          <div class="space-y-1.5">
+        <div class="flex flex-col gap-4">
+          <div class="flex flex-col gap-1.5">
             <Label>工作人员</Label>
             <div class="flex gap-2">
               <Input
@@ -915,7 +1012,7 @@ async function submitTeacherEdit(): Promise<void> {
                 {{ orPlaceholder(selectedCandidate.employeeNo) }}
               </p>
             </div>
-            <ul v-else class="max-h-40 space-y-1 overflow-y-auto">
+            <ul v-else class="flex max-h-40 flex-col gap-1 overflow-y-auto">
               <li v-for="item in teacherCandidates" :key="item.id">
                 <button
                   type="button"
@@ -938,7 +1035,7 @@ async function submitTeacherEdit(): Promise<void> {
           </div>
 
           <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1.5">
+            <div class="flex flex-col gap-1.5">
               <Label for="teacher-no">教师编号</Label>
               <Input
                 id="teacher-no"
@@ -946,7 +1043,7 @@ async function submitTeacherEdit(): Promise<void> {
                 @update:model-value="teacherCreateForm.teacherNo = String($event)"
               />
             </div>
-            <div class="space-y-1.5">
+            <div class="flex flex-col gap-1.5">
               <Label for="teacher-title">职称（可选）</Label>
               <Input
                 id="teacher-title"
@@ -975,8 +1072,8 @@ async function submitTeacherEdit(): Promise<void> {
           <DialogDescription>{{ teacherEditTarget?.realName }}</DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-3">
-          <div class="space-y-1.5">
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1.5">
             <Label for="edit-teacher-no">教师编号</Label>
             <Input
               id="edit-teacher-no"
@@ -984,7 +1081,7 @@ async function submitTeacherEdit(): Promise<void> {
               @update:model-value="teacherEditForm.teacherNo = String($event)"
             />
           </div>
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label for="edit-teacher-title">职称</Label>
             <Input
               id="edit-teacher-title"
@@ -1007,12 +1104,12 @@ async function submitTeacherEdit(): Promise<void> {
     <Sheet v-model:open="detailOpen">
       <SheetContent class="w-full sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>工作人员详情</SheetTitle>
+          <SheetTitle>{{ detailTitle }}</SheetTitle>
           <SheetDescription>档案、账号摘要与教师身份信息。</SheetDescription>
         </SheetHeader>
 
-        <div class="flex-1 space-y-4 overflow-y-auto px-4 pb-4">
-          <div v-if="detailLoading" class="space-y-2">
+        <div class="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+          <div v-if="detailLoading" class="flex flex-col gap-2">
             <Skeleton class="h-4 w-1/2" />
             <Skeleton class="h-4 w-2/3" />
             <Skeleton class="h-20 w-full" />
@@ -1039,13 +1136,14 @@ async function submitTeacherEdit(): Promise<void> {
                 <StatusBadge
                   :label="EMPLOYMENT_STATUS_LABEL[personnelDetail.status]"
                   :tone="EMPLOYMENT_STATUS_TONE[personnelDetail.status]"
+                  size="sm"
                 />
               </dd>
               <dt class="text-muted-foreground">最近更新</dt>
               <dd class="col-span-2">{{ formatDateTime(personnelDetail.updatedAt) }}</dd>
             </dl>
 
-            <div class="space-y-2">
+            <div class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">教师身份</h3>
               <div v-if="personnelDetail.teacherProfile" class="rounded-md border p-2.5 text-sm">
                 <p>教师编号：{{ personnelDetail.teacherProfile.teacherNo }}</p>

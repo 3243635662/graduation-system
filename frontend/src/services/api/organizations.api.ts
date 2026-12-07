@@ -3,6 +3,7 @@ import { apiRequest } from '@/lib/api-client'
 import type {
   CreateOrganizationInput,
   OrganizationNode,
+  OrganizationUpdateResult,
   UpdateOrganizationInput,
 } from '../types/rbac.type'
 
@@ -25,12 +26,16 @@ export function createOrganization(input: CreateOrganizationInput): Promise<Orga
   })
 }
 
-/** 只允许修改名称、排序与启用状态；编码、类型与父节点不可变 */
+/**
+ * 只允许修改名称、排序、状态与班级入学年份；编码、类型与父节点不可变。
+ *
+ * 停用成功且子树内仍有有效任职 / 授权时，响应会附带 warnings。
+ */
 export function updateOrganization(
   id: string,
   input: UpdateOrganizationInput,
-): Promise<OrganizationNode> {
-  return apiRequest<OrganizationNode>(`/organizations/${id}`, {
+): Promise<OrganizationUpdateResult> {
+  return apiRequest<OrganizationUpdateResult>(`/organizations/${id}`, {
     method: 'PATCH',
     body: input,
   })

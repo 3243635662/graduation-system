@@ -14,6 +14,7 @@ import { REDIS_CLIENT } from '../src/common/redis/redis.constants.js'
 import { RedisService } from '../src/common/redis/redis.service.js'
 import { AuthController } from '../src/modules/auth/auth.controller.js'
 import { AuthService } from '../src/modules/auth/auth.service.js'
+import { EmailChangeService } from '../src/modules/auth/email-change/email-change.service.js'
 import { hashIdentifier } from '../src/modules/auth/email-code/email-code.crypto.js'
 import { buildEmailCodeKeys } from '../src/modules/auth/email-code/email-code.keys.js'
 import { EmailCodeService } from '../src/modules/auth/email-code/email-code.service.js'
@@ -119,6 +120,8 @@ describe('Auth (e2e)', () => {
         OriginGuard,
         RateLimitGuard,
         EmailCodeService,
+        // 控制器新增的换绑邮箱能力：本套用例不触发其接口，注册即可
+        EmailChangeService,
         RedisService,
         { provide: PrismaService, useValue: prismaFake.prisma },
         { provide: EmailService, useValue: emailFake },

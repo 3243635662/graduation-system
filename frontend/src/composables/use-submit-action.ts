@@ -6,6 +6,13 @@ export interface SubmitActionOptions {
   success?: string
   /** 成功后的副作用（关闭弹窗、刷新列表等） */
   onSuccess?: () => void | Promise<void>
+  /**
+   * 失败时的额外副作用
+   *
+   * 默认错误提示仍由 useSubmitAction 统一弹出；
+   * 需要把「具体阻止原因」放进确认对话框时使用该回调，不要重复弹 toast。
+   */
+  onError?: (error: unknown) => void
 }
 
 /**
@@ -37,6 +44,7 @@ export function useSubmitAction() {
       toast.error(
         rawError instanceof Error && rawError.message ? rawError.message : '操作失败，请稍后重试',
       )
+      options.onError?.(rawError)
 
       return false
     } finally {

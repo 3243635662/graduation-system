@@ -74,7 +74,7 @@ import {
   toOptionalText,
   toYearOrNull,
 } from '@/validators/rbac.schema'
-import { MoreHorizontalIcon, RefreshCwIcon, SearchIcon } from '@lucide/vue'
+import { MoreHorizontalIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -108,15 +108,20 @@ const { rows, total, page, pageSize, loading, error, reload, search, changePage,
   })
 
 const columns: DataTableColumn[] = [
-  { key: 'studentNo', title: '学号', width: '130px' },
-  { key: 'realName', title: '姓名', width: '110px' },
-  { key: 'className', title: '班级', width: '150px' },
-  { key: 'majorName', title: '专业', width: '160px', hideOnMobile: true },
-  { key: 'enrollmentYear', title: '入学年份', width: '100px', hideOnMobile: true },
-  { key: 'enrollmentStatus', title: '学籍状态', width: '110px' },
-  { key: 'accountStatus', title: '账号状态', width: '100px', hideOnMobile: true },
-  { key: 'actions', title: '操作', width: '70px', align: 'right' },
+  { key: 'studentNo', title: '学号', width: '15%' },
+  { key: 'realName', title: '姓名', width: '10%' },
+  { key: 'className', title: '班级', width: '17%' },
+  { key: 'majorName', title: '专业', width: '20%', hideOnMobile: true },
+  { key: 'enrollmentYear', title: '入学年份', width: '10%', align: 'center', hideOnMobile: true },
+  { key: 'enrollmentStatus', title: '学籍状态', width: '11%', align: 'center' },
+  { key: 'accountStatus', title: '账号状态', width: '11%', align: 'center', hideOnMobile: true },
+  { key: 'actions', title: '操作', width: '6%', align: 'center' },
 ]
+
+function handleClearKeyword(): void {
+  keyword.value = ''
+  void search()
+}
 
 function handleStatusChange(value: unknown): void {
   statusFilter.value = String(value ?? 'ALL')
@@ -342,10 +347,13 @@ async function submitStatus(): Promise<void> {
         <RefreshCwIcon />
         刷新
       </Button>
-      <Button @click="openCreate">新建学生档案</Button>
+      <Button @click="openCreate">
+        <PlusIcon />
+        新建学生档案
+      </Button>
     </template>
 
-    <div class="space-y-4">
+    <div class="flex flex-col gap-4">
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div class="relative flex-1 sm:max-w-xs">
           <SearchIcon
@@ -353,11 +361,20 @@ async function submitStatus(): Promise<void> {
           />
           <Input
             :model-value="keyword"
-            class="pl-9"
+            class="pr-8 pl-9"
             placeholder="搜索学号或姓名"
             @update:model-value="keyword = String($event)"
             @keyup.enter="search"
           />
+          <button
+            v-if="keyword"
+            type="button"
+            class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+            aria-label="清空搜索"
+            @click="handleClearKeyword"
+          >
+            <XIcon class="size-3.5" />
+          </button>
         </div>
 
         <Select :model-value="statusFilter" @update:model-value="handleStatusChange">
@@ -403,10 +420,14 @@ async function submitStatus(): Promise<void> {
         :total="total"
         :page="page"
         :page-size="pageSize"
+        table-class="table-fixed"
+        cell-class="px-3"
+        clickable
         empty-title="没有匹配的学生档案"
         empty-description="调整筛选条件，或先为学生账号创建档案。"
         @update:page="changePage"
         @update:page-size="changePageSize"
+        @row-click="openDetail"
       >
         <template #cell-studentNo="{ row }">
           <span class="font-mono text-xs">{{ row.studentNo }}</span>
@@ -417,8 +438,13 @@ async function submitStatus(): Promise<void> {
         </template>
 
         <template #cell-className="{ row }">
-          <Badge v-if="row.className" variant="secondary" class="font-normal">
-            {{ row.className }}
+          <Badge
+            v-if="row.className"
+            variant="secondary"
+            class="h-5 max-w-[140px] min-w-0 px-2 py-0 text-[11px] font-normal leading-none"
+            :title="row.className"
+          >
+            <span class="truncate">{{ row.className }}</span>
           </Badge>
           <span v-else class="text-xs text-muted-foreground">未分班</span>
         </template>
@@ -431,6 +457,7 @@ async function submitStatus(): Promise<void> {
           <StatusBadge
             :label="ENROLLMENT_STATUS_LABEL[row.enrollmentStatus]"
             :tone="ENROLLMENT_STATUS_TONE[row.enrollmentStatus]"
+            size="sm"
           />
         </template>
 
@@ -438,26 +465,29 @@ async function submitStatus(): Promise<void> {
           <StatusBadge
             :label="USER_STATUS_LABEL[row.accountStatus]"
             :tone="USER_STATUS_TONE[row.accountStatus]"
+            size="sm"
           />
         </template>
 
         <template #cell-actions="{ row }">
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button variant="ghost" size="icon-sm" aria-label="更多操作">
-                <MoreHorizontalIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-40">
-              <DropdownMenuItem @click="openDetail(row)">查看详情</DropdownMenuItem>
-              <DropdownMenuItem @click="openEdit(row)">编辑资料</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem @click="openTransfer(row)">
-                {{ row.classId ? '转班' : '分班' }}
-              </DropdownMenuItem>
-              <DropdownMenuItem @click="openStatus(row)">修改学籍状态</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div class="flex justify-center" @click.stop>
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <Button variant="ghost" size="icon-sm" aria-label="更多操作">
+                  <MoreHorizontalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" class="w-40">
+                <DropdownMenuItem @click="openDetail(row)">查看详情</DropdownMenuItem>
+                <DropdownMenuItem @click="openEdit(row)">编辑资料</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem @click="openTransfer(row)">
+                  {{ row.classId ? '转班' : '分班' }}
+                </DropdownMenuItem>
+                <DropdownMenuItem @click="openStatus(row)">修改学籍状态</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </template>
       </DataTable>
     </div>
@@ -470,13 +500,13 @@ async function submitStatus(): Promise<void> {
           <DialogDescription>先选择学生账号，再填写学号；班级可以稍后再分配。</DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-4">
-          <div class="space-y-1.5">
+        <div class="flex flex-col gap-4">
+          <div class="flex flex-col gap-1.5">
             <Label>绑定账号</Label>
             <UserPicker v-model="selectedUser" :disabled="submitting" />
           </div>
 
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label for="student-no">学号</Label>
             <Input
               id="student-no"
@@ -487,7 +517,7 @@ async function submitStatus(): Promise<void> {
           </div>
 
           <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1.5">
+            <div class="flex flex-col gap-1.5">
               <Label>班级（可选）</Label>
               <Select
                 :model-value="createForm.classId"
@@ -504,7 +534,7 @@ async function submitStatus(): Promise<void> {
               </Select>
             </div>
 
-            <div class="space-y-1.5">
+            <div class="flex flex-col gap-1.5">
               <Label for="enrollment-year">入学年份（可选）</Label>
               <Input
                 id="enrollment-year"
@@ -532,8 +562,8 @@ async function submitStatus(): Promise<void> {
           <DialogDescription>班级变更请使用「转班」，以保留完整历史。</DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-3">
-          <div class="space-y-1.5">
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1.5">
             <Label for="edit-student-no">学号</Label>
             <Input
               id="edit-student-no"
@@ -541,7 +571,7 @@ async function submitStatus(): Promise<void> {
               @update:model-value="editForm.studentNo = String($event)"
             />
           </div>
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label for="edit-enrollment-year">入学年份</Label>
             <Input
               id="edit-enrollment-year"
@@ -572,8 +602,8 @@ async function submitStatus(): Promise<void> {
           </DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-3">
-          <div class="space-y-1.5">
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1.5">
             <Label>目标班级</Label>
             <Select
               :model-value="transferForm.targetClassId"
@@ -594,7 +624,7 @@ async function submitStatus(): Promise<void> {
             </Select>
           </div>
 
-          <div class="space-y-1.5">
+          <div class="flex flex-col gap-1.5">
             <Label for="transfer-reason">原因</Label>
             <Textarea
               id="transfer-reason"
@@ -655,8 +685,8 @@ async function submitStatus(): Promise<void> {
           <SheetDescription>基础信息、账号摘要与分班历史。</SheetDescription>
         </SheetHeader>
 
-        <div class="flex-1 space-y-5 overflow-y-auto px-4 pb-4">
-          <div v-if="detailLoading" class="space-y-2">
+        <div class="flex flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
+          <div v-if="detailLoading" class="flex flex-col gap-2">
             <Skeleton class="h-4 w-1/2" />
             <Skeleton class="h-4 w-2/3" />
             <Skeleton class="h-24 w-full" />
@@ -665,7 +695,7 @@ async function submitStatus(): Promise<void> {
           <p v-else-if="detailError" class="text-sm text-destructive">{{ detailError }}</p>
 
           <template v-else-if="detail">
-            <section class="space-y-2">
+            <section class="flex flex-col gap-2">
               <dl class="grid grid-cols-3 gap-y-2 text-sm">
                 <dt class="text-muted-foreground">学号</dt>
                 <dd class="col-span-2 font-mono text-xs">{{ detail.studentNo }}</dd>
@@ -684,6 +714,7 @@ async function submitStatus(): Promise<void> {
                   <StatusBadge
                     :label="ENROLLMENT_STATUS_LABEL[detail.enrollmentStatus]"
                     :tone="ENROLLMENT_STATUS_TONE[detail.enrollmentStatus]"
+                    size="sm"
                   />
                 </dd>
                 <dt class="text-muted-foreground">最后更新</dt>
@@ -693,7 +724,7 @@ async function submitStatus(): Promise<void> {
 
             <Separator />
 
-            <section class="space-y-2">
+            <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">账号</h3>
               <div class="rounded-md border p-2.5 text-sm">
                 <p class="font-medium">{{ detail.account.realName }}</p>
@@ -706,12 +737,12 @@ async function submitStatus(): Promise<void> {
 
             <Separator />
 
-            <section class="space-y-2">
+            <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">分班历史</h3>
               <p v-if="detail.transfers.length === 0" class="text-sm text-muted-foreground">
                 暂无分班记录。
               </p>
-              <ol v-else class="space-y-2">
+              <ol v-else class="flex flex-col gap-2">
                 <li
                   v-for="item in detail.transfers"
                   :key="item.id"

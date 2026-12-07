@@ -261,9 +261,11 @@ describe('Global API Infrastructure (e2e)', () => {
       })
     })
 
-    it('分页成功响应应该包含 list 和 total', () => {
+    it('分页成功响应应该包含完整分页元信息', () => {
       const schema = getResponseSchema('/_test/swagger/paginated', '200')
 
+      // 与 @graduation/shared 的 PaginatedData 保持一致：
+      // 列表 + 总数 + 页码 + 每页数量 + 总页数
       expect(schema).toMatchObject({
         type: 'object',
         required: ['code', 'data', 'message'],
@@ -274,7 +276,7 @@ describe('Global API Infrastructure (e2e)', () => {
           },
           data: {
             type: 'object',
-            required: ['list', 'total'],
+            required: ['list', 'total', 'page', 'pageSize', 'pageCount'],
             properties: {
               list: {
                 type: 'array',
@@ -283,6 +285,15 @@ describe('Global API Infrastructure (e2e)', () => {
                 },
               },
               total: {
+                type: 'integer',
+              },
+              page: {
+                type: 'integer',
+              },
+              pageSize: {
+                type: 'integer',
+              },
+              pageCount: {
                 type: 'integer',
               },
             },
