@@ -42,10 +42,7 @@ export interface UpdateUserAccountInput {
  *
  * 不包含头像、学号、工号、班级与组织归属；返回后由调用方重新拉取列表/详情。
  */
-export function updateUserAccount(
-  id: string,
-  input: UpdateUserAccountInput,
-): Promise<void> {
+export function updateUserAccount(id: string, input: UpdateUserAccountInput): Promise<void> {
   return apiRequest<void>(`/users/${id}`, { method: 'PATCH', body: input })
 }
 

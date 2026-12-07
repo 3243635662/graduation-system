@@ -41,9 +41,7 @@ const sizeClass: Record<'sm' | 'default', string> = {
 <template>
   <Badge
     variant="outline"
-    :class="
-      cn('border-transparent font-medium', toneClass[tone], sizeClass[size], $props.class)
-    "
+    :class="cn('border-transparent font-medium', toneClass[tone], sizeClass[size], $props.class)"
   >
     {{ label }}
   </Badge>

@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -40,13 +41,6 @@ import {
   USER_STATUS_LABEL,
   USER_STATUS_TONE,
 } from '@/constants/rbac-labels'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from '@/components/ui/empty'
-import { useAuthStore } from '@/stores/auth'
 import { formatDate, formatDateTime } from '@/lib/format'
 import {
   assignRole,
@@ -62,14 +56,9 @@ import type {
   RoleAssignmentItem,
 } from '@/services/types/rbac.type'
 import type { UserAccountItem } from '@/services/types/rbac.type'
+import { useAuthStore } from '@/stores/auth'
 import { firstIssueMessage, roleAssignmentSchema } from '@/validators/rbac.schema'
-import {
-  SearchIcon,
-  ShieldCheckIcon,
-  ShieldOffIcon,
-  UserRoundSearchIcon,
-  XIcon,
-} from '@lucide/vue'
+import { SearchIcon, ShieldCheckIcon, ShieldOffIcon, UserRoundSearchIcon, XIcon } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 

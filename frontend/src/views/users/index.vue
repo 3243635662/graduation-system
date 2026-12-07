@@ -91,9 +91,7 @@ function formatMsg(message: string): string {
 }
 
 /** 只有具备 user:update 的账号才显示编辑与状态变更入口 */
-const canUpdateUsers = computed(
-  () => authStore.user?.permissions.includes('user:update') ?? false,
-)
+const canUpdateUsers = computed(() => authStore.user?.permissions.includes('user:update') ?? false)
 
 const columns: DataTableColumn[] = [
   { key: 'realName', title: '姓名', width: '14%' },
