@@ -19,22 +19,14 @@
     "test": "pnpm --filter frontend test:run && pnpm --filter backend test"
   },
   "devDependencies": {
-    "nano-staged": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "simple-git-hooks": "catalog:"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm exec nano-staged",
+    "pre-commit": "node scripts/pre-commit.mjs",
     "pre-push": "pnpm lint"
-  },
-  "nano-staged": {
-    "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,vue}": [
-      "oxlint --fix --no-error-on-unmatched-pattern",
-      "oxfmt --no-error-on-unmatched-pattern"
-    ],
-    "*.{json,jsonc,css,scss,less,html,md,mdx,yml,yaml}": "oxfmt --no-error-on-unmatched-pattern"
   },
   "engines": {
     "node": ">=22.15",

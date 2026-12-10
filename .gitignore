@@ -11,9 +11,7 @@ stats.html
 
 # test
 coverage/
-# 本地编写的单位测试不入库
-*.spec.ts
-*.test.ts
+# 单元测试与集成测试纳入版本管理；如需本地临时忽略，请使用更具体的前缀/路径规则
 
 # env
 .env
@@ -22,6 +20,9 @@ coverage/
 
 # docs（本地文档，不入库）
 docs/
+
+# local file storage (formal files + upload staging, never commit)
+.data/
 
 # logs
 logs/

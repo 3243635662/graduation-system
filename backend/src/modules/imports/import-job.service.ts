@@ -1,0 +1,230 @@
+import { Injectable } from '@nestjs/common'
+
+import type {
+  ImportJobStatus,
+  ImportRowStatus,
+  ImportType,
+  Prisma,
+} from '../../../generated/prisma/client.js'
+import type { ImportJobModel, ImportRowModel } from '../../../generated/prisma/models.js'
+import { paginate } from '../../common/utils/pagination.util.js'
+import { PrismaService } from '../../prisma/prisma.service.js'
+import {
+  toImportJobDto,
+  toImportRowDto,
+  type ImportJobDto,
+  type ImportRowDto,
+} from './import-job.types.js'
+import type { RosterRowVerdict } from './roster-validation.js'
+import type { ParseIssue, ParsedRosterRow } from './spreadsheet.parser.js'
+
+export interface CreateImportJobInput {
+  type: ImportType
+  batchId: string | null
+  fileId: string | null
+  fileName: string
+  fileSizeBytes: bigint
+  fileSha256: string | null
+  provider: 'LOCAL' | 'QINIU_S3'
+  createdById: string
+  status: ImportJobStatus
+  sheetNames: string[]
+  parseErrors: ParseIssue[]
+  errorMessage: string | null
+}
+
+export interface ImportRowSeed {
+  row: ParsedRosterRow
+  verdict: RosterRowVerdict
+}
+
+/**
+ * 通用导入任务持久化。
+ *
+ * 只负责 ImportJob / ImportRow 的读写与状态流转，不包含任何业务解析规则；
+ * 业务模块（学生名单导入）负责校验与写入。
+ */
+@Injectable()
+export class ImportJobService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** 任务与行记录同事务写入：预览数据必须整体可见 */
+  async createWithRows(
+    input: CreateImportJobInput,
+    seeds: ImportRowSeed[],
+  ): Promise<ImportJobModel> {
+    const counts = countSeeds(seeds)
+
+    return this.prisma.$transaction(async (tx) => {
+      const job = await tx.importJob.create({
+        data: {
+          type: input.type,
+          status: input.status,
+          batchId: input.batchId,
+          fileId: input.fileId,
+          fileName: input.fileName,
+          fileSizeBytes: input.fileSizeBytes,
+          fileSha256: input.fileSha256,
+          provider: input.provider,
+          totalRows: seeds.length,
+          validRows: counts.valid,
+          existingRows: counts.existing,
+          invalidRows: counts.invalid,
+          insertedRows: 0,
+          skippedRows: 0,
+          sheetNames: input.sheetNames as unknown as Prisma.InputJsonValue,
+          parseErrors: input.parseErrors as unknown as Prisma.InputJsonValue,
+          errorMessage: input.errorMessage,
+          createdById: input.createdById,
+          previewedAt: input.status === 'PREVIEWED' ? new Date() : null,
+        },
+      })
+
+      if (seeds.length > 0) {
+        await tx.importRow.createMany({
+          data: seeds.map(({ row, verdict }) => ({
+            jobId: job.id,
+            rowNumber: row.rowNumber,
+            sheetName: row.sheetName,
+            rawData: row.raw,
+            normalizedData: row.normalized,
+            status: verdict.status,
+            errorCode: verdict.errorCode,
+            errorMessage: verdict.errorMessage,
+            studentProfileId: verdict.studentProfileId,
+          })),
+        })
+      }
+
+      return job
+    })
+  }
+
+  async findById(id: string): Promise<ImportJobModel | null> {
+    return this.prisma.importJob.findUnique({ where: { id } })
+  }
+
+  async findDetail(id: string): Promise<ImportJobDto | null> {
+    const job = await this.findById(id)
+
+    return job === null ? null : toImportJobDto(job)
+  }
+
+  async listByBatch(
+    batchId: string,
+    query: { page: number; pageSize: number },
+  ): Promise<{
+    list: ImportJobDto[]
+    total: number
+    page: number
+    pageSize: number
+    pageCount: number
+  }> {
+    const where = { batchId }
+
+    const result = await paginate(
+      query,
+      (args) => this.prisma.importJob.findMany({ where, orderBy: { createdAt: 'desc' }, ...args }),
+      () => this.prisma.importJob.count({ where }),
+    )
+
+    return { ...result, list: result.list.map(toImportJobDto) }
+  }
+
+  async listRows(
+    jobId: string,
+    query: { page: number; pageSize: number; status?: ImportRowStatus },
+  ): Promise<{
+    list: ImportRowDto[]
+    total: number
+    page: number
+    pageSize: number
+    pageCount: number
+  }> {
+    const where = { jobId, ...(query.status === undefined ? {} : { status: query.status }) }
+
+    const result = await paginate(
+      query,
+      (args) => this.prisma.importRow.findMany({ where, orderBy: { rowNumber: 'asc' }, ...args }),
+      () => this.prisma.importRow.count({ where }),
+    )
+
+    return { ...result, list: result.list.map(toImportRowDto) }
+  }
+
+  async listAllRows(jobId: string): Promise<ImportRowModel[]> {
+    return this.prisma.importRow.findMany({ where: { jobId }, orderBy: { rowNumber: 'asc' } })
+  }
+
+  async listRowsByStatus(jobId: string, status: ImportRowStatus): Promise<ImportRowModel[]> {
+    return this.prisma.importRow.findMany({
+      where: { jobId, status },
+      orderBy: { rowNumber: 'asc' },
+    })
+  }
+
+  /**
+   * 确认前的状态占用（CAS）。
+   *
+   * 只有 PREVIEWED 能进入 IMPORTING：重复点击与并发确认只有一个成功。
+   */
+  async claimForConfirm(jobId: string): Promise<boolean> {
+    const claimed = await this.prisma.importJob.updateMany({
+      where: { id: jobId, status: 'PREVIEWED' },
+      data: { status: 'IMPORTING', confirmedAt: new Date() },
+    })
+
+    return claimed.count === 1
+  }
+
+  async markSucceeded(
+    jobId: string,
+    counts: { insertedRows: number; skippedRows: number },
+    tx?: Pick<Prisma.TransactionClient, 'importJob'>,
+  ): Promise<void> {
+    const client = tx ?? this.prisma
+
+    await client.importJob.update({
+      where: { id: jobId },
+      data: {
+        status: 'SUCCEEDED',
+        insertedRows: counts.insertedRows,
+        skippedRows: counts.skippedRows,
+        completedAt: new Date(),
+        errorMessage: null,
+      },
+    })
+  }
+
+  async markFailed(jobId: string, errorMessage: string): Promise<void> {
+    await this.prisma.importJob.update({
+      where: { id: jobId },
+      data: { status: 'FAILED', errorMessage: errorMessage.slice(0, 500), completedAt: new Date() },
+    })
+  }
+
+  async markCancelled(jobId: string): Promise<ImportJobModel | null> {
+    const claimed = await this.prisma.importJob.updateMany({
+      where: { id: jobId, status: { in: ['PENDING', 'VALIDATING', 'PREVIEWED'] } },
+      data: { status: 'CANCELLED', completedAt: new Date() },
+    })
+
+    if (claimed.count === 0) return null
+
+    return this.findById(jobId)
+  }
+}
+
+function countSeeds(seeds: ImportRowSeed[]): { valid: number; existing: number; invalid: number } {
+  let valid = 0
+  let existing = 0
+  let invalid = 0
+
+  for (const { verdict } of seeds) {
+    if (verdict.status === 'VALID') valid += 1
+    else if (verdict.status === 'EXISTING') existing += 1
+    else invalid += 1
+  }
+
+  return { valid, existing, invalid }
+}

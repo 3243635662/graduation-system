@@ -51,4 +51,12 @@ export interface AuditRecordInput {
 
   /** 缺省时自动取当前请求的 requestId；系统任务可显式传入 */
   requestId?: string | null
+
+  /**
+   * 以下三项仅用于文件等安全敏感操作；普通业务审计保持缺省（写入 NULL）。
+   * IP 必须来自可信请求上下文，不得采信客户端伪造的 X-Forwarded-For。
+   */
+  ipAddress?: string | null
+  userAgent?: string | null
+  errorCode?: string | null
 }

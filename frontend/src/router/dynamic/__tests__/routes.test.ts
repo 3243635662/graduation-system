@@ -201,7 +201,7 @@ describe('menu tree dedupe', () => {
 })
 
 describe('sidebar navigation', () => {
-  it('两级菜单被扁平化为 5 个分组', () => {
+  it('两级菜单被扁平化为 6 个分组', () => {
     const groups = toNavGroups(DEFAULT_MENU_TREE)
 
     expect(groups.map((group) => group.title)).toEqual([
@@ -209,6 +209,7 @@ describe('sidebar navigation', () => {
       '用户与人员',
       '组织架构',
       '班级事务',
+      '毕业设计',
       '系统管理',
     ])
   })

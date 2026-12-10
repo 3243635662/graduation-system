@@ -214,9 +214,9 @@ pnpm --filter @graduation/shared build
 - **单一工具链**：全仓使用 oxlint + oxfmt，配置在根目录；各包用 `extends` 追加环境差异（前端 `vue`/`browser`，后端 `node`）。
 - **编辑器**：推荐安装 `.vscode/extensions.json` 中的 `oxc.oxc-vscode`，保存时自动格式化与修复。
 - **提交钩子**（`simple-git-hooks`）：
-  - `pre-commit`：`nano-staged` 对暂存文件执行 `oxlint --fix` + `oxfmt`
+  - `pre-commit`：`scripts/pre-commit.mjs` 对暂存文件分批执行 `oxlint --fix` + `oxfmt`，并把被修复的文件重新暂存
   - `pre-push`：`pnpm lint`
-- **注意**：Windows 下单次暂存文件过多（约 100+）会触发命令行长度限制，批量格式化请按目录分批提交。
+- **分批执行**：钩子每批最多 40 个文件，避免 Windows 下单次暂存文件过多触发命令行长度限制，无需手动拆分提交。
 - **分支**：主分支 `main`；迁移前的状态保留在本地 tag `pre-monorepo`。
 
 ## 测试

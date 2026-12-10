@@ -101,6 +101,73 @@ enum AuditResult {
   FAILURE
 }
 
+/// 文件实际存储位置：读取时按 FileObject.provider 选择 Provider，不随默认 Provider 改变
+enum StorageProvider {
+  LOCAL
+  QINIU_S3
+}
+
+/// 文件用途：新增用途加枚举值，不为每种用途单独建表
+enum FilePurpose {
+  ORGANIZATION_IMPORT_SOURCE
+  STUDENT_BATCH_IMPORT_SOURCE
+  THESIS_SUBMISSION
+  OPENING_REPORT
+  TASK_DOCUMENT
+  DEFENSE_MATERIAL
+  GENERAL_ATTACHMENT
+}
+
+/// 文件生命周期状态；转换规则见架构文档第 12 节
+enum FileStatus {
+  PENDING_UPLOAD
+  UPLOADING
+  VERIFYING
+  AVAILABLE
+  FAILED
+  DELETING
+  DELETE_FAILED
+  DELETED
+}
+
+/// 毕业批次生命周期：DRAFT → UPCOMING → ACTIVE → COMPLETED → ARCHIVED
+enum GraduationBatchStatus {
+  DRAFT
+  UPCOMING
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+/// 批次学生参与状态；参与关系不等于当前行政班级归属
+enum BatchStudentStatus {
+  ACTIVE
+  WITHDRAWN
+  COMPLETED
+}
+
+/// 导入任务类型；后续导入场景新增枚举值，不新建任务表
+enum ImportType {
+  STUDENT_BATCH_ROSTER
+}
+
+enum ImportJobStatus {
+  PENDING
+  VALIDATING
+  PREVIEWED
+  IMPORTING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// 行校验状态：VALID 可写入 / EXISTING 已存在需跳过 / INVALID 不写入
+enum ImportRowStatus {
+  VALID
+  EXISTING
+  INVALID
+}
+
 // ========================================
 // 1. 用户账户
 // ========================================
@@ -113,13 +180,13 @@ enum AuditResult {
 //   个人中心换绑邮箱时会先解绑（置 null），再绑定新邮箱。
 
 model User {
-  id              String    @id @default(uuid()) @db.Char(36)
-  email           String?   @unique @db.VarChar(191)
-  emailVerifiedAt DateTime? @map("email_verified_at") @db.DateTime(3)
-  phone           String?   @unique @db.VarChar(32)
-  realName        String    @map("real_name") @db.VarChar(50)
-  passwordHash    String    @map("password_hash") @db.VarChar(255)
-  avatarUrl       String?   @map("avatar_url") @db.VarChar(2048)
+  id              String     @id @default(uuid()) @db.Char(36)
+  email           String?    @unique @db.VarChar(191)
+  emailVerifiedAt DateTime?  @map("email_verified_at") @db.DateTime(3)
+  phone           String?    @unique @db.VarChar(32)
+  realName        String     @map("real_name") @db.VarChar(50)
+  passwordHash    String     @map("password_hash") @db.VarChar(255)
+  avatarUrl       String?    @map("avatar_url") @db.VarChar(2048)
   status          UserStatus @default(ACTIVE)
 
   lastLoginAt DateTime? @map("last_login_at") @db.DateTime(3)
@@ -132,31 +199,31 @@ model User {
   createdBy    User?  @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdUsers User[] @relation("UserCreatedBy")
 
-  userRoles        UserRole[]        @relation("UserRoleUser")
-  userRoleHistory  UserRoleHistory[] @relation("UserRoleHistoryUser")
-  sessions         AuthSession[]
-  auditLogs        AuditLog[]        @relation("AuditLogActor")
+  userRoles       UserRole[]        @relation("UserRoleUser")
+  userRoleHistory UserRoleHistory[] @relation("UserRoleHistoryUser")
+  sessions        AuthSession[]
+  auditLogs       AuditLog[]        @relation("AuditLogActor")
 
   studentProfile   StudentProfile?   @relation("StudentProfileUser")
   personnelProfile PersonnelProfile? @relation("PersonnelProfileUser")
 
-  createdRoles              Role[]                       @relation("RoleCreatedBy")
-  createdPermissions        Permission[]                 @relation("PermissionCreatedBy")
-  createdMenus              Menu[]                       @relation("MenuCreatedBy")
-  createdUserRoles          UserRole[]                   @relation("UserRoleCreatedBy")
-  createdRolePermissions    RolePermission[]             @relation("RolePermissionCreatedBy")
-  createdRoleMenus          RoleMenu[]                   @relation("RoleMenuCreatedBy")
-  createdOrganizationUnits  OrganizationUnit[]           @relation("OrganizationUnitCreatedBy")
+  createdRoles             Role[]             @relation("RoleCreatedBy")
+  createdPermissions       Permission[]       @relation("PermissionCreatedBy")
+  createdMenus             Menu[]             @relation("MenuCreatedBy")
+  createdUserRoles         UserRole[]         @relation("UserRoleCreatedBy")
+  createdRolePermissions   RolePermission[]   @relation("RolePermissionCreatedBy")
+  createdRoleMenus         RoleMenu[]         @relation("RoleMenuCreatedBy")
+  createdOrganizationUnits OrganizationUnit[] @relation("OrganizationUnitCreatedBy")
 
   assignedUserRoles UserRole[]        @relation("UserRoleAssignedBy")
   revokedUserRoles  UserRoleHistory[] @relation("UserRoleHistoryRevokedBy")
 
-  createdStudentProfiles   StudentProfile[]             @relation("StudentProfileCreatedBy")
-  updatedStudentProfiles   StudentProfile[]             @relation("StudentProfileUpdatedBy")
-  createdPersonnelProfiles PersonnelProfile[]           @relation("PersonnelProfileCreatedBy")
-  updatedPersonnelProfiles PersonnelProfile[]           @relation("PersonnelProfileUpdatedBy")
-  createdTeacherProfiles   TeacherProfile[]             @relation("TeacherProfileCreatedBy")
-  updatedTeacherProfiles   TeacherProfile[]             @relation("TeacherProfileUpdatedBy")
+  createdStudentProfiles   StudentProfile[]   @relation("StudentProfileCreatedBy")
+  updatedStudentProfiles   StudentProfile[]   @relation("StudentProfileUpdatedBy")
+  createdPersonnelProfiles PersonnelProfile[] @relation("PersonnelProfileCreatedBy")
+  updatedPersonnelProfiles PersonnelProfile[] @relation("PersonnelProfileUpdatedBy")
+  createdTeacherProfiles   TeacherProfile[]   @relation("TeacherProfileCreatedBy")
+  updatedTeacherProfiles   TeacherProfile[]   @relation("TeacherProfileUpdatedBy")
 
   counselorAssignments    CounselorClassAssignment[] @relation("CounselorAssignmentUser")
   createdCounselorDuties  CounselorClassAssignment[] @relation("CounselorAssignmentCreatedBy")
@@ -172,6 +239,11 @@ model User {
   revokedCoordinatorOverrides CoordinatorQualificationOverride[] @relation("CoordinatorOverrideRevokedBy")
 
   studentTransfers StudentClassTransfer[] @relation("StudentTransferBy")
+
+  uploadedFiles FileObject[] @relation("FileObjectUploadedBy")
+
+  createdGraduationBatches GraduationBatch[] @relation("GraduationBatchCreatedBy")
+  createdImportJobs        ImportJob[]       @relation("ImportJobCreatedBy")
 
   @@index([status, deletedAt])
   @@index([realName])
@@ -197,10 +269,10 @@ model Role {
 
   createdBy User? @relation("RoleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
-  userRoles        UserRole[]
-  userRoleHistory  UserRoleHistory[]
-  rolePermissions  RolePermission[]
-  roleMenus        RoleMenu[]
+  userRoles       UserRole[]
+  userRoleHistory UserRoleHistory[]
+  rolePermissions RolePermission[]
+  roleMenus       RoleMenu[]
 
   @@map("roles")
 }
@@ -290,7 +362,7 @@ model OrganizationUnit {
 
   createdBy User? @relation("OrganizationUnitCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
-  userRoleAssignments UserRole[] @relation("UserRoleScopeOrgUnit")
+  userRoleAssignments UserRole[]        @relation("UserRoleScopeOrgUnit")
   userRoleHistory     UserRoleHistory[] @relation("UserRoleHistoryScopeOrgUnit")
 
   studentProfiles      StudentProfile[]                   @relation("StudentProfileClass")
@@ -323,7 +395,7 @@ model OrganizationUnit {
 // 且不依赖 MySQL 对 NULL 的唯一性语义。
 
 model UserRole {
-  id     String @id @default(uuid()) @db.Char(36)
+  id String @id @default(uuid()) @db.Char(36)
 
   userId         String  @map("user_id") @db.Char(36)
   roleId         String  @map("role_id") @db.Char(36)
@@ -472,9 +544,9 @@ model AuthSession {
 // - 学校 / 院系 / 专业通过 classId 向上推导，不冗余存储。
 
 model StudentProfile {
-  id             String  @id @default(uuid()) @db.Char(36)
-  userId         String  @unique @map("user_id") @db.Char(36)
-  studentNo      String  @unique @map("student_no") @db.VarChar(32)
+  id        String @id @default(uuid()) @db.Char(36)
+  userId    String @unique @map("user_id") @db.Char(36)
+  studentNo String @unique @map("student_no") @db.VarChar(32)
 
   classId          String?          @map("class_id") @db.Char(36)
   enrollmentYear   Int?             @map("enrollment_year")
@@ -485,11 +557,13 @@ model StudentProfile {
   createdById String?  @map("created_by") @db.Char(36)
   updatedById String?  @map("updated_by") @db.Char(36)
 
-  user      User             @relation("StudentProfileUser", fields: [userId], references: [id], onDelete: Restrict)
-  class     OrganizationUnit? @relation("StudentProfileClass", fields: [classId], references: [id], onDelete: Restrict)
-  createdBy User?            @relation("StudentProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy User?            @relation("StudentProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  user      User                   @relation("StudentProfileUser", fields: [userId], references: [id], onDelete: Restrict)
+  class     OrganizationUnit?      @relation("StudentProfileClass", fields: [classId], references: [id], onDelete: Restrict)
+  createdBy User?                  @relation("StudentProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy User?                  @relation("StudentProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
   transfers StudentClassTransfer[]
+
+  batchStudents BatchStudent[] @relation("BatchStudentProfile")
 
   @@index([classId, enrollmentStatus])
   @@index([enrollmentStatus])
@@ -507,11 +581,11 @@ model StudentProfile {
 // - 正式归属与角色授权范围严格分离：跨院系授课不改变正式归属。
 
 model PersonnelProfile {
-  id                        String  @id @default(uuid()) @db.Char(36)
-  userId                    String  @unique @map("user_id") @db.Char(36)
-  employeeNo                String? @unique @map("employee_no") @db.VarChar(32)
-  primaryOrganizationUnitId String  @map("primary_organization_unit_id") @db.Char(36)
-  positionName              String? @map("position_name") @db.VarChar(64)
+  id                        String           @id @default(uuid()) @db.Char(36)
+  userId                    String           @unique @map("user_id") @db.Char(36)
+  employeeNo                String?          @unique @map("employee_no") @db.VarChar(32)
+  primaryOrganizationUnitId String           @map("primary_organization_unit_id") @db.Char(36)
+  positionName              String?          @map("position_name") @db.VarChar(64)
   status                    EmploymentStatus @default(ACTIVE)
 
   createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
@@ -519,11 +593,11 @@ model PersonnelProfile {
   createdById String?  @map("created_by") @db.Char(36)
   updatedById String?  @map("updated_by") @db.Char(36)
 
-  user               User              @relation("PersonnelProfileUser", fields: [userId], references: [id], onDelete: Restrict)
+  user                User             @relation("PersonnelProfileUser", fields: [userId], references: [id], onDelete: Restrict)
   primaryOrganization OrganizationUnit @relation("PersonnelProfilePrimaryOrg", fields: [primaryOrganizationUnitId], references: [id], onDelete: Restrict)
-  createdBy          User?             @relation("PersonnelProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy          User?             @relation("PersonnelProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
-  teacherProfile     TeacherProfile?
+  createdBy           User?            @relation("PersonnelProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy           User?            @relation("PersonnelProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  teacherProfile      TeacherProfile?
 
   @@index([primaryOrganizationUnitId, status])
   @@index([status])
@@ -541,11 +615,11 @@ model PersonnelProfile {
 // - 辅导员与行政人员不需要 TeacherProfile。
 
 model TeacherProfile {
-  id                 String  @id @default(uuid()) @db.Char(36)
-  personnelProfileId String  @unique @map("personnel_profile_id") @db.Char(36)
-  teacherNo          String  @unique @map("teacher_no") @db.VarChar(32)
-  title              String? @db.VarChar(64)
-  professionalInfo   String? @map("professional_info") @db.VarChar(500)
+  id                 String           @id @default(uuid()) @db.Char(36)
+  personnelProfileId String           @unique @map("personnel_profile_id") @db.Char(36)
+  teacherNo          String           @unique @map("teacher_no") @db.VarChar(32)
+  title              String?          @db.VarChar(64)
+  professionalInfo   String?          @map("professional_info") @db.VarChar(500)
   status             EmploymentStatus @default(ACTIVE)
 
   createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
@@ -553,9 +627,9 @@ model TeacherProfile {
   createdById String?  @map("created_by") @db.Char(36)
   updatedById String?  @map("updated_by") @db.Char(36)
 
-  personnelProfile PersonnelProfile @relation(fields: [personnelProfileId], references: [id], onDelete: Restrict)
-  createdBy        User?            @relation("TeacherProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy        User?            @relation("TeacherProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  personnelProfile PersonnelProfile   @relation(fields: [personnelProfileId], references: [id], onDelete: Restrict)
+  createdBy        User?              @relation("TeacherProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy        User?              @relation("TeacherProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
   classDuties      TeacherClassDuty[]
 
   @@index([status])
@@ -727,6 +801,11 @@ model AuditLog {
   reason    String? @db.VarChar(500)
   requestId String? @map("request_id") @db.VarChar(64)
 
+  /// 文件等安全敏感操作补充的请求上下文；普通业务审计保持 NULL
+  ipAddress String? @map("ip_address") @db.VarChar(64)
+  userAgent String? @map("user_agent") @db.VarChar(512)
+  errorCode String? @map("error_code") @db.VarChar(64)
+
   createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
 
   actor        User?             @relation("AuditLogActor", fields: [actorUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
@@ -738,4 +817,197 @@ model AuditLog {
   @@index([requestId])
   @@index([scopeOrgUnitId, createdAt])
   @@map("audit_logs")
+}
+
+// ========================================
+// 19. 文件对象（统一文件存储元数据）
+// ========================================
+//
+// 约定：
+// - objectKey 由后端生成且唯一，数据库不保存任何永久公开 URL；
+// - provider 记录实际存储位置，读取时以此为准，不随默认 Provider 改变；
+// - sizeBytes 使用 BigInt，API 输出必须转换为字符串；
+// - etag 与 sha256 分列存储，绝不互相赋值；
+// - 物理对象删除与数据库状态解耦，删除失败/成功都必须保留历史元数据。
+
+model FileObject {
+  id           String @id @default(uuid()) @db.Char(36)
+  originalName String @map("original_name") @db.VarChar(255)
+  objectKey    String @unique @map("object_key") @db.VarChar(512)
+
+  provider   StorageProvider
+  bucketName String?         @map("bucket_name") @db.VarChar(128)
+  region     String?         @db.VarChar(64)
+
+  mimeType  String @map("mime_type") @db.VarChar(128)
+  extension String @db.VarChar(16)
+
+  sizeBytes BigInt  @map("size_bytes") @db.BigInt
+  sha256    String? @db.Char(64)
+  etag      String? @db.VarChar(128)
+
+  purpose     FilePurpose
+  status      FileStatus  @default(PENDING_UPLOAD)
+  failureCode String?     @map("failure_code") @db.VarChar(64)
+
+  uploadedById String  @map("uploaded_by_id") @db.Char(36)
+  isTemporary  Boolean @default(false) @map("is_temporary")
+
+  expiresAt  DateTime? @map("expires_at") @db.DateTime(3)
+  uploadedAt DateTime? @map("uploaded_at") @db.DateTime(3)
+  deletedAt  DateTime? @map("deleted_at") @db.DateTime(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  uploadedBy User @relation("FileObjectUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// 导入任务引用；物理对象删除后任务记录仍保留（fileId 置空）
+  importJobs ImportJob[] @relation("ImportJobSourceFile")
+
+  @@index([purpose, status, createdAt])
+  @@index([uploadedById, createdAt])
+  @@index([isTemporary, expiresAt])
+  @@index([provider, status])
+  @@map("file_objects")
+}
+
+// ========================================
+// 20. 毕业批次与批次学生名单
+// ========================================
+//
+// 设计要点：
+// - 批次不属于组织树；学生院系/专业/班级仍由 StudentProfile.classId 向上推导；
+// - BatchStudent 是「某学生参加某批次」的业务关系，不等于行政班级归属；
+// - 学生在同一批次只能有一条参与关系（唯一键保证）；
+// - 「学生原则上只能有一个当前有效批次」是服务层规则：写入时锁定 StudentProfile 行并事务校验；
+// - 历史批次数据只保留，不被导入覆盖。
+
+model GraduationBatch {
+  id           String                @id @default(uuid()) @db.Char(36)
+  code         String                @unique @db.VarChar(64)
+  name         String                @db.VarChar(100)
+  academicYear Int                   @map("academic_year")
+  status       GraduationBatchStatus @default(DRAFT)
+
+  startAt DateTime? @map("start_at") @db.DateTime(3)
+  endAt   DateTime? @map("end_at") @db.DateTime(3)
+
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  createdById String?  @map("created_by") @db.Char(36)
+
+  createdBy  User?          @relation("GraduationBatchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  students   BatchStudent[]
+  importJobs ImportJob[]
+
+  @@index([status, academicYear])
+  @@map("graduation_batches")
+}
+
+model BatchStudent {
+  id               String             @id @default(uuid()) @db.Char(36)
+  batchId          String             @map("batch_id") @db.Char(36)
+  studentProfileId String             @map("student_profile_id") @db.Char(36)
+  status           BatchStudentStatus @default(ACTIVE)
+
+  joinedAt    DateTime  @default(now()) @map("joined_at") @db.DateTime(3)
+  completedAt DateTime? @map("completed_at") @db.DateTime(3)
+
+  sourceImportJobId String? @map("source_import_job_id") @db.Char(36)
+
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  createdById String?  @map("created_by") @db.Char(36)
+
+  batch           GraduationBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  studentProfile  StudentProfile  @relation("BatchStudentProfile", fields: [studentProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sourceImportJob ImportJob?      @relation("BatchStudentSourceJob", fields: [sourceImportJobId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  /// 同一批次内一个学生只有一条参与关系
+  @@unique([batchId, studentProfileId], map: "uk_batch_students_batch_student")
+  /// 为后续子业务表提供 (batchId, id) 复合外键锚点
+  @@unique([batchId, id], map: "uk_batch_students_batch_id")
+  @@index([studentProfileId, status])
+  @@index([batchId, status])
+  @@map("batch_students")
+}
+
+// ========================================
+// 21. 通用导入任务与行记录
+// ========================================
+//
+// 设计要点：
+// - 预览数据保存在服务端；确认接口只接收 jobId，不接受前端重新提交的数据；
+// - 文件元数据在任务上留快照，源文件按临时文件删除后结果页仍可展示；
+// - ImportRow 保存 Excel 物理行号、原始值与规范化值，错误报告直接由它生成。
+
+model ImportJob {
+  id     String          @id @default(uuid()) @db.Char(36)
+  type   ImportType
+  status ImportJobStatus @default(PENDING)
+
+  batchId String? @map("batch_id") @db.Char(36)
+  fileId  String? @map("file_id") @db.Char(36)
+
+  fileName      String          @map("file_name") @db.VarChar(255)
+  fileSizeBytes BigInt          @map("file_size_bytes") @db.BigInt
+  fileSha256    String?         @map("file_sha256") @db.Char(64)
+  provider      StorageProvider
+
+  totalRows    Int @default(0) @map("total_rows")
+  validRows    Int @default(0) @map("valid_rows")
+  existingRows Int @default(0) @map("existing_rows")
+  invalidRows  Int @default(0) @map("invalid_rows")
+  insertedRows Int @default(0) @map("inserted_rows")
+  skippedRows  Int @default(0) @map("skipped_rows")
+
+  sheetNames   Json?   @map("sheet_names")
+  parseErrors  Json?   @map("parse_errors")
+  errorMessage String? @map("error_message") @db.VarChar(500)
+
+  createdById String @map("created_by") @db.Char(36)
+
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+  previewedAt DateTime? @map("previewed_at") @db.DateTime(3)
+  confirmedAt DateTime? @map("confirmed_at") @db.DateTime(3)
+  completedAt DateTime? @map("completed_at") @db.DateTime(3)
+
+  batch     GraduationBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  file      FileObject?      @relation("ImportJobSourceFile", fields: [fileId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdBy User             @relation("ImportJobCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  rows                 ImportRow[]
+  createdBatchStudents BatchStudent[] @relation("BatchStudentSourceJob")
+
+  @@index([batchId, createdAt])
+  @@index([type, status])
+  @@index([createdById, createdAt])
+  @@map("import_jobs")
+}
+
+model ImportRow {
+  id        String  @id @default(uuid()) @db.Char(36)
+  jobId     String  @map("job_id") @db.Char(36)
+  /// Excel/CSV 物理行号：表头为第 1 行，数据从第 2 行开始
+  rowNumber Int     @map("row_number")
+  sheetName String? @map("sheet_name") @db.VarChar(64)
+
+  rawData        Json @map("raw_data")
+  normalizedData Json @map("normalized_data")
+
+  status       ImportRowStatus
+  errorCode    String?         @map("error_code") @db.VarChar(64)
+  errorMessage String?         @map("error_message") @db.VarChar(500)
+
+  studentProfileId String? @map("student_profile_id") @db.Char(36)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  job ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([jobId, rowNumber], map: "uk_import_rows_job_row")
+  @@index([jobId, status])
+  @@map("import_rows")
 }

@@ -142,6 +142,25 @@ export const DEFAULT_MENU_TREE: MenuTreeNode[] = [
     ],
   },
   {
+    code: 'GRADUATION',
+    title: '毕业设计',
+    path: null,
+    type: 'DIRECTORY',
+    icon: 'GraduationCap',
+    sortOrder: 35,
+    children: [
+      {
+        code: 'GRADUATION_BATCHES',
+        title: '毕业批次与名单',
+        path: '/graduation-batches',
+        type: 'PAGE',
+        icon: 'CalendarRange',
+        componentKey: 'graduation-batches/index',
+        sortOrder: 1,
+      },
+    ],
+  },
+  {
     code: 'SYSTEM',
     title: '系统管理',
     path: null,
@@ -186,4 +205,5 @@ export const PHASE1_MENU_PAGE_CODES = [
   'COORDINATOR_ASSIGNMENTS',
   'AUDIT_LOGS',
   'MY_PROFILE',
+  'GRADUATION_BATCHES',
 ] as const

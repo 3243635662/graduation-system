@@ -22,9 +22,11 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "storage:verify-qiniu": "tsx scripts/verify-qiniu-storage.ts",
     "reset:demo-data": "tsc && node dist/prisma/reset-and-seed.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1186.0",
     "@graduation/shared": "workspace:*",
     "@nestjs/common": "^12.0.1",
     "@nestjs/core": "^12.0.1",
@@ -35,6 +37,7 @@
     "argon2": "^0.45.1",
     "axios": "^1.21.1",
     "busboy": "^1.6.0",
+    "exceljs": "^4.4.0",
     "form-data": "^4.0.6",
     "nodemailer": "^10.4.0",
     "redis": "^6.3.1",

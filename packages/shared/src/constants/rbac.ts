@@ -95,6 +95,15 @@ export const PermissionCode = {
 
   // 审计
   AUDIT_LOG_READ: 'audit:log:read',
+
+  // 毕业批次
+  GRADUATION_BATCH_READ: 'graduation:batch:read',
+  GRADUATION_BATCH_CREATE: 'graduation:batch:create',
+  GRADUATION_BATCH_TRANSITION: 'graduation:batch:transition',
+
+  // 批次学生名单
+  GRADUATION_BATCH_STUDENT_READ: 'graduation:batch-student:read',
+  GRADUATION_BATCH_STUDENT_IMPORT: 'graduation:batch-student:import',
 } as const
 
 export type PermissionCode = (typeof PermissionCode)[keyof typeof PermissionCode]
@@ -390,6 +399,41 @@ export const PRESET_PERMISSIONS: readonly PermissionDefinition[] = [
     action: 'log:read',
     description: '分页查询操作审计记录（只读，不提供修改与删除接口）',
   },
+  {
+    code: PermissionCode.GRADUATION_BATCH_READ,
+    name: '查看毕业批次',
+    moduleName: 'graduation',
+    action: 'batch:read',
+    description: '查询毕业批次列表与详情',
+  },
+  {
+    code: PermissionCode.GRADUATION_BATCH_CREATE,
+    name: '创建毕业批次',
+    moduleName: 'graduation',
+    action: 'batch:create',
+    description: '创建毕业批次（仅全校范围管理员）',
+  },
+  {
+    code: PermissionCode.GRADUATION_BATCH_TRANSITION,
+    name: '流转毕业批次状态',
+    moduleName: 'graduation',
+    action: 'batch:transition',
+    description: '按 DRAFT → UPCOMING → ACTIVE → COMPLETED → ARCHIVED 流转批次状态',
+  },
+  {
+    code: PermissionCode.GRADUATION_BATCH_STUDENT_READ,
+    name: '查看批次学生名单',
+    moduleName: 'graduation',
+    action: 'batch-student:read',
+    description: '查询授权范围内批次的学生参与关系与导入历史',
+  },
+  {
+    code: PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
+    name: '导入批次学生名单',
+    moduleName: 'graduation',
+    action: 'batch-student:import',
+    description: '上传名单文件、预览校验并确认写入批次学生参与关系',
+  },
 ] as const
 
 /**
@@ -411,6 +455,7 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'USER_ACCOUNTS',
     'STUDENT_PROFILES',
     'STAFF_PROFILES',
+    'GRADUATION_BATCHES',
     'ROLE_ASSIGNMENTS',
     'ORGANIZATION_TREE',
     'CLASS_DUTIES',
@@ -424,6 +469,7 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'USER_ACCOUNTS',
     'STUDENT_PROFILES',
     'STAFF_PROFILES',
+    'GRADUATION_BATCHES',
     'ROLE_ASSIGNMENTS',
     'ORGANIZATION_TREE',
     'CLASS_DUTIES',
@@ -434,6 +480,7 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'DASHBOARD',
     'USER_ACCOUNTS',
     'STUDENT_PROFILES',
+    'GRADUATION_BATCHES',
     'ROLE_ASSIGNMENTS',
     'ORGANIZATION_TREE',
     'MY_PROFILE',
@@ -494,6 +541,11 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.COORDINATOR_OVERRIDE_GRANT,
     PermissionCode.COORDINATOR_OVERRIDE_REVOKE,
     PermissionCode.AUDIT_LOG_READ,
+    PermissionCode.GRADUATION_BATCH_READ,
+    PermissionCode.GRADUATION_BATCH_CREATE,
+    PermissionCode.GRADUATION_BATCH_TRANSITION,
+    PermissionCode.GRADUATION_BATCH_STUDENT_READ,
+    PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
   ],
   DEPARTMENT_ADMIN: [
     PermissionCode.RBAC_ROLE_READ,
@@ -524,6 +576,9 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.COUNSELOR_READ,
     PermissionCode.COUNSELOR_ASSIGN,
     PermissionCode.COUNSELOR_REVOKE,
+    PermissionCode.GRADUATION_BATCH_READ,
+    PermissionCode.GRADUATION_BATCH_STUDENT_READ,
+    PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
   ],
   MAJOR_ADMIN: [
     PermissionCode.RBAC_ROLE_READ,
@@ -539,6 +594,8 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.STUDENT_PROFILE_UPDATE,
     PermissionCode.STUDENT_PROFILE_TRANSFER,
     PermissionCode.STUDENT_PROFILE_STATUS_UPDATE,
+    PermissionCode.GRADUATION_BATCH_READ,
+    PermissionCode.GRADUATION_BATCH_STUDENT_READ,
   ],
   CLASS_COORDINATOR: [],
   TEACHER: [],

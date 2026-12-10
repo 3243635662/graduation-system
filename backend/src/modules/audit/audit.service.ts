@@ -37,6 +37,9 @@ const MAX_TARGET_TYPE_LENGTH = 64
 const MAX_TARGET_ID_LENGTH = 64
 const MAX_ACTOR_LABEL_LENGTH = 100
 const MAX_REASON_LENGTH = 500
+const MAX_IP_ADDRESS_LENGTH = 64
+const MAX_USER_AGENT_LENGTH = 512
+const MAX_ERROR_CODE_LENGTH = 64
 
 /**
  * 审计写入唯一入口
@@ -113,6 +116,9 @@ export class AuditService {
       after: this.snapshot(input.after, 'after'),
       reason: this.optionalText('reason', input.reason, MAX_REASON_LENGTH),
       requestId: this.resolveRequestId(input.requestId),
+      ipAddress: this.optionalText('ipAddress', input.ipAddress, MAX_IP_ADDRESS_LENGTH),
+      userAgent: this.optionalText('userAgent', input.userAgent, MAX_USER_AGENT_LENGTH),
+      errorCode: this.optionalText('errorCode', input.errorCode, MAX_ERROR_CODE_LENGTH),
     }
   }
 
