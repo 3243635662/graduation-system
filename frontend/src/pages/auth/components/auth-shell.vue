@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import LanguageChange from '@/components/language-change.vue'
-import { GraduationCapIcon, MoonIcon, ShieldCheckIcon, SunIcon } from '@lucide/vue'
+import { SITE_CONFIG } from '@/config/site'
+import { MoonIcon, ShieldCheckIcon, SunIcon } from '@lucide/vue'
 import { useColorMode } from '@vueuse/core'
 import type { Component } from 'vue'
 import { computed, nextTick } from 'vue'
@@ -152,7 +153,8 @@ async function toggleTheme(event: MouseEvent) {
         <div
           class="glass-surface flex size-9 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-105"
         >
-          <GraduationCapIcon class="size-5 text-primary" />
+          <img :src="SITE_CONFIG.logo.light" alt="" class="size-5 dark:hidden" />
+          <img :src="SITE_CONFIG.logo.dark" alt="" class="hidden size-5 dark:block" />
         </div>
         <div class="flex flex-col text-media-foreground drop-shadow-md">
           <span class="text-base leading-tight font-bold tracking-tight">{{

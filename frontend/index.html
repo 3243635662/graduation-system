@@ -2,23 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" media="(prefers-color-scheme: dark)" href="/logo.svg" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      media="(prefers-color-scheme: light)"
-      href="/logo-dark.svg"
-    />
+    <!--
+      标签页图标使用带深色底板的产品图标：无论标签栏是亮色还是暗色都清晰可见。
+      主题化透明 logo（logo.svg / logo-dark.svg）只用于站内界面，不适合做 favicon：
+      glyph 颜色与标签栏背景相同时会只剩橙色节点。
+    -->
+    <link rel="icon" type="image/svg+xml" href="/brand/product-icon.svg" />
+    <link rel="apple-touch-icon" href="/brand/product-icon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#191B2F" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>shadcn-vue-admin</title>
-    <meta
-      name="description"
-      content="Admin Dashboard UI crafted with Shadcn-vue, Vue3 and Vite. Built with responsiveness and accessibility in mind."
-    />
-    <meta
-      name="keywords"
-      content="vue,vue-router,vite,typescript,tailwindcss,shadcn-vue,tanstack-vue-query,tanstack-table,eslint,pinia,pnpm"
-    />
+    <title>毕业设计管理系统</title>
+    <meta name="description" content="毕业设计管理系统：毕业批次、学生名单导入与过程管理。" />
+    <meta name="keywords" content="毕业设计,毕业批次,学生名单导入,教务管理" />
   </head>
   <body>
     <div id="app"></div>

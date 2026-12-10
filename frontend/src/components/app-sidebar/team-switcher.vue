@@ -30,6 +30,16 @@ function setActiveTeam(team: Team) {
   activeTeam.value = team
 }
 
+function logoFor(team: Team): { light: string; dark: string } | null {
+  const url = team.logoUrl
+
+  if (url === undefined) return null
+
+  return typeof url === 'string' ? { light: url, dark: url } : url
+}
+
+const activeLogo = computed(() => logoFor(activeTeam.value))
+
 const isOpen = shallowRef(false)
 
 const showComponent = shallowRef<Component | null>(null)
@@ -54,7 +64,12 @@ function handleSelect(command: TComponent) {
               size="lg"
               class="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
+              <template v-if="activeLogo">
+                <img :src="activeLogo.light" alt="" class="size-8 dark:hidden" />
+                <img :src="activeLogo.dark" alt="" class="hidden size-8 dark:block" />
+              </template>
               <div
+                v-else
                 class="flex items-center justify-center rounded-lg aspect-square size-8 bg-sidebar-primary text-sidebar-primary-foreground"
               >
                 <component :is="activeTeam.logo" class="size-4" />
@@ -79,7 +94,11 @@ function handleSelect(command: TComponent) {
               class="gap-2 p-2"
               @click="setActiveTeam(team)"
             >
-              <div class="flex items-center justify-center border rounded-sm size-6">
+              <template v-if="logoFor(team)">
+                <img :src="logoFor(team)?.light" alt="" class="size-6 dark:hidden" />
+                <img :src="logoFor(team)?.dark" alt="" class="hidden size-6 dark:block" />
+              </template>
+              <div v-else class="flex items-center justify-center border rounded-sm size-6">
                 <component :is="team.logo" class="size-4 shrink-0" />
               </div>
               {{ team.name }}

@@ -1,3 +1,4 @@
+import { SITE_CONFIG } from '@/config/site'
 import { AudioWaveformIcon, CommandIcon, GalleryVerticalEndIcon } from '@lucide/vue'
 
 import type { SidebarData, Team } from '../types'
@@ -6,6 +7,7 @@ const teams: Team[] = [
   {
     name: '毕业设计管理系统',
     logo: GalleryVerticalEndIcon,
+    logoUrl: { light: SITE_CONFIG.logo.light, dark: SITE_CONFIG.logo.dark },
     plan: 'Graduation System',
   },
   {

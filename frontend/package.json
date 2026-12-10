@@ -2,7 +2,7 @@
   "name": "frontend",
   "version": "2.1.2",
   "private": false,
-  "description": "Admin Dashboard UI crafted with Shadcn-vue, Vue3 and Vite. Built with responsiveness and accessibility in mind.",
+  "description": "毕业设计管理系统前端：毕业批次、学生名单导入与过程管理。",
   "keywords": [
     "eslint",
     "pinia",
@@ -18,12 +18,11 @@
     "vue-router",
     "zod"
   ],
-  "homepage": "https://shadcn-vue-admin.netlify.app/",
   "license": "MIT",
-  "author": "Whbbit1999",
+  "author": "fanfan james",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Whbbit1999/shadcn-vue-admin"
+    "url": "https://github.com/3243635662/graduation-system.git"
   },
   "type": "module",
   "scripts": {

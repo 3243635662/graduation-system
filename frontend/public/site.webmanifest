@@ -1,0 +1,23 @@
+{
+  "name": "毕业设计管理系统",
+  "short_name": "毕业设计",
+  "description": "毕业设计过程与名单管理系统",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#191B2F",
+  "background_color": "#191B2F",
+  "icons": [
+    {
+      "src": "/brand/product-icon.svg",
+      "sizes": "256x256",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/product-symbol.svg",
+      "sizes": "256x256",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-satellite"><path d="M13 7 9 3 5 7l4 4"/><path d="m17 11 4 4-4 4-4-4"/><path d="m8 12 4 4 6-6-4-4Z"/><path d="m16 8 3-3"/><path d="M9 21a6 6 0 0 0-6-6"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>Graduation System logo (dark theme)</title>
+  <path fill="#FFFFFF" d="M128 36c-50.81 0-92 41.19-92 92s41.19 92 92 92c31.067 0 58.53-15.39 75.31-38.94l-26.33-18.77C166.38 176.5 148.4 187 128 187c-32.585 0-59-26.415-59-59s26.415-59 59-59c20.4 0 38.38 10.5 48.98 26.71l26.33-18.77C186.53 51.39 159.067 36 128 36Z"/>
+  <path fill="#D97852" d="M119 105h78v30h-42v20h-36l18-25-18-25Z"/>
+</svg>

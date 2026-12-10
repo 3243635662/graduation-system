@@ -37,6 +37,8 @@ export interface NavGroup {
 export interface Team {
   name: string
   logo: NavIcon
+  /** 品牌图标：字符串为通用图，对象则按明暗主题分别取图；缺省时回退到 logo 组件 */
+  logoUrl?: string | { light: string; dark: string }
   plan: string
 }
 
