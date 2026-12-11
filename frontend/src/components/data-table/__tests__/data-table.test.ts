@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import DataTable from '../data-table.vue'
 import type { DataTableColumn } from '../types'
@@ -51,13 +52,35 @@ describe('DataTable', () => {
     expect(wrapper.text()).toContain('没有匹配的账号')
   })
 
-  it('加载中不渲染数据行', () => {
+  it('快速完成的请求不显示骨架，并保留已有数据', async () => {
     const wrapper = mount(DataTable, {
       props: { columns, rows, total: 2, loading: true },
     })
 
-    expect(wrapper.text()).not.toContain('张三')
+    // 延迟窗口内仍显示旧数据，不出现空态或骨架闪烁
+    expect(wrapper.text()).toContain('张三')
     expect(wrapper.text()).not.toContain('没有匹配')
+
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.text()).toContain('张三')
+  })
+
+  it('慢请求超过延迟窗口才显示骨架', async () => {
+    vi.useFakeTimers()
+
+    try {
+      const wrapper = mount(DataTable, {
+        props: { columns, rows, total: 2, loading: true },
+      })
+
+      vi.advanceTimersByTime(200)
+      await nextTick()
+
+      expect(wrapper.text()).not.toContain('张三')
+      expect(wrapper.findAll('.animate-pulse').length).toBeGreaterThan(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('请求失败时展示错误信息', () => {

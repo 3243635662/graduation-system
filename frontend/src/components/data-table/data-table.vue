@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { InboxIcon, TriangleAlertIcon } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import DataTablePagination from './data-table-pagination.vue'
 import type { DataTableCellSlotProps, DataTableColumn } from './types'
@@ -75,6 +75,47 @@ const emit = defineEmits<{
 
 defineSlots<Record<string, (props: DataTableCellSlotProps<TRow>) => unknown>>()
 
+/**
+ * 骨架屏延迟显示：本地接口常常十几毫秒返回，立刻显示骨架会「一闪而过」。
+ * 请求在延迟窗口内完成就完全不显示骨架；超过窗口才显示。
+ *
+ * settling 表示正在等待结果但还没到骨架阈值：这段时间内既不显示骨架也不显示空态，
+ * 避免首屏出现「空态 → 骨架 → 空态」的闪动。
+ */
+const SKELETON_DELAY_MS = 180
+
+const showSkeleton = ref(false)
+const settling = ref(props.loading)
+let skeletonTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(
+  () => props.loading,
+  (value) => {
+    if (skeletonTimer !== undefined) {
+      clearTimeout(skeletonTimer)
+      skeletonTimer = undefined
+    }
+
+    if (value) {
+      settling.value = true
+      skeletonTimer = setTimeout(() => {
+        showSkeleton.value = true
+        skeletonTimer = undefined
+      }, SKELETON_DELAY_MS)
+
+      return
+    }
+
+    showSkeleton.value = false
+    settling.value = false
+  },
+  { immediate: true },
+)
+
+onScopeDispose(() => {
+  if (skeletonTimer !== undefined) clearTimeout(skeletonTimer)
+})
+
 const paginationVisible = computed(() => props.showPagination && props.total > 0)
 
 /**
@@ -136,7 +177,7 @@ function alignClass(align: DataTableColumn['align']): string {
         </TableHeader>
 
         <TableBody>
-          <template v-if="loading">
+          <template v-if="showSkeleton">
             <TableRow
               v-for="index in skeletonRows"
               :key="`skeleton-${index}`"
@@ -162,7 +203,7 @@ function alignClass(align: DataTableColumn['align']): string {
             </TableCell>
           </TableRow>
 
-          <TableEmpty v-else-if="rows.length === 0" :colspan="columns.length">
+          <TableEmpty v-else-if="rows.length === 0 && !settling" :colspan="columns.length">
             <Empty class="border-0 p-0 md:p-0">
               <EmptyHeader>
                 <EmptyMedia variant="icon">

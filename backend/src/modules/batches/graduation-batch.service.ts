@@ -3,7 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common'
+import argon2 from 'argon2'
 
 import type { GraduationBatchStatus } from '../../../generated/prisma/client.js'
 import type { GraduationBatchModel } from '../../../generated/prisma/models.js'
@@ -43,6 +45,15 @@ export interface GraduationBatchDetail extends GraduationBatchItem {
   importable: boolean
   activeStudentCount: number
 }
+
+/** 回收站中的批次；到期后可被永久清理 */
+export interface RecycledBatchItem extends GraduationBatchItem {
+  deletedAt: string
+  daysLeft: number
+}
+
+/** 回收站保留天数 */
+export const RECYCLE_BIN_RETENTION_DAYS = 30
 
 export interface BatchStudentItem {
   id: string
@@ -91,6 +102,7 @@ export class GraduationBatchService {
     pageCount: number
   }> {
     const where = {
+      deletedAt: null,
       ...(query.status === undefined ? {} : { status: query.status }),
       ...(query.keyword === undefined
         ? {}
@@ -153,16 +165,18 @@ export class GraduationBatchService {
     }
   }
 
-  async findById(id: string): Promise<GraduationBatchModel> {
+  async findById(id: string, includeDeleted = false): Promise<GraduationBatchModel> {
     const batch = await this.prisma.graduationBatch.findUnique({ where: { id } })
 
-    if (batch === null) throw new NotFoundException('毕业批次不存在')
+    if (batch === null || (!includeDeleted && batch.deletedAt !== null)) {
+      throw new NotFoundException('毕业批次不存在')
+    }
 
     return batch
   }
 
-  async findDetail(id: string): Promise<GraduationBatchDetail> {
-    const batch = await this.findById(id)
+  async findDetail(id: string, includeDeleted = false): Promise<GraduationBatchDetail> {
+    const batch = await this.findById(id, includeDeleted)
 
     const [total, active] = await Promise.all([
       this.prisma.batchStudent.count({ where: { batchId: id } }),
@@ -267,6 +281,161 @@ export class GraduationBatchService {
     )
 
     return { ...result, list: result.list.map(toBatchStudentItem) }
+  }
+
+  /** 操作人密码二次校验，防止他人在已登录会话里误删批次 */
+  async verifyActorPassword(actorId: string, password: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: actorId },
+      select: { passwordHash: true, status: true },
+    })
+
+    if (user === null || user.status !== 'ACTIVE') {
+      throw new UnauthorizedException({
+        code: 40101,
+        data: null,
+        message: '登录状态已失效，请重新登录',
+      })
+    }
+
+    const valid = await argon2.verify(user.passwordHash, password)
+
+    if (!valid) {
+      throw new UnauthorizedException({ code: 40100, data: null, message: '当前密码不正确' })
+    }
+  }
+
+  /** 软删除：移入回收站，关联的学生与导入记录全部保留 */
+  async softDelete(id: string, actorId: string): Promise<GraduationBatchDetail> {
+    const batch = await this.findById(id)
+
+    const claimed = await this.prisma.graduationBatch.updateMany({
+      where: { id, deletedAt: null },
+      data: { deletedAt: new Date() },
+    })
+
+    if (claimed.count === 0) throw new ConflictException('该批次已移入回收站')
+
+    await this.audit.record({
+      actor: { type: 'USER', userId: actorId },
+      action: 'graduation.batch.soft_delete',
+      targetType: 'GRADUATION_BATCH',
+      targetId: id,
+      before: { code: batch.code, status: batch.status },
+      after: { movedToRecycleBin: true, retentionDays: RECYCLE_BIN_RETENTION_DAYS },
+    })
+
+    // 刚软删除的记录不能用常规 findDetail（会排除回收站记录）
+    return this.findDetail(id, true)
+  }
+
+  /** 回收站列表：只保留 30 天内的记录，到期记录由 purgeExpired 永久清理 */
+  async listRecycled(query: { page: number; pageSize: number }) {
+    const cutoff = new Date(Date.now() - RECYCLE_BIN_RETENTION_DAYS * 24 * 60 * 60 * 1000)
+    const where = { deletedAt: { not: null, gte: cutoff } }
+
+    const result = await paginate(
+      query,
+      (args) =>
+        this.prisma.graduationBatch.findMany({
+          where,
+          orderBy: { deletedAt: 'desc' },
+          include: { _count: { select: { students: true } } },
+          ...args,
+        }),
+      () => this.prisma.graduationBatch.count({ where }),
+    )
+
+    const list: RecycledBatchItem[] = result.list.map((row) => {
+      const deletedAt = row.deletedAt as Date
+
+      return {
+        ...this.toItem(row, row._count.students),
+        deletedAt: deletedAt.toISOString(),
+        daysLeft: Math.max(
+          0,
+          RECYCLE_BIN_RETENTION_DAYS -
+            Math.floor((Date.now() - deletedAt.getTime()) / (24 * 60 * 60 * 1000)),
+        ),
+      }
+    })
+
+    return { ...result, list }
+  }
+
+  /** 从回收站恢复 */
+  async restore(id: string, actorId: string): Promise<GraduationBatchDetail> {
+    const claimed = await this.prisma.graduationBatch.updateMany({
+      where: { id, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    })
+
+    if (claimed.count === 0) throw new ConflictException('该批次不在回收站中')
+
+    await this.audit.record({
+      actor: { type: 'USER', userId: actorId },
+      action: 'graduation.batch.restore',
+      targetType: 'GRADUATION_BATCH',
+      targetId: id,
+      after: { restored: true },
+    })
+
+    return this.findDetail(id)
+  }
+
+  /**
+   * 永久删除批次及其关联数据。
+   *
+   * 外键为 RESTRICT，必须在同一事务里先删子记录；
+   * ImportRow 通过 ImportJob 的 ON DELETE CASCADE 自动清理。
+   */
+  async purge(id: string, actorId: string, actorType: 'USER' | 'SYSTEM' = 'USER'): Promise<void> {
+    const batch = await this.prisma.graduationBatch.findUnique({ where: { id } })
+
+    if (batch === null || batch.deletedAt === null) {
+      throw new NotFoundException('回收站中没有该批次')
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.importJob.deleteMany({ where: { batchId: id } })
+      await tx.batchStudent.deleteMany({ where: { batchId: id } })
+      await tx.graduationBatch.delete({ where: { id } })
+
+      await this.audit.record(
+        {
+          actor:
+            actorType === 'SYSTEM'
+              ? { type: 'SYSTEM', label: 'system.batch-recycle-bin' }
+              : { type: 'USER', userId: actorId },
+          action: 'graduation.batch.purge',
+          targetType: 'GRADUATION_BATCH',
+          targetId: id,
+          source: actorType === 'SYSTEM' ? 'SYSTEM' : 'WEB',
+          after: { code: batch.code, name: batch.name, academicYear: batch.academicYear },
+        },
+        tx,
+      )
+    })
+  }
+
+  /** 清理超过 30 天的回收站记录（按访问触发，无需常驻调度） */
+  async purgeExpired(now: Date = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - RECYCLE_BIN_RETENTION_DAYS * 24 * 60 * 60 * 1000)
+
+    const expired = await this.prisma.graduationBatch.findMany({
+      where: { deletedAt: { lt: cutoff } },
+      select: { id: true },
+    })
+
+    for (const row of expired) {
+      try {
+        await this.purge(row.id, 'system.batch-recycle-bin', 'SYSTEM')
+      } catch {
+        // 单条失败不影响其它到期记录，留待下次清理
+      }
+    }
+
+    return expired.length
   }
 
   private toItem(batch: GraduationBatchModel, studentCount: number): GraduationBatchItem {

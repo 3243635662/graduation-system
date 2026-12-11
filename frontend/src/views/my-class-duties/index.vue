@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { listMyTeacherClassDuties } from '@/services/api/class-affairs.api'
 import type { MyTeacherClassDutyItem } from '@/services/types/class-affairs.type'
 import { RefreshCwIcon } from '@lucide/vue'
-import { onMounted, ref } from 'vue'
+import { onMounted, onScopeDispose, ref } from 'vue'
 
 // 教师职责的详细业务页面将在教师端任务中扩展；这里保留真实职责入口，
 // 菜单服务仅在有效 TeacherClassDuty 存在时将其授予教师。
@@ -24,13 +24,44 @@ async function reload() {
   }
 }
 
+const refreshing = ref(false)
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+async function refresh(): Promise<void> {
+  if (refreshTimer !== undefined) {
+    clearTimeout(refreshTimer)
+    refreshTimer = undefined
+  }
+
+  refreshing.value = true
+  const started = Date.now()
+
+  try {
+    await reload()
+  } finally {
+    refreshTimer = setTimeout(
+      () => {
+        refreshing.value = false
+        refreshTimer = undefined
+      },
+      Math.max(0, 350 - (Date.now() - started)),
+    )
+  }
+}
+
+onScopeDispose(() => {
+  if (refreshTimer !== undefined) clearTimeout(refreshTimer)
+})
+
 onMounted(() => void reload())
 </script>
 
 <template>
   <BasicPage title="我的班级职责" description="当前有效的班主任职责入口。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload"><RefreshCwIcon />刷新</Button>
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />刷新
+      </Button>
     </template>
     <p v-if="error" class="text-sm text-destructive">{{ error }}</p>
     <div v-else class="space-y-2">

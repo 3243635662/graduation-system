@@ -1,5 +1,5 @@
 import type { PaginatedData, PaginationQuery } from '@graduation/shared'
-import { onMounted, ref, shallowRef, watch } from 'vue'
+import { onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 export interface UseListQueryOptions<TItem, TFilters extends object> {
   /** 列表接口封装：入参为分页 + 筛选条件，返回 { total, list } */
@@ -28,10 +28,46 @@ export function useListQuery<TItem, TFilters extends object>(
   const rows = shallowRef<TItem[]>([])
   const total = ref(0)
   const pageCount = ref(0)
-  const loading = ref(false)
+  // 自动加载时首帧即为 loading：避免表格先渲染空态再切换成骨架屏
+  const loading = ref(options.immediate !== false)
   const error = ref('')
 
   let requestSeq = 0
+
+  /**
+   * 手动刷新的可见反馈。
+   *
+   * 本地接口常常十几毫秒返回，刷新后数据与原来一样时用户会以为按钮没反应。
+   * refreshing 至少保持 350ms，让刷新图标有明确的旋转反馈；它不影响请求本身。
+   */
+  const refreshing = ref(false)
+  const REFRESH_FEEDBACK_MS = 350
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+  async function refresh(): Promise<void> {
+    if (refreshTimer !== undefined) {
+      clearTimeout(refreshTimer)
+      refreshTimer = undefined
+    }
+
+    refreshing.value = true
+    const started = Date.now()
+
+    try {
+      await reload()
+    } finally {
+      const remaining = Math.max(0, REFRESH_FEEDBACK_MS - (Date.now() - started))
+
+      refreshTimer = setTimeout(() => {
+        refreshing.value = false
+        refreshTimer = undefined
+      }, remaining)
+    }
+  }
+
+  onScopeDispose(() => {
+    if (refreshTimer !== undefined) clearTimeout(refreshTimer)
+  })
 
   async function reload(): Promise<void> {
     const seq = ++requestSeq
@@ -115,8 +151,10 @@ export function useListQuery<TItem, TFilters extends object>(
     total,
     pageCount,
     loading,
+    refreshing,
     error,
     reload,
+    refresh,
     search,
     changePage,
     changePageSize,

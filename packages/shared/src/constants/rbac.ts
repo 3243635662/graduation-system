@@ -104,6 +104,7 @@ export const PermissionCode = {
   // 批次学生名单
   GRADUATION_BATCH_STUDENT_READ: 'graduation:batch-student:read',
   GRADUATION_BATCH_STUDENT_IMPORT: 'graduation:batch-student:import',
+  GRADUATION_BATCH_DELETE: 'graduation:batch:delete',
 } as const
 
 export type PermissionCode = (typeof PermissionCode)[keyof typeof PermissionCode]
@@ -428,6 +429,13 @@ export const PRESET_PERMISSIONS: readonly PermissionDefinition[] = [
     description: '查询授权范围内批次的学生参与关系与导入历史',
   },
   {
+    code: PermissionCode.GRADUATION_BATCH_DELETE,
+    name: '删除与恢复毕业批次',
+    moduleName: 'graduation',
+    action: 'batch:delete',
+    description: '将批次移入回收站、恢复或从回收站永久删除',
+  },
+  {
     code: PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
     name: '导入批次学生名单',
     moduleName: 'graduation',
@@ -456,6 +464,7 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'STUDENT_PROFILES',
     'STAFF_PROFILES',
     'GRADUATION_BATCHES',
+    'GRADUATION_BATCH_RECYCLE_BIN',
     'ROLE_ASSIGNMENTS',
     'ORGANIZATION_TREE',
     'CLASS_DUTIES',
@@ -546,6 +555,7 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.GRADUATION_BATCH_TRANSITION,
     PermissionCode.GRADUATION_BATCH_STUDENT_READ,
     PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
+    PermissionCode.GRADUATION_BATCH_DELETE,
   ],
   DEPARTMENT_ADMIN: [
     PermissionCode.RBAC_ROLE_READ,

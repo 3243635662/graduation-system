@@ -52,11 +52,22 @@ const filters = (): AuditFilters => ({
   source: sourceFilter.value === 'ALL' ? undefined : (sourceFilter.value as AuditSource),
 })
 
-const { rows, total, page, pageSize, loading, error, reload, search, changePage, changePageSize } =
-  useListQuery<AuditLogItem, AuditFilters>({
-    fetcher: (params) => listAuditLogs(params),
-    filters,
-  })
+const {
+  rows,
+  total,
+  page,
+  pageSize,
+  loading,
+  error,
+  refresh,
+  refreshing,
+  search,
+  changePage,
+  changePageSize,
+} = useListQuery<AuditLogItem, AuditFilters>({
+  fetcher: (params) => listAuditLogs(params),
+  filters,
+})
 
 const columns: DataTableColumn[] = [
   { key: 'createdAt', title: '时间', width: '150px' },
@@ -101,8 +112,8 @@ const afterJson = computed(() =>
 <template>
   <BasicPage title="审计日志" description="按组织数据范围查看关键操作记录，日志只读且不可修改。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload">
-        <RefreshCwIcon />
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
     </template>

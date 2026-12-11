@@ -19,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
@@ -55,6 +56,7 @@ import {
   resetPasswordSchema,
   sendEmailCodeSchema,
 } from '@/validators/auth.schema'
+import { lazyFieldError } from '@/validators/lazy-field-error'
 import { firstIssueMessage } from '@/validators/rbac.schema'
 import type { UpdateMyProfileInput } from '@graduation/shared'
 import {
@@ -64,6 +66,7 @@ import {
   CheckCircle2Icon,
   EyeIcon,
   EyeOffIcon,
+  InfoIcon,
   KeyRoundIcon,
   LockIcon,
   MailIcon,
@@ -130,6 +133,8 @@ const bindSent = bindCode.sent
 const realName = ref('')
 const phone = ref('')
 const profileTouched = ref({ realName: false, phone: false })
+/** 只有真正改动过内容才算 dirty；仅聚焦/失焦不应触发校验 */
+const profileDirty = ref({ realName: false, phone: false })
 const profileSubmitted = ref(false)
 let suppressUserSync = false
 
@@ -211,6 +216,7 @@ type ProfileField = keyof typeof profileFieldSchemas
 
 function resetProfileFormMeta(): void {
   profileTouched.value = { realName: false, phone: false }
+  profileDirty.value = { realName: false, phone: false }
   profileSubmitted.value = false
 }
 
@@ -225,6 +231,10 @@ function hydrateProfileForm(): void {
 
 function markTouched(field: ProfileField): void {
   profileTouched.value[field] = true
+}
+
+function markDirty(field: ProfileField): void {
+  profileDirty.value[field] = true
 }
 
 // ── 修改密码表单 ────────────────────────────────────────
@@ -273,15 +283,17 @@ function formatMsg(msg: string) {
 
 function fieldError(field: ProfileField): string {
   const values = { realName: realName.value, phone: phone.value }
-  const value = values[field]
-  const result = profileFieldSchemas[field].safeParse(value)
 
-  if (result.success) return ''
-
-  // 没输入、或没失焦且未提交过时保持安静，避免打扰用户
-  if (!profileSubmitted.value && (value.trim() === '' || !profileTouched.value[field])) return ''
-
-  return formatMsg(result.error.issues[0]?.message ?? '')
+  return lazyFieldError(
+    profileFieldSchemas[field],
+    values[field],
+    {
+      dirty: profileDirty.value[field],
+      touched: profileTouched.value[field],
+      submitted: profileSubmitted.value,
+    },
+    formatMsg,
+  )
 }
 
 const realNameError = computed(() => fieldError('realName'))
@@ -698,9 +710,9 @@ async function handleBindEmail() {
       </Card>
 
       <!-- 内容区：左个人资料 / 右账号安全 -->
-      <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <div class="grid gap-6 lg:grid-cols-2">
         <!-- 个人资料 -->
-        <Card class="border shadow-xs">
+        <Card class="h-full border shadow-xs">
           <CardHeader>
             <div class="flex items-center gap-2">
               <UserRoundIcon class="size-4 text-muted-foreground" />
@@ -714,49 +726,57 @@ async function handleBindEmail() {
           <Separator />
 
           <CardContent class="flex flex-col gap-5 pt-5">
-            <div class="flex flex-col gap-1.5">
-              <Label for="f-name" class="text-xs font-medium">
-                真实姓名 <span class="ml-0.5 text-destructive">*</span>
-              </Label>
-              <Input
-                id="f-name"
-                v-model="realName"
-                placeholder="与学籍 / 人事档案一致"
-                :aria-invalid="Boolean(realNameError)"
-                @blur="markTouched('realName')"
-              />
-              <p v-if="realNameError" class="flex items-center gap-1 text-[11px] text-destructive">
-                <AlertCircleIcon class="size-3 shrink-0" />
-                {{ realNameError }}
-              </p>
-              <p v-else class="text-[11px] text-muted-foreground">
-                用于课题申报、论文评审与记录署名。
-              </p>
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-              <Label for="f-phone" class="text-xs font-medium">
-                联系电话 <span class="ml-1 font-normal text-muted-foreground">（选填）</span>
-              </Label>
-              <div class="relative">
-                <PhoneIcon
-                  class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                />
+            <FieldGroup>
+              <Field :data-invalid="Boolean(realNameError)">
+                <FieldLabel for="f-name" class="text-xs font-medium">
+                  真实姓名 <span class="ml-0.5 text-destructive">*</span>
+                </FieldLabel>
                 <Input
-                  id="f-phone"
-                  v-model="phone"
-                  placeholder="13800000000"
-                  class="pl-8"
-                  :aria-invalid="Boolean(phoneError)"
-                  @blur="markTouched('phone')"
+                  id="f-name"
+                  v-model="realName"
+                  placeholder="与学籍 / 人事档案一致"
+                  :aria-invalid="Boolean(realNameError)"
+                  @input="markDirty('realName')"
+                  @blur="markTouched('realName')"
                 />
-              </div>
-              <p v-if="phoneError" class="flex items-center gap-1 text-[11px] text-destructive">
-                <AlertCircleIcon class="size-3 shrink-0" />
-                {{ phoneError }}
-              </p>
-              <p v-else class="text-[11px] text-muted-foreground">留空保存即可解绑手机号。</p>
-            </div>
+                <FieldError
+                  v-if="realNameError"
+                  :errors="[realNameError]"
+                  class="text-[11px] font-normal"
+                />
+                <FieldDescription v-else class="text-[11px]">
+                  用于课题申报、论文评审与记录署名。
+                </FieldDescription>
+              </Field>
+
+              <Field :data-invalid="Boolean(phoneError)">
+                <FieldLabel for="f-phone" class="text-xs font-medium">
+                  联系电话 <span class="ml-1 font-normal text-muted-foreground">（选填）</span>
+                </FieldLabel>
+                <div class="relative">
+                  <PhoneIcon
+                    class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    id="f-phone"
+                    v-model="phone"
+                    placeholder="13800000000"
+                    class="pl-8"
+                    :aria-invalid="Boolean(phoneError)"
+                    @input="markDirty('phone')"
+                    @blur="markTouched('phone')"
+                  />
+                </div>
+                <FieldError
+                  v-if="phoneError"
+                  :errors="[phoneError]"
+                  class="text-[11px] font-normal"
+                />
+                <FieldDescription v-else class="text-[11px]">
+                  留空保存即可解绑手机号。
+                </FieldDescription>
+              </Field>
+            </FieldGroup>
 
             <div class="flex flex-col gap-1.5">
               <div class="flex items-center justify-between">
@@ -829,9 +849,7 @@ async function handleBindEmail() {
             </div>
           </CardContent>
 
-          <Separator />
-
-          <CardFooter class="flex items-center justify-between py-4">
+          <CardFooter class="mt-auto flex items-center justify-between py-4">
             <Button
               variant="ghost"
               size="sm"
@@ -856,7 +874,7 @@ async function handleBindEmail() {
         </Card>
 
         <!-- 账号安全 -->
-        <Card class="border shadow-xs">
+        <Card class="h-full border shadow-xs">
           <CardHeader>
             <div class="flex items-center gap-2">
               <ShieldCheckIcon class="size-4 text-muted-foreground" />
@@ -1031,12 +1049,15 @@ async function handleBindEmail() {
                     </p>
                   </div>
                 </div>
+                <Alert class="border-dashed bg-muted/30 py-2.5">
+                  <InfoIcon class="size-4" />
+                  <AlertDescription class="text-xs text-muted-foreground">
+                    修改密码后需要使用新密码重新登录，当前会话不会立即失效。
+                  </AlertDescription>
+                </Alert>
               </CardContent>
 
-              <Separator />
-
-              <CardFooter class="flex items-center justify-between py-4">
-                <span class="text-[11px] text-muted-foreground">修改后需重新登录</span>
+              <CardFooter class="mt-auto flex justify-end py-4">
                 <Button
                   size="sm"
                   class="h-8 cursor-pointer gap-1.5 text-xs"

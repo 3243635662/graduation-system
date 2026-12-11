@@ -234,6 +234,31 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /*
+    shadcn-vue 的组件默认不带手型光标（Button、菜单项、Tab、Select 选项等），
+    这里按角色统一补齐。用 :where 保持零特异性，组件自身的 cursor-* 工具类仍可覆盖。
+  */
+  :where(
+      button,
+      a[href],
+      summary,
+      [role='button'],
+      [role='menuitem'],
+      [role='menuitemcheckbox'],
+      [role='menuitemradio'],
+      [role='option'],
+      [role='tab'],
+      [role='checkbox'],
+      [role='radio'],
+      [role='switch']
+    ):not(:disabled):not([aria-disabled='true']):not([data-disabled]) {
+    cursor: pointer;
+  }
+
+  :where(button:disabled, [aria-disabled='true'][role], [data-disabled][role]) {
+    cursor: not-allowed;
+  }
 }
 
 /* ==========================================
@@ -301,6 +326,30 @@
   @variant dark {
     --status-disabled-fg: oklch(from var(--destructive) clamp(0.7, l, 0.86) max(0.14, c) h);
     --status-disabled-bg: color-mix(in oklab, var(--destructive) 20%, transparent);
+  }
+}
+
+/* ==========================================
+   危险操作图标：鲜红且适配全部主题
+
+   部分主题的 --destructive 明度很低（如 blossom 暗色仅 0.23），
+   直接当图标颜色会偏暗看不清。这里沿用主题 destructive 的色相，
+   只把明度/饱和度校正到鲜红区间，不改变主题本身的 destructive。
+   ========================================== */
+@utility danger-icon-bright {
+  color: oklch(from var(--destructive) clamp(0.6, l, 0.72) max(0.2, c) h);
+
+  /* ghost 按钮 hover 会覆盖文字色，这里保持鲜红 */
+  @variant hover {
+    color: oklch(from var(--destructive) clamp(0.6, l, 0.72) max(0.2, c) h);
+  }
+
+  @variant dark {
+    color: oklch(from var(--destructive) clamp(0.68, l, 0.8) max(0.18, c) h);
+
+    @variant hover {
+      color: oklch(from var(--destructive) clamp(0.68, l, 0.8) max(0.18, c) h);
+    }
   }
 }
 

@@ -47,3 +47,19 @@ export type GraduationBatchListQuery = z.infer<typeof graduationBatchListQuerySc
 export type CreateGraduationBatchBody = z.infer<typeof createGraduationBatchSchema>
 export type TransitionGraduationBatchBody = z.infer<typeof transitionGraduationBatchSchema>
 export type BatchStudentListQuery = z.infer<typeof batchStudentListQuerySchema>
+
+/** 软删除时的本人密码二次确认 */
+export const softDeleteBatchSchema = z.object({
+  password: z.string().trim().min(1, '请输入当前密码').max(128),
+})
+
+/** 永久删除时的超级管理员邮箱验证码 */
+export const purgeBatchSchema = z.object({
+  emailCode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, '请输入 6 位邮箱验证码'),
+})
+
+export type SoftDeleteBatchBody = z.infer<typeof softDeleteBatchSchema>
+export type PurgeBatchBody = z.infer<typeof purgeBatchSchema>

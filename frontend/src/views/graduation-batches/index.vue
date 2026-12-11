@@ -20,8 +20,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -34,18 +34,17 @@ import { useSubmitAction } from '@/composables/use-submit-action'
 import { formatDateTime, orPlaceholder } from '@/lib/format'
 import * as batchesApi from '@/services/api/graduation-batches.api'
 import type {
+  CreateGraduationBatchInput,
   GraduationBatchItem,
   GraduationBatchListQuery,
   GraduationBatchStatus,
 } from '@/services/types/graduation-batch.type'
 import { useAuthStore } from '@/stores/auth'
-import { firstIssueMessage } from '@/validators/rbac.schema'
-import { ArrowRightIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from '@lucide/vue'
+import { ArrowRightIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
-import { toast } from 'vue-sonner'
-import { z } from 'zod'
 
 import BatchRoster from './components/batch-roster.vue'
+import CreateBatchDialog from './components/create-batch-dialog.vue'
 import ImportResult from './components/import-result.vue'
 import ImportWizard from './components/import-wizard.vue'
 import {
@@ -69,6 +68,9 @@ const canCreate = computed(
 const canTransition = computed(
   () => authStore.user?.permissions.includes('graduation:batch:transition') ?? false,
 )
+const canDelete = computed(
+  () => authStore.user?.permissions.includes('graduation:batch:delete') ?? false,
+)
 
 // ——————————————————————————————————————————————
 // 列表
@@ -82,11 +84,23 @@ const filters = (): BatchFilters => ({
   status: statusFilter.value === 'ALL' ? undefined : (statusFilter.value as GraduationBatchStatus),
 })
 
-const { rows, total, page, pageSize, loading, error, reload, search, changePage, changePageSize } =
-  useListQuery<GraduationBatchItem, BatchFilters>({
-    fetcher: (params) => batchesApi.listGraduationBatches(params),
-    filters,
-  })
+const {
+  rows,
+  total,
+  page,
+  pageSize,
+  loading,
+  error,
+  reload,
+  refresh,
+  refreshing,
+  search,
+  changePage,
+  changePageSize,
+} = useListQuery<GraduationBatchItem, BatchFilters>({
+  fetcher: (params) => batchesApi.listGraduationBatches(params),
+  filters,
+})
 
 const columns: DataTableColumn[] = [
   { key: 'code', title: '批次编码', width: '16%' },
@@ -115,77 +129,47 @@ function handleReset(): void {
 }
 
 // ——————————————————————————————————————————————
-// 新建批次
+// 新建批次：校验与表单状态在弹窗组件内，页面只负责提交
 // ——————————————————————————————————————————————
 
-const batchCreateSchema = z
-  .object({
-    code: z
-      .string()
-      .trim()
-      .min(2, '批次编码至少 2 个字符')
-      .max(64, '批次编码最多 64 个字符')
-      .regex(/^[A-Za-z0-9_-]+$/, '批次编码只允许字母、数字、下划线与中划线'),
-    name: z.string().trim().min(2, '批次名称至少 2 个字符').max(100, '批次名称最多 100 个字符'),
-    academicYear: z
-      .string()
-      .trim()
-      .regex(/^\d{4}$/, '学年应为 4 位数字')
-      .refine((value) => Number(value) >= 2000 && Number(value) <= 2100, {
-        message: '学年应为 2000-2100 之间的整数',
-      }),
-    startAt: z.string().trim(),
-    endAt: z.string().trim(),
-  })
-  .refine(
-    (value) =>
-      value.startAt === '' ||
-      value.endAt === '' ||
-      Date.parse(value.endAt) >= Date.parse(value.startAt),
-    { message: '结束时间不能早于开始时间', path: ['endAt'] },
-  )
-
 const createOpen = ref(false)
-const createForm = ref({ code: '', name: '', academicYear: '', startAt: '', endAt: '' })
 
-function openCreate(): void {
-  createForm.value = { code: '', name: '', academicYear: '', startAt: '', endAt: '' }
-  createOpen.value = true
+function handleCreate(payload: CreateGraduationBatchInput): void {
+  void submit(() => batchesApi.createGraduationBatch(payload), {
+    success: '毕业批次已创建',
+    onSuccess: () => {
+      createOpen.value = false
+      void reload()
+    },
+  })
 }
 
-/** datetime-local 的本地时间字符串转 ISO；留空返回 null */
-function toIsoOrNull(value: string): string | null {
-  const trimmed = value.trim()
+// ——————————————————————————————————————————————
+// 软删除：移入回收站（30 天后可永久清理）
+// ——————————————————————————————————————————————
 
-  if (trimmed === '') return null
+const deleteOpen = ref(false)
+const deleteTarget = ref<GraduationBatchItem | null>(null)
+const deletePassword = ref('')
 
-  const date = new Date(trimmed)
-
-  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+function openDelete(row: GraduationBatchItem): void {
+  deleteTarget.value = row
+  deletePassword.value = ''
+  deleteOpen.value = true
 }
 
-async function submitCreate(): Promise<void> {
-  const parsed = batchCreateSchema.safeParse(createForm.value)
+function submitDelete(): void {
+  const target = deleteTarget.value
 
-  if (!parsed.success) {
-    toast.error(firstIssueMessage(parsed.error))
+  if (!target) return
 
-    return
-  }
-
-  await submit(
-    () =>
-      batchesApi.createGraduationBatch({
-        code: parsed.data.code,
-        name: parsed.data.name,
-        academicYear: Number(parsed.data.academicYear),
-        startAt: toIsoOrNull(parsed.data.startAt),
-        endAt: toIsoOrNull(parsed.data.endAt),
-      }),
+  void submit(
+    () => batchesApi.softDeleteGraduationBatch(target.id, { password: deletePassword.value }),
     {
-      success: '毕业批次已创建',
+      success: '批次已移入回收站，30 天后将自动清理',
       onSuccess: () => {
-        createOpen.value = false
+        deleteOpen.value = false
+        deleteTarget.value = null
         void reload()
       },
     },
@@ -246,11 +230,11 @@ async function submitTransition(): Promise<void> {
     description="维护毕业批次及其状态流转，并管理批次内的学生名单与导入任务。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload">
-        <RefreshCwIcon />
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
-      <Button v-if="canCreate" @click="openCreate">
+      <Button v-if="canCreate" @click="createOpen = true">
         <PlusIcon />
         新建批次
       </Button>
@@ -362,79 +346,53 @@ async function submitTransition(): Promise<void> {
             >
               状态流转
             </Button>
+            <Button v-if="canDelete" variant="ghost" size="sm" @click="openDelete(row)">
+              <Trash2Icon />
+              删除
+            </Button>
           </div>
         </template>
       </DataTable>
     </div>
 
-    <!-- 新建批次 -->
-    <Dialog v-model:open="createOpen">
-      <DialogContent class="sm:max-w-lg">
+    <CreateBatchDialog v-model:open="createOpen" :submitting="submitting" @submit="handleCreate" />
+
+    <!-- 移入回收站：本人密码二次确认 -->
+    <Dialog v-model:open="deleteOpen">
+      <DialogContent class="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>新建毕业批次</DialogTitle>
+          <DialogTitle>将批次移入回收站</DialogTitle>
           <DialogDescription>
-            批次创建后为「草稿」状态，可通过状态流转逐步推进到「已归档」。
+            批次及其学生名单、导入记录会保留在回收站 30 天，期间可以恢复。需要输入当前登录密码确认。
           </DialogDescription>
         </DialogHeader>
 
-        <div class="flex flex-col gap-4">
-          <div class="flex flex-col gap-1.5">
-            <Label for="batch-code">批次编码</Label>
+        <div v-if="deleteTarget" class="flex flex-col gap-3 text-sm">
+          <div class="rounded-md border p-3">
+            <p class="font-medium">{{ deleteTarget.name }}</p>
+            <p class="mt-1 font-mono text-xs text-muted-foreground">
+              {{ deleteTarget.code }} · {{ deleteTarget.academicYear }} 学年
+            </p>
+          </div>
+
+          <Field>
+            <FieldLabel for="batch-delete-password">当前密码</FieldLabel>
             <Input
-              id="batch-code"
-              :model-value="createForm.code"
-              placeholder="例如 2026-SPRING"
-              @update:model-value="createForm.code = String($event)"
+              id="batch-delete-password"
+              v-model="deletePassword"
+              type="password"
+              autocomplete="current-password"
+              placeholder="请输入当前登录密码"
+              @keyup.enter="submitDelete"
             />
-          </div>
-
-          <div class="flex flex-col gap-1.5">
-            <Label for="batch-name">批次名称</Label>
-            <Input
-              id="batch-name"
-              :model-value="createForm.name"
-              placeholder="例如 2026 届春季毕业设计"
-              @update:model-value="createForm.name = String($event)"
-            />
-          </div>
-
-          <div class="flex flex-col gap-1.5">
-            <Label for="batch-year">学年</Label>
-            <Input
-              id="batch-year"
-              :model-value="createForm.academicYear"
-              placeholder="例如 2026"
-              inputmode="numeric"
-              @update:model-value="createForm.academicYear = String($event)"
-            />
-          </div>
-
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="flex flex-col gap-1.5">
-              <Label for="batch-start">开始时间（可选）</Label>
-              <Input
-                id="batch-start"
-                type="datetime-local"
-                :model-value="createForm.startAt"
-                @update:model-value="createForm.startAt = String($event)"
-              />
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-              <Label for="batch-end">结束时间（可选）</Label>
-              <Input
-                id="batch-end"
-                type="datetime-local"
-                :model-value="createForm.endAt"
-                @update:model-value="createForm.endAt = String($event)"
-              />
-            </div>
-          </div>
+          </Field>
         </div>
 
         <DialogFooter>
-          <Button variant="outline" :disabled="submitting" @click="createOpen = false">取消</Button>
-          <Button :disabled="submitting" @click="submitCreate">创建</Button>
+          <Button variant="outline" :disabled="submitting" @click="deleteOpen = false">取消</Button>
+          <Button variant="destructive" :disabled="submitting" @click="submitDelete">
+            确认移入回收站
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

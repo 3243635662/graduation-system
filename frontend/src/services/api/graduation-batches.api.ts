@@ -15,6 +15,9 @@ import type {
   GraduationBatchItem,
   GraduationBatchListQuery,
   GraduationBatchStatus,
+  PurgeGraduationBatchInput,
+  RecycledGraduationBatchItem,
+  SoftDeleteGraduationBatchInput,
   StudentImportConfirmResult,
   StudentImportJobDetail,
   StudentImportJobItem,
@@ -56,6 +59,51 @@ export function createGraduationBatch(
 
 export function getGraduationBatch(id: string): Promise<GraduationBatchDetail> {
   return apiRequest<GraduationBatchDetail>(`/graduation-batches/${id}`, { method: 'GET' })
+}
+
+/** 移入回收站：需本人密码二次确认 */
+export function softDeleteGraduationBatch(
+  id: string,
+  input: SoftDeleteGraduationBatchInput,
+): Promise<GraduationBatchDetail> {
+  return apiRequest<GraduationBatchDetail>(`/graduation-batches/${id}/soft-delete`, {
+    method: 'POST',
+    body: input,
+  })
+}
+
+/** 回收站列表（30 天内） */
+export function listRecycledGraduationBatches(query: {
+  page: number
+  pageSize: number
+}): Promise<PaginatedData<RecycledGraduationBatchItem>> {
+  return apiRequest<PaginatedData<RecycledGraduationBatchItem>>('/graduation-batch-recycle-bin', {
+    method: 'GET',
+    query: toQueryParams(query),
+  })
+}
+
+export function restoreGraduationBatch(id: string): Promise<GraduationBatchDetail> {
+  return apiRequest<GraduationBatchDetail>(`/graduation-batch-recycle-bin/${id}/restore`, {
+    method: 'POST',
+  })
+}
+
+export function requestBatchPurgeCode(id: string) {
+  return apiRequest<{ expiresIn: number; resendAfter: number }>(
+    `/graduation-batch-recycle-bin/${id}/purge-code`,
+    { method: 'POST' },
+  )
+}
+
+export function purgeGraduationBatch(
+  id: string,
+  input: PurgeGraduationBatchInput,
+): Promise<{ id: string; purged: boolean }> {
+  return apiRequest<{ id: string; purged: boolean }>(`/graduation-batch-recycle-bin/${id}/purge`, {
+    method: 'POST',
+    body: input,
+  })
 }
 
 export function transitionGraduationBatch(

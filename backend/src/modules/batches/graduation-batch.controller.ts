@@ -1,11 +1,23 @@
 import { PermissionCode } from '@graduation/shared'
-import { Body, Controller, ForbiddenException, Get, Param, Post, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
+import type { Request } from 'express'
 
 import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
 import { ApiPaginatedSuccessResponse } from '../../common/decorators/api-paginated-success-response.decorator.js'
 import { ApiSuccessResponse } from '../../common/decorators/api-success-response.decorator.js'
 import { PaginatedQuery } from '../../common/decorators/paginated-query.decorator.js'
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator.js'
+import { RateLimitGuard } from '../../common/rate-limit/rate-limit.guard.js'
 import { idParamSchema, type IdParam } from '../../common/schemas/id-param.schema.js'
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
 import { AccessTokenGuard } from '../auth/guards/access-token.guard.js'
@@ -18,7 +30,9 @@ import {
   batchStudentListQuerySchema,
   createGraduationBatchSchema,
   graduationBatchListQuerySchema,
+  softDeleteBatchSchema,
   transitionGraduationBatchSchema,
+  type SoftDeleteBatchBody,
   type BatchStudentListQuery,
   type CreateGraduationBatchBody,
   type GraduationBatchListQuery,
@@ -120,6 +134,32 @@ export class GraduationBatchController {
       majorId: query.majorId,
       classId: query.classId,
     })
+  }
+
+  @Post(':id/soft-delete')
+  @HttpCode(200)
+  @RequirePermissions(PermissionCode.GRADUATION_BATCH_DELETE)
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    windowMs: 10 * 60_000,
+    limit: 8,
+    message: '密码验证尝试过于频繁，请稍后再试',
+    keyBy: (req) =>
+      `batch-soft-delete:${(req as Request & { user?: AuthUserContext }).user?.userId ?? req.ip ?? 'unknown'}`,
+  })
+  @ApiOperation({ summary: '将批次移入回收站（需本人密码二次确认）' })
+  @ApiSuccessResponse({ description: '已移入回收站', dataSchema: { type: 'object' } })
+  @ApiErrorResponse({ status: 401, code: 40100, message: '当前密码不正确' })
+  @ApiErrorResponse({ status: 403, code: 40300, message: '只有全校范围管理员可以删除批次' })
+  async softDelete(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: idParamSchema }) params: IdParam,
+    @Body({ schema: softDeleteBatchSchema }) body: SoftDeleteBatchBody,
+  ) {
+    await this.assertSchoolWide(authUser.userId, PermissionCode.GRADUATION_BATCH_DELETE)
+    await this.service.verifyActorPassword(authUser.userId, body.password)
+
+    return this.service.softDelete(params.id, authUser.userId)
   }
 
   private async assertSchoolWide(actorId: string, permissionCode: PermissionCode): Promise<void> {

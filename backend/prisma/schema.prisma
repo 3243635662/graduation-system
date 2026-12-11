@@ -890,6 +890,9 @@ model GraduationBatch {
   academicYear Int                   @map("academic_year")
   status       GraduationBatchStatus @default(DRAFT)
 
+  /// 软删除时间：非空表示位于回收站，30 天后由清理流程永久删除
+  deletedAt DateTime? @map("deleted_at") @db.DateTime(3)
+
   startAt DateTime? @map("start_at") @db.DateTime(3)
   endAt   DateTime? @map("end_at") @db.DateTime(3)
 
@@ -902,6 +905,7 @@ model GraduationBatch {
   importJobs ImportJob[]
 
   @@index([status, academicYear])
+  @@index([deletedAt])
   @@map("graduation_batches")
 }
 

@@ -27,11 +27,22 @@ import { ref } from 'vue'
 
 const statusFilter = ref('EFFECTIVE')
 
-const { rows, total, page, pageSize, loading, error, reload, search, changePage, changePageSize } =
-  useListQuery<TeacherClassDutyItem, { status?: AssignmentRecordStatus }>({
-    fetcher: (params) => listTeacherClassDuties(params),
-    filters: () => ({ status: statusFilter.value as AssignmentRecordStatus }),
-  })
+const {
+  rows,
+  total,
+  page,
+  pageSize,
+  loading,
+  error,
+  refresh,
+  refreshing,
+  search,
+  changePage,
+  changePageSize,
+} = useListQuery<TeacherClassDutyItem, { status?: AssignmentRecordStatus }>({
+  fetcher: (params) => listTeacherClassDuties(params),
+  filters: () => ({ status: statusFilter.value as AssignmentRecordStatus }),
+})
 
 const columns: DataTableColumn[] = [
   { key: 'teacherName', title: '教师', width: '140px' },
@@ -56,8 +67,8 @@ function handleStatusChange(value: unknown): void {
     description="查看班级班主任任职与历史；任职与撤销操作需在教师档案完善后接入。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload">
-        <RefreshCwIcon />
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
     </template>

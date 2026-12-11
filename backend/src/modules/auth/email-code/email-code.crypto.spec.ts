@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   generateSixDigitCode,
+  hashBatchPurgeCode,
   hashIdentifier,
   hashRegisterCode,
   normalizeEmail,
@@ -72,6 +73,15 @@ describe('HMAC 摘要', () => {
   it('邮箱与 IP 标识哈希互不相同', () => {
     expect(hashIdentifier(PEPPER, 'email', 'a@b.com')).not.toBe(
       hashIdentifier(PEPPER, 'ip', 'a@b.com'),
+    )
+  })
+
+  it('批次永久删除确认码与其它业务用途隔离', () => {
+    expect(hashBatchPurgeCode(PEPPER, 'a@b.com', '123456')).not.toBe(
+      hashRegisterCode(PEPPER, 'a@b.com', '123456'),
+    )
+    expect(hashBatchPurgeCode(PEPPER, 'A@B.COM', '000001')).toBe(
+      hashBatchPurgeCode(PEPPER, 'a@b.com', '000001'),
     )
   })
 

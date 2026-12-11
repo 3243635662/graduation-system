@@ -4,6 +4,8 @@ import { createHmac, randomInt } from 'node:crypto'
 export const REGISTER_CODE_SCOPE = 'register-code'
 export const RESET_PASSWORD_CODE_SCOPE = 'reset-password-code'
 export const BIND_EMAIL_CODE_SCOPE = 'bind-email-code'
+/** 批次永久删除确认码：与业务验证码完全隔离 */
+export const BATCH_PURGE_CODE_SCOPE = 'batch-purge-code'
 /** 邮箱换绑令牌用途前缀 */
 export const EMAIL_CHANGE_TOKEN_SCOPE = 'email-change-token'
 
@@ -61,6 +63,11 @@ export function hashResetPasswordCode(pepper: string, email: string, code: strin
 /** 计算换绑邮箱验证码摘要：验证码 + 业务用途 + 规范化邮箱 */
 export function hashBindEmailCode(pepper: string, email: string, code: string): string {
   return hmacHex(pepper, `${BIND_EMAIL_CODE_SCOPE}:${normalizeEmail(email)}:${code}`)
+}
+
+/** 计算批次永久删除确认码摘要：验证码 + 业务用途 + 规范化邮箱 */
+export function hashBatchPurgeCode(pepper: string, email: string, code: string): string {
+  return hmacHex(pepper, `${BATCH_PURGE_CODE_SCOPE}:${normalizeEmail(email)}:${code}`)
 }
 
 /** 计算邮箱换绑令牌摘要：令牌只以 HMAC 形式保存在 Redis */

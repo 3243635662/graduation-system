@@ -1,6 +1,6 @@
 import { getOrganizationTree } from '@/services/api/organizations.api'
 import type { OrganizationNode, OrganizationType } from '@/services/types/rbac.type'
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 
 /** 扁平化后的组织节点，便于放进下拉框 */
 export interface OrganizationOption {
@@ -35,7 +35,8 @@ function flatten(nodes: OrganizationNode[], parentPath = '', depth = 0): Organiz
  */
 export function useOrganizationOptions() {
   const tree = shallowRef<OrganizationNode[]>([])
-  const loading = ref(false)
+  // 挂载后必然加载，首帧直接标记 loading，避免先渲染空态
+  const loading = ref(true)
   const error = ref('')
 
   async function load(): Promise<void> {
@@ -67,6 +68,36 @@ export function useOrganizationOptions() {
     ),
   )
 
+  /** 手动刷新至少保持 350ms 的旋转反馈，避免本地秒回时看起来没反应 */
+  const refreshing = ref(false)
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+  async function refresh(): Promise<void> {
+    if (refreshTimer !== undefined) {
+      clearTimeout(refreshTimer)
+      refreshTimer = undefined
+    }
+
+    refreshing.value = true
+    const started = Date.now()
+
+    try {
+      await load()
+    } finally {
+      refreshTimer = setTimeout(
+        () => {
+          refreshing.value = false
+          refreshTimer = undefined
+        },
+        Math.max(0, 350 - (Date.now() - started)),
+      )
+    }
+  }
+
+  onScopeDispose(() => {
+    if (refreshTimer !== undefined) clearTimeout(refreshTimer)
+  })
+
   onMounted(() => {
     void load()
   })
@@ -77,7 +108,9 @@ export function useOrganizationOptions() {
     classOptions,
     staffOrganizationOptions,
     loading,
+    refreshing,
     error,
     reload: load,
+    refresh,
   }
 }

@@ -31,11 +31,22 @@ import { ref } from 'vue'
 
 const statusFilter = ref('EFFECTIVE')
 
-const { rows, total, page, pageSize, loading, error, reload, search, changePage, changePageSize } =
-  useListQuery<CounselorAssignmentItem, { status?: AssignmentRecordStatus }>({
-    fetcher: (params) => listCounselorAssignments(params),
-    filters: () => ({ status: statusFilter.value as AssignmentRecordStatus }),
-  })
+const {
+  rows,
+  total,
+  page,
+  pageSize,
+  loading,
+  error,
+  refresh,
+  refreshing,
+  search,
+  changePage,
+  changePageSize,
+} = useListQuery<CounselorAssignmentItem, { status?: AssignmentRecordStatus }>({
+  fetcher: (params) => listCounselorAssignments(params),
+  filters: () => ({ status: statusFilter.value as AssignmentRecordStatus }),
+})
 
 const columns: DataTableColumn[] = [
   { key: 'userName', title: '辅导员', width: '150px' },
@@ -59,8 +70,8 @@ function handleStatusChange(value: unknown): void {
     description="查看辅导员与班级的分配关系及历史，分配操作将在后续版本接入。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload">
-        <RefreshCwIcon />
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
     </template>

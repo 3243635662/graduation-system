@@ -27,11 +27,22 @@ import { ref } from 'vue'
 
 const statusFilter = ref('EFFECTIVE')
 
-const { rows, total, page, pageSize, loading, error, reload, search, changePage, changePageSize } =
-  useListQuery<CoordinatorOverrideItem, { status?: AssignmentRecordStatus }>({
-    fetcher: (params) => listCoordinatorOverrides(params),
-    filters: () => ({ status: statusFilter.value as AssignmentRecordStatus }),
-  })
+const {
+  rows,
+  total,
+  page,
+  pageSize,
+  loading,
+  error,
+  refresh,
+  refreshing,
+  search,
+  changePage,
+  changePageSize,
+} = useListQuery<CoordinatorOverrideItem, { status?: AssignmentRecordStatus }>({
+  fetcher: (params) => listCoordinatorOverrides(params),
+  filters: () => ({ status: statusFilter.value as AssignmentRecordStatus }),
+})
 
 const columns: DataTableColumn[] = [
   { key: 'userName', title: '被授权人', width: '150px' },
@@ -56,8 +67,8 @@ function handleStatusChange(value: unknown): void {
     description="协管资格通常由班主任或辅导员任职自动推导，这里列出被特殊覆盖授权的例外记录。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload">
-        <RefreshCwIcon />
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
     </template>

@@ -16,6 +16,7 @@ import { EmailService } from '../email/email.service.js'
 import { loadEmailCodeConfig, type EmailCodeConfig } from './email-code.config.js'
 import {
   generateSixDigitCode,
+  hashBatchPurgeCode,
   hashBindEmailCode,
   hashIdentifier,
   hashRegisterCode,
@@ -74,6 +75,7 @@ export class EmailCodeService {
   private readonly keys: EmailCodeKeys
   private readonly resetPasswordKeys: EmailCodeKeys
   private readonly bindEmailKeys: EmailCodeKeys
+  private readonly batchPurgeKeys: EmailCodeKeys
 
   constructor(
     private readonly redis: RedisService,
@@ -87,6 +89,8 @@ export class EmailCodeService {
       : 'auth:email-code'
     this.resetPasswordKeys = buildEmailCodeKeys(`${basePrefix}:reset-password`)
     this.bindEmailKeys = buildEmailCodeKeys(`${basePrefix}:bind-email`)
+    // 批次永久删除使用完整前缀派生，保留 EMAIL_CODE_KEY_PREFIX 中的测试隔离段
+    this.batchPurgeKeys = buildEmailCodeKeys(`${this.config.keyPrefix}:batch-purge`)
   }
 
   /** 验证码有效期（秒），用于响应体 */
@@ -497,6 +501,116 @@ export class EmailCodeService {
 
       default:
         throw this.badRequest('邮箱验证码不正确', EMAIL_CODE_ERROR_CODE.INVALID)
+    }
+  }
+
+  /**
+   * 发送批次永久删除确认码。
+   *
+   * 收件人必须是服务端配置的超级管理员邮箱（SUPER_ADMIN_EMAIL），
+   * 不允许前端传入，避免把验证码发到任意邮箱。
+   */
+  async requestBatchPurgeCode(options: RequestRegisterCodeOptions): Promise<SendEmailCodeResult> {
+    const email = normalizeEmail(options.email)
+    const emailHash = hashIdentifier(this.config.pepper, 'email', email)
+
+    const cooldownTtl = await this.runRedis((client) =>
+      client.ttl(this.batchPurgeKeys.cooldown(emailHash)),
+    )
+
+    if (cooldownTtl > 0) throw this.tooManyRequests(cooldownTtl)
+
+    const emailSends = await this.incrementHourly(this.batchPurgeKeys.hourly(emailHash))
+
+    if (emailSends > this.config.maxSendsPerEmailPerHour) throw this.tooManyRequests()
+
+    if (options.ip) {
+      const ipHash = hashIdentifier(this.config.pepper, 'ip', options.ip)
+      const ipSends = await this.incrementHourly(this.batchPurgeKeys.ipHourly(ipHash))
+
+      if (ipSends > this.config.maxSendsPerIpHour) throw this.tooManyRequests()
+    }
+
+    const claimed = await this.runRedis((client) =>
+      client.set(this.batchPurgeKeys.cooldown(emailHash), '1', {
+        NX: true,
+        EX: this.config.resendIntervalSeconds,
+      }),
+    )
+
+    if (claimed === null) {
+      const retryAfter = await this.runRedis((client) =>
+        client.ttl(this.batchPurgeKeys.cooldown(emailHash)),
+      )
+
+      throw this.tooManyRequests(retryAfter)
+    }
+
+    const code = generateSixDigitCode()
+
+    await this.runRedis((client) =>
+      client.eval(SET_CODE_SCRIPT, {
+        keys: [this.batchPurgeKeys.code(emailHash)],
+        arguments: [
+          hashBatchPurgeCode(this.config.pepper, email, code),
+          String(this.config.codeTtlSeconds),
+        ],
+      }),
+    )
+
+    try {
+      await this.emailService.sendBatchPurgeCode({
+        to: email,
+        code,
+        expiresInSeconds: this.config.codeTtlSeconds,
+      })
+    } catch (error) {
+      await this.runRedis((client) => client.del(this.batchPurgeKeys.code(emailHash))).catch(
+        () => undefined,
+      )
+      await this.runRedis((client) =>
+        client.set(this.batchPurgeKeys.cooldown(emailHash), '1', {
+          EX: Math.min(this.config.resendIntervalSeconds * 2, MAX_FAILURE_COOLDOWN_SECONDS),
+        }),
+      ).catch(() => undefined)
+
+      if (error instanceof HttpException) throw error
+
+      throw new ServiceUnavailableException({
+        code: EMAIL_CODE_ERROR_CODE.UNAVAILABLE,
+        data: null,
+        message: '邮件发送失败，请稍后重试',
+      })
+    }
+
+    return this.buildResult()
+  }
+
+  /** 原子校验并消费批次永久删除确认码 */
+  async verifyAndConsumeBatchPurgeCode(options: VerifyRegisterCodeOptions): Promise<void> {
+    const email = normalizeEmail(options.email)
+    const emailHash = hashIdentifier(this.config.pepper, 'email', email)
+    const digest = hashBatchPurgeCode(this.config.pepper, email, options.code)
+
+    const reply = await this.runRedis((client) =>
+      client.eval(VERIFY_AND_CONSUME_SCRIPT, {
+        keys: [this.batchPurgeKeys.code(emailHash)],
+        arguments: [digest, String(this.config.maxAttempts)],
+      }),
+    )
+
+    switch (typeof reply === 'string' ? reply : '') {
+      case 'SUCCESS':
+        return
+
+      case 'EXPIRED':
+        throw this.badRequest('验证码已过期，请重新获取', EMAIL_CODE_ERROR_CODE.EXPIRED)
+
+      case 'EXHAUSTED':
+        throw this.badRequest('验证码错误次数过多，请重新获取', EMAIL_CODE_ERROR_CODE.EXHAUSTED)
+
+      default:
+        throw this.badRequest('超级管理员邮箱验证码不正确', EMAIL_CODE_ERROR_CODE.INVALID)
     }
   }
 

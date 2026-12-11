@@ -2,6 +2,7 @@ import { Injectable, Logger, ServiceUnavailableException, type OnModuleInit } fr
 import { createTransport } from 'nodemailer'
 
 import { loadSmtpConfig, SmtpConfigError, type SmtpConfig } from './email.config.js'
+import { renderBatchPurgeCodeEmail } from './templates/batch-purge-code.template.js'
 import { renderBindEmailCodeEmail } from './templates/bind-email-code.template.js'
 import { renderRegisterCodeEmail } from './templates/register-code.template.js'
 import { renderResetPasswordCodeEmail } from './templates/reset-password-code.template.js'
@@ -116,6 +117,31 @@ export class EmailService implements OnModuleInit {
   }
 
   /** 发送更换绑定邮箱验证码邮件 */
+  /** 发送批次永久删除确认码（收件人为服务端配置的超级管理员邮箱） */
+  async sendBatchPurgeCode(options: SendRegisterCodeOptions): Promise<void> {
+    const { transporter, config } = this.ensureTransporter()
+    const mail = renderBatchPurgeCodeEmail({
+      code: options.code,
+      expiresInSeconds: options.expiresInSeconds,
+      appName: config.fromName,
+      displayName: options.displayName ?? null,
+    })
+
+    try {
+      await transporter.sendMail({
+        from: { name: config.fromName, address: config.from },
+        to: options.to,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+      })
+    } catch (error) {
+      this.logger.error(`批次永久删除确认码邮件发送失败：${this.describeError(error)}`)
+
+      throw createServiceUnavailable('邮件发送失败，请稍后重试')
+    }
+  }
+
   async sendBindEmailCode(options: SendRegisterCodeOptions): Promise<void> {
     const { transporter, config } = this.ensureTransporter()
     const mail = renderBindEmailCodeEmail({

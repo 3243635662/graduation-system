@@ -53,11 +53,49 @@ import {
   SearchIcon,
   XIcon,
 } from '@lucide/vue'
-import { computed, reactive, ref } from 'vue'
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
-const { tree, loading, error, reload } = useOrganizationOptions()
+const { tree, loading, refreshing, error, reload, refresh } = useOrganizationOptions()
 const { submitting, submit } = useSubmitAction()
+
+/**
+ * 树视图骨架屏与通用 DataTable 保持同一节奏：
+ * 请求在 180ms 内完成就不显示骨架；等待期间既不显示骨架也不显示空态，
+ * 避免本地秒回接口出现「空态 → 骨架 → 空态」的闪动。
+ */
+const TREE_SKELETON_DELAY_MS = 180
+const showTreeSkeleton = ref(false)
+const treeSettling = ref(loading.value)
+let treeSkeletonTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(
+  loading,
+  (value) => {
+    if (treeSkeletonTimer !== undefined) {
+      clearTimeout(treeSkeletonTimer)
+      treeSkeletonTimer = undefined
+    }
+
+    if (value) {
+      treeSettling.value = true
+      treeSkeletonTimer = setTimeout(() => {
+        showTreeSkeleton.value = true
+        treeSkeletonTimer = undefined
+      }, TREE_SKELETON_DELAY_MS)
+
+      return
+    }
+
+    showTreeSkeleton.value = false
+    treeSettling.value = false
+  },
+  { immediate: true },
+)
+
+onScopeDispose(() => {
+  if (treeSkeletonTimer !== undefined) clearTimeout(treeSkeletonTimer)
+})
 
 type ViewMode = 'tree' | 'table'
 
@@ -369,8 +407,8 @@ function handleView(node: OrganizationFlatNode): void {
     description="统一维护学校、院系、专业与班级；搜索与筛选仅作用于当前账号可见的节点。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload">
-        <RefreshCwIcon />
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
       <Button :disabled="!canCreateChild" @click="handleTopCreate">
@@ -503,13 +541,13 @@ function handleView(node: OrganizationFlatNode): void {
           </CardHeader>
 
           <CardContent class="p-0">
-            <div v-if="loading" class="flex flex-col gap-2 px-4 pb-4">
+            <div v-if="showTreeSkeleton" class="flex flex-col gap-2 px-4 pb-4">
               <Skeleton v-for="index in 6" :key="index" class="h-9 w-full" />
             </div>
 
             <p v-else-if="error" class="px-4 pb-4 text-xs text-destructive">{{ error }}</p>
 
-            <Empty v-else-if="treeRows.length === 0" class="px-4 py-8">
+            <Empty v-else-if="treeRows.length === 0 && !treeSettling" class="px-4 py-8">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <Building2Icon />

@@ -101,11 +101,23 @@ const filters = (): StudentFilters => ({
   unassignedOnly: assignFilter.value === 'UNASSIGNED' ? true : undefined,
 })
 
-const { rows, total, page, pageSize, loading, error, reload, search, changePage, changePageSize } =
-  useListQuery<StudentProfileItem, StudentFilters>({
-    fetcher: (params) => studentsApi.listStudents(params),
-    filters,
-  })
+const {
+  rows,
+  total,
+  page,
+  pageSize,
+  loading,
+  error,
+  reload,
+  refresh,
+  refreshing,
+  search,
+  changePage,
+  changePageSize,
+} = useListQuery<StudentProfileItem, StudentFilters>({
+  fetcher: (params) => studentsApi.listStudents(params),
+  filters,
+})
 
 const columns: DataTableColumn[] = [
   { key: 'studentNo', title: '学号', width: '15%' },
@@ -343,8 +355,8 @@ async function submitStatus(): Promise<void> {
     description="维护学生学号、班级归属与学籍状态，分班与转班均保留历史。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload">
-        <RefreshCwIcon />
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
       <Button @click="openCreate">

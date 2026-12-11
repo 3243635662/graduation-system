@@ -158,6 +158,15 @@ export const DEFAULT_MENU_TREE: MenuTreeNode[] = [
         componentKey: 'graduation-batches/index',
         sortOrder: 1,
       },
+      {
+        code: 'GRADUATION_BATCH_RECYCLE_BIN',
+        title: '批次回收站',
+        path: '/graduation-batch-recycle-bin',
+        type: 'PAGE',
+        icon: 'Trash2',
+        componentKey: 'graduation-batches/recycle-bin',
+        sortOrder: 2,
+      },
     ],
   },
   {
@@ -206,4 +215,5 @@ export const PHASE1_MENU_PAGE_CODES = [
   'AUDIT_LOGS',
   'MY_PROFILE',
   'GRADUATION_BATCHES',
+  'GRADUATION_BATCH_RECYCLE_BIN',
 ] as const

@@ -172,3 +172,17 @@ export type StudentImportJobListQuery = PaginationQuery
 export interface StudentImportRowListQuery extends PaginationQuery {
   status?: StudentImportRowStatus
 }
+
+/** 回收站中的毕业批次 */
+export interface RecycledGraduationBatchItem extends GraduationBatchItem {
+  deletedAt: string
+  daysLeft: number
+}
+
+export interface SoftDeleteGraduationBatchInput {
+  password: string
+}
+
+export interface PurgeGraduationBatchInput {
+  emailCode: string
+}

@@ -75,11 +75,23 @@ const filters = (): UserFilters => ({
   status: statusFilter.value === 'ALL' ? undefined : (statusFilter.value as UserFilters['status']),
 })
 
-const { rows, total, page, pageSize, loading, error, reload, search, changePage, changePageSize } =
-  useListQuery<UserAccountItem, UserFilters>({
-    fetcher: (params) => listUsers(params),
-    filters,
-  })
+const {
+  rows,
+  total,
+  page,
+  pageSize,
+  loading,
+  error,
+  reload,
+  refresh,
+  refreshing,
+  search,
+  changePage,
+  changePageSize,
+} = useListQuery<UserAccountItem, UserFilters>({
+  fetcher: (params) => listUsers(params),
+  filters,
+})
 
 const authStore = useAuthStore()
 const { submitting, submit } = useSubmitAction()
@@ -281,8 +293,8 @@ const roleBadgesByUserId = computed(() => {
 <template>
   <BasicPage title="账号管理" description="查看授权组织范围内的账号、角色与人员档案摘要。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="reload">
-        <RefreshCwIcon />
+      <Button variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
     </template>
