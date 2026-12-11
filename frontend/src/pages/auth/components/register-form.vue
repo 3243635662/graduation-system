@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuth } from '@/composables/use-auth'
 import { resolveRegisterErrorKey, useEmailCode } from '@/composables/use-email-code'
@@ -20,12 +21,12 @@ import {
   InfoIcon,
   LockIcon,
   MailIcon,
-  ShieldCheckIcon,
   UserIcon,
 } from '@lucide/vue'
 import { useForm } from '@tanstack/vue-form'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { REGEXP_ONLY_DIGITS } from 'vue-input-otp'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
@@ -282,26 +283,29 @@ async function handleSendCode(): Promise<void> {
                 {{ t('registerForm.emailCode.label') }}
               </FieldLabel>
               <div class="flex items-stretch gap-1.5">
-                <div class="relative group flex-1 min-w-0">
-                  <div
-                    class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground group-focus-within:text-primary transition-colors"
-                  >
-                    <ShieldCheckIcon class="w-4 h-4" />
-                  </div>
-                  <input
-                    :id="field.name"
-                    :value="field.state.value"
-                    type="text"
-                    inputmode="numeric"
-                    maxlength="6"
-                    autocomplete="one-time-code"
-                    :placeholder="t('registerForm.emailCode.placeholder')"
-                    class="w-full h-10 pl-9 pr-3 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm tracking-[0.3em] text-foreground placeholder:tracking-normal placeholder:text-muted-foreground focus:bg-background focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition-all duration-200"
-                    :aria-invalid="state.meta.errors.length > 0"
-                    @input="field.handleChange(($event.target as HTMLInputElement).value)"
-                    @blur="field.handleBlur"
-                  />
-                </div>
+                <InputOTP
+                  :id="field.name"
+                  :model-value="field.state.value"
+                  :maxlength="6"
+                  :pattern="REGEXP_ONLY_DIGITS"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  :aria-invalid="state.meta.errors.length > 0"
+                  class="min-w-0 flex-1"
+                  @update:model-value="
+                    (value: string | undefined) => field.handleChange(value ?? '')
+                  "
+                  @blur="field.handleBlur"
+                >
+                  <InputOTPGroup class="w-full">
+                    <InputOTPSlot
+                      v-for="index in 6"
+                      :key="index"
+                      :index="index - 1"
+                      class="h-9 min-w-0 flex-1 px-0 text-xs"
+                    />
+                  </InputOTPGroup>
+                </InputOTP>
                 <button
                   type="button"
                   class="shrink-0 h-10 px-3 rounded-lg border border-primary/30 bg-primary/10 text-[11px] sm:text-xs font-semibold text-primary hover:bg-primary/15 hover:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/15 transition-all duration-200 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1 min-w-[92px]"

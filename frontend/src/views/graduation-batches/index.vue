@@ -40,9 +40,21 @@ import type {
   GraduationBatchStatus,
 } from '@/services/types/graduation-batch.type'
 import { useAuthStore } from '@/stores/auth'
-import { ArrowRightIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon, XIcon } from '@lucide/vue'
+import {
+  ArrowRightIcon,
+  CalendarDaysIcon,
+  FileSpreadsheetIcon,
+  GraduationCapIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  Trash2Icon,
+  UsersIcon,
+  XIcon,
+} from '@lucide/vue'
 import { computed, ref } from 'vue'
 
+import BatchOverviewIllustration from './components/batch-overview-illustration.vue'
 import BatchRoster from './components/batch-roster.vue'
 import CreateBatchDialog from './components/create-batch-dialog.vue'
 import ImportResult from './components/import-result.vue'
@@ -102,14 +114,18 @@ const {
   filters,
 })
 
+/** 列表接口只返回当前页，名单相关统计明确标注“本页”，不冒充全站数据。 */
+const pendingImportCount = computed(() => rows.value.filter((row) => row.studentCount === 0).length)
+const pageStudentCount = computed(() => rows.value.reduce((sum, row) => sum + row.studentCount, 0))
+
 const columns: DataTableColumn[] = [
-  { key: 'code', title: '批次编码', width: '16%' },
-  { key: 'name', title: '批次名称', width: '24%' },
+  { key: 'code', title: '批次编码', width: '15%' },
+  { key: 'name', title: '批次名称', width: '20%' },
   { key: 'academicYear', title: '学年', width: '9%', align: 'center', hideOnMobile: true },
-  { key: 'status', title: '状态', width: '11%', align: 'center' },
+  { key: 'status', title: '状态', width: '10%', align: 'center' },
   { key: 'studentCount', title: '学生数', width: '9%', align: 'center' },
-  { key: 'createdAt', title: '创建时间', width: '15%', hideOnMobile: true },
-  { key: 'actions', title: '操作', width: '16%', align: 'center' },
+  { key: 'createdAt', title: '创建时间', width: '13%', hideOnMobile: true },
+  { key: 'actions', title: '操作', width: '24%', align: 'center' },
 ]
 
 function handleClearKeyword(): void {
@@ -241,6 +257,54 @@ async function submitTransition(): Promise<void> {
     </template>
 
     <div class="flex flex-col gap-4">
+      <div class="flex flex-col gap-4 rounded-lg border border-primary/15 bg-primary/5 p-4">
+        <div class="flex items-start gap-3">
+          <GraduationCapIcon class="mt-0.5 size-5 shrink-0 text-primary" />
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-medium">毕业批次概览</p>
+            <p class="mt-0.5 text-xs text-muted-foreground">
+              每年通常维护一个批次；名单为空的批次可随时进入导入向导补充学生数据。
+            </p>
+          </div>
+          <BatchOverviewIllustration class="hidden h-auto w-28 shrink-0 text-primary md:block" />
+        </div>
+
+        <div class="grid gap-2 sm:grid-cols-3">
+          <div class="rounded-md border bg-card/80 px-3 py-2">
+            <div class="flex items-center justify-between text-xs text-muted-foreground">
+              <span>全部批次</span>
+              <CalendarDaysIcon class="size-4 text-primary" />
+            </div>
+            <p class="mt-1 text-xl font-semibold tabular-nums">
+              {{ total }}
+              <span class="ml-1 text-xs font-normal text-muted-foreground">当前筛选结果</span>
+            </p>
+          </div>
+
+          <div class="rounded-md border bg-card/80 px-3 py-2">
+            <div class="flex items-center justify-between text-xs text-muted-foreground">
+              <span>待导入名单</span>
+              <FileSpreadsheetIcon class="size-4 text-primary" />
+            </div>
+            <p class="mt-1 text-xl font-semibold tabular-nums">
+              {{ pendingImportCount }}
+              <span class="ml-1 text-xs font-normal text-muted-foreground">本页 · 名单为空</span>
+            </p>
+          </div>
+
+          <div class="rounded-md border bg-card/80 px-3 py-2">
+            <div class="flex items-center justify-between text-xs text-muted-foreground">
+              <span>本页学生数</span>
+              <UsersIcon class="size-4 text-primary" />
+            </div>
+            <p class="mt-1 text-xl font-semibold tabular-nums">
+              {{ pageStudentCount }}
+              <span class="ml-1 text-xs font-normal text-muted-foreground">本页批次累计</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div class="relative flex-1 sm:max-w-xs">
           <SearchIcon
@@ -333,21 +397,27 @@ async function submitTransition(): Promise<void> {
         </template>
 
         <template #cell-actions="{ row }">
-          <div class="flex flex-wrap items-center justify-center gap-1">
-            <Button variant="ghost" size="sm" @click="goToRoster(row.id)">
+          <div class="flex items-center justify-center gap-1 whitespace-nowrap">
+            <Button variant="outline" size="xs" @click="goToRoster(row.id)">
               进入名单
-              <ArrowRightIcon />
+              <ArrowRightIcon data-icon="inline-end" />
             </Button>
             <Button
               v-if="canTransition && NEXT_GRADUATION_BATCH_STATUS[row.status]"
-              variant="ghost"
-              size="sm"
+              variant="outline"
+              size="xs"
               @click="openTransition(row)"
             >
               状态流转
             </Button>
-            <Button v-if="canDelete" variant="ghost" size="sm" @click="openDelete(row)">
-              <Trash2Icon />
+            <Button
+              v-if="canDelete"
+              variant="outline"
+              size="xs"
+              class="danger-icon-bright hover:danger-icon-bright"
+              @click="openDelete(row)"
+            >
+              <Trash2Icon data-icon="inline-start" />
               删除
             </Button>
           </div>

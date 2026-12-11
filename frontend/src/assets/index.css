@@ -149,6 +149,8 @@
 
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;
+  /* InputOTP 光标闪烁 */
+  --animate-caret-blink: caret-blink 1s ease-out infinite;
 
   /*
    * 认证页动效统一注册为动画令牌，组件里直接用 animate-auth-* 调用：
@@ -166,6 +168,19 @@
   --animate-auth-bg-zoom: auth-bg-zoom 26s cubic-bezier(0.22, 1, 0.36, 1) both;
   /* 校验提示 / 提交失败提示：淡入并轻微上移，避免红字「突然弹出来」 */
   --animate-auth-feedback: auth-feedback-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  @keyframes caret-blink {
+    0%,
+    70%,
+    100% {
+      opacity: 1;
+    }
+
+    20%,
+    50% {
+      opacity: 0;
+    }
+  }
 
   @keyframes accordion-down {
     from {
@@ -350,6 +365,62 @@
     @variant hover {
       color: oklch(from var(--destructive) clamp(0.68, l, 0.8) max(0.18, c) h);
     }
+  }
+}
+
+/* ==========================================
+   回收站规则条与剩余天数圆点
+
+   颜色一律从当前套系的 primary / accent / destructive 推导，
+   不写死琥珀、绿色等字面色，6 套主题与明暗模式下自动跟随。
+   明度做可读性校正：亮色收在 0.45–0.62，暗色抬到 0.7–0.86。
+   ========================================== */
+@utility recycle-notice {
+  --recycle-notice-fg: oklch(from var(--primary) clamp(0.45, l, 0.62) c h);
+  background-color: color-mix(in oklab, var(--primary) 7%, var(--card));
+  border-color: color-mix(in oklab, var(--recycle-notice-fg) 24%, transparent);
+
+  @variant dark {
+    --recycle-notice-fg: oklch(from var(--primary) clamp(0.7, l, 0.86) c h);
+    background-color: color-mix(in oklab, var(--primary) 10%, var(--card));
+  }
+}
+
+@utility recycle-notice-accent {
+  color: oklch(from var(--primary) clamp(0.45, l, 0.62) c h);
+
+  @variant dark {
+    color: oklch(from var(--primary) clamp(0.7, l, 0.86) c h);
+  }
+}
+
+@utility recycle-notice-tile {
+  background-color: color-mix(in oklab, var(--primary) 4%, var(--card));
+  border-color: color-mix(in oklab, var(--primary) 16%, transparent);
+
+  @variant dark {
+    background-color: color-mix(in oklab, var(--primary) 8%, var(--card));
+    border-color: color-mix(in oklab, var(--primary) 20%, transparent);
+  }
+}
+
+@utility recycle-days-urgent {
+  background-color: oklch(from var(--destructive) clamp(0.55, l, 0.7) max(0.18, c) h);
+}
+
+@utility recycle-days-warning {
+  background-color: oklch(from var(--accent) clamp(0.58, l, 0.74) c h);
+
+  @variant dark {
+    background-color: oklch(from var(--accent) clamp(0.68, l, 0.84) c h);
+  }
+}
+
+@utility recycle-days-ok {
+  background-color: oklch(from var(--primary) clamp(0.55, l, 0.7) c h);
+
+  @variant dark {
+    background-color: oklch(from var(--primary) clamp(0.65, l, 0.8) c h);
   }
 }
 

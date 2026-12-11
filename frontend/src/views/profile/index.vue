@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/card'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
@@ -67,7 +68,6 @@ import {
   EyeIcon,
   EyeOffIcon,
   InfoIcon,
-  KeyRoundIcon,
   LockIcon,
   MailIcon,
   MailWarningIcon,
@@ -83,6 +83,7 @@ import {
 import { isCancel } from 'axios'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { REGEXP_ONLY_DIGITS } from 'vue-input-otp'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
@@ -935,18 +936,24 @@ async function handleBindEmail() {
                     邮箱验证码 <span class="ml-0.5 text-destructive">*</span>
                   </Label>
                   <div class="flex gap-2">
-                    <div class="relative min-w-0 flex-1">
-                      <KeyRoundIcon
-                        class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                      />
-                      <Input
-                        id="f-code"
-                        v-model="pwdCodeValue"
-                        maxlength="6"
-                        placeholder="6 位验证码"
-                        class="pl-8 font-mono tracking-widest"
-                      />
-                    </div>
+                    <InputOTP
+                      id="f-code"
+                      v-model="pwdCodeValue"
+                      :maxlength="6"
+                      :pattern="REGEXP_ONLY_DIGITS"
+                      inputmode="numeric"
+                      autocomplete="one-time-code"
+                      class="min-w-0"
+                    >
+                      <InputOTPGroup>
+                        <InputOTPSlot
+                          v-for="index in 6"
+                          :key="index"
+                          :index="index - 1"
+                          class="w-8"
+                        />
+                      </InputOTPGroup>
+                    </InputOTP>
                     <Button
                       type="button"
                       variant="outline"
@@ -1236,18 +1243,24 @@ async function handleBindEmail() {
                       邮箱验证码 <span class="ml-0.5 text-destructive">*</span>
                     </Label>
                     <div class="flex gap-2">
-                      <div class="relative min-w-0 flex-1">
-                        <KeyRoundIcon
-                          class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                        />
-                        <Input
-                          id="f-bind-code"
-                          v-model="bindCodeValue"
-                          maxlength="6"
-                          placeholder="6 位验证码"
-                          class="pl-8 font-mono tracking-widest"
-                        />
-                      </div>
+                      <InputOTP
+                        id="f-bind-code"
+                        v-model="bindCodeValue"
+                        :maxlength="6"
+                        :pattern="REGEXP_ONLY_DIGITS"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        class="min-w-0"
+                      >
+                        <InputOTPGroup>
+                          <InputOTPSlot
+                            v-for="index in 6"
+                            :key="index"
+                            :index="index - 1"
+                            class="w-8"
+                          />
+                        </InputOTPGroup>
+                      </InputOTP>
                       <Button
                         type="button"
                         variant="outline"
