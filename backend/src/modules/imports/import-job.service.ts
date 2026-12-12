@@ -15,8 +15,7 @@ import {
   type ImportJobDto,
   type ImportRowDto,
 } from './import-job.types.js'
-import type { RosterRowVerdict } from './roster-validation.js'
-import type { ParseIssue, ParsedRosterRow } from './spreadsheet.parser.js'
+import type { ParseIssue } from './spreadsheet.parser.js'
 
 export interface CreateImportJobInput {
   type: ImportType
@@ -33,9 +32,21 @@ export interface CreateImportJobInput {
   errorMessage: string | null
 }
 
+/**
+ * 通用导入行种子。
+ *
+ * 只描述「物理行 + 规范化数据 + 校验结论」，不绑定任何业务字段；
+ * 各导入处理器自行决定 normalized 的键含义。
+ */
 export interface ImportRowSeed {
-  row: ParsedRosterRow
-  verdict: RosterRowVerdict
+  rowNumber: number
+  sheetName: string | null
+  raw: Record<string, string>
+  normalized: Record<string, unknown>
+  status: ImportRowStatus
+  errorCode: string | null
+  errorMessage: string | null
+  studentProfileId: string | null
 }
 
 /**
@@ -82,16 +93,16 @@ export class ImportJobService {
 
       if (seeds.length > 0) {
         await tx.importRow.createMany({
-          data: seeds.map(({ row, verdict }) => ({
+          data: seeds.map((seed) => ({
             jobId: job.id,
-            rowNumber: row.rowNumber,
-            sheetName: row.sheetName,
-            rawData: row.raw,
-            normalizedData: row.normalized,
-            status: verdict.status,
-            errorCode: verdict.errorCode,
-            errorMessage: verdict.errorMessage,
-            studentProfileId: verdict.studentProfileId,
+            rowNumber: seed.rowNumber,
+            sheetName: seed.sheetName,
+            rawData: seed.raw,
+            normalizedData: seed.normalized as unknown as Prisma.InputJsonValue,
+            status: seed.status,
+            errorCode: seed.errorCode,
+            errorMessage: seed.errorMessage,
+            studentProfileId: seed.studentProfileId,
           })),
         })
       }
@@ -220,9 +231,9 @@ function countSeeds(seeds: ImportRowSeed[]): { valid: number; existing: number; 
   let existing = 0
   let invalid = 0
 
-  for (const { verdict } of seeds) {
-    if (verdict.status === 'VALID') valid += 1
-    else if (verdict.status === 'EXISTING') existing += 1
+  for (const seed of seeds) {
+    if (seed.status === 'VALID') valid += 1
+    else if (seed.status === 'EXISTING') existing += 1
     else invalid += 1
   }
 

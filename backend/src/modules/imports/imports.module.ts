@@ -1,17 +1,40 @@
 import { Module } from '@nestjs/common'
 
 import { PrismaModule } from '../../prisma/prisma.module.js'
+import { AuditModule } from '../audit/audit.module.js'
+import { AuthModule } from '../auth/auth.module.js'
+import { ProfilesModule } from '../profiles/profiles.module.js'
+import { AuthorizationModule } from '../rbac/authorization/authorization.module.js'
+import { PersonnelRosterHandler } from './handlers/personnel-roster.handler.js'
+import { SupervisionAssignmentHandler } from './handlers/supervision-assignment.handler.js'
+import { ImportCenterController } from './import-center.controller.js'
+import { ImportCenterService } from './import-center.service.js'
+import type { ImportHandler } from './import-handler.js'
 import { ImportJobService } from './import-job.service.js'
 
 /**
- * 通用导入基础设施模块。
+ * 统一导入中心模块。
  *
- * 只提供 ImportJob / ImportRow 的持久化与状态流转；
- * 具体业务解析与校验在各自业务模块中实现。
+ * ImportJobService 提供通用任务/行持久化与状态流转；
+ * ImportCenterService 负责编排；具体业务写入由各 ImportHandler 调用对应业务 Service。
  */
 @Module({
-  imports: [PrismaModule],
-  providers: [ImportJobService],
-  exports: [ImportJobService],
+  imports: [PrismaModule, AuditModule, AuthModule, AuthorizationModule, ProfilesModule],
+  controllers: [ImportCenterController],
+  providers: [
+    ImportJobService,
+    ImportCenterService,
+    PersonnelRosterHandler,
+    SupervisionAssignmentHandler,
+    {
+      provide: 'IMPORT_HANDLERS',
+      useFactory: (
+        personnel: PersonnelRosterHandler,
+        supervision: SupervisionAssignmentHandler,
+      ): ImportHandler[] => [personnel, supervision],
+      inject: [PersonnelRosterHandler, SupervisionAssignmentHandler],
+    },
+  ],
+  exports: [ImportJobService, ImportCenterService],
 })
 export class ImportsModule {}

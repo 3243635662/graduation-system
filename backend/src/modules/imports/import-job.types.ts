@@ -35,6 +35,12 @@ export interface ImportJobDto {
   completedAt: string | null
 }
 
+/**
+ * 通用导入行 DTO。
+ *
+ * 花名册字段保持兼容展示；其他业务类型的字段放在 data 中，
+ * 由各业务模板自行解释，避免为每种导入再建一套行表。
+ */
 export interface ImportRowDto {
   id: string
   rowNumber: number
@@ -48,6 +54,7 @@ export interface ImportRowDto {
   errorCode: string | null
   errorMessage: string | null
   studentProfileId: string | null
+  data: Record<string, unknown>
 }
 
 function readJsonArray<T>(value: unknown): T[] {
@@ -99,5 +106,6 @@ export function toImportRowDto(row: ImportRowModel): ImportRowDto {
     errorCode: row.errorCode,
     errorMessage: row.errorMessage,
     studentProfileId: row.studentProfileId,
+    data: normalized,
   }
 }

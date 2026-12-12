@@ -76,6 +76,9 @@ export interface RegisterInput {
   emailCode: string
   password: string
   confirmPassword: string
+  /** 花名册绑定信息：学号与绑定码必须同时提供 */
+  studentNo?: string
+  bindingCode?: string
 }
 
 /**

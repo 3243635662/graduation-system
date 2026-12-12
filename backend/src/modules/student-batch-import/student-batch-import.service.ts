@@ -135,10 +135,20 @@ export class StudentBatchImportService {
 
     const context = await this.buildValidationContext(input.batchId, parsed.rows, allowedClassIds)
     const seen = new Set<string>()
-    const seeds: ImportRowSeed[] = parsed.rows.map((row) => ({
-      row,
-      verdict: validateRosterRow(row, context, seen),
-    }))
+    const seeds: ImportRowSeed[] = parsed.rows.map((row) => {
+      const verdict = validateRosterRow(row, context, seen)
+
+      return {
+        rowNumber: row.rowNumber,
+        sheetName: row.sheetName,
+        raw: row.raw,
+        normalized: row.normalized,
+        status: verdict.status,
+        errorCode: verdict.errorCode,
+        errorMessage: verdict.errorMessage,
+        studentProfileId: verdict.studentProfileId,
+      }
+    })
 
     const job = await this.jobs.createWithRows(
       {

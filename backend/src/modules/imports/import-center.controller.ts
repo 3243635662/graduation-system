@@ -1,0 +1,152 @@
+import { PermissionCode } from '@graduation/shared'
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Res,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common'
+import { NotFoundException } from '@nestjs/common'
+import { FileInterceptor } from '@nestjs/platform-express'
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
+import type { Response } from 'express'
+import { z } from 'zod'
+
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
+import { AccessTokenGuard } from '../auth/guards/access-token.guard.js'
+import type { AuthUserContext } from '../auth/types/auth-user.type.js'
+import { PermissionsGuard } from '../rbac/authorization/permissions.guard.js'
+import { RequirePermissions } from '../rbac/authorization/require-permissions.decorator.js'
+import { ImportCenterService } from './import-center.service.js'
+
+const importTypeSchema = z.enum([
+  'PERSONNEL_ROSTER',
+  'SUPERVISION_ASSIGNMENT',
+  'COUNSELOR_CLASS_ASSIGNMENT',
+  'ROLE_ASSIGNMENT',
+])
+
+const templateQuerySchema = z.object({
+  type: importTypeSchema,
+  format: z.enum(['xlsx', 'csv']).default('xlsx'),
+})
+
+const previewBodySchema = z.object({
+  type: importTypeSchema,
+  batchId: z.uuid().optional().nullable(),
+})
+
+const jobIdParamSchema = z.object({ jobId: z.uuid() })
+
+const rowsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  status: z.enum(['VALID', 'EXISTING', 'INVALID']).optional(),
+})
+
+/** 统一数据导入中心：入口统一、业务类型由 type 区分 */
+@ApiTags('统一导入中心')
+@ApiBearerAuth('access-token')
+@Controller('import-center')
+@UseGuards(AccessTokenGuard, PermissionsGuard)
+export class ImportCenterController {
+  constructor(private readonly service: ImportCenterService) {}
+
+  @Get('template')
+  @ApiOperation({ summary: '下载对应业务类型的导入模板' })
+  async template(
+    @Query({ schema: templateQuerySchema }) query: z.infer<typeof templateQuerySchema>,
+    @Res() response: Response,
+  ) {
+    const buffer = await this.service.template(query.type, query.format)
+    const fileName = `${query.type}.${query.format}`
+
+    response.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+    response.setHeader(
+      'Content-Type',
+      query.format === 'csv'
+        ? 'text/csv; charset=utf-8'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response.send(buffer)
+  }
+
+  @Post('preview')
+  @RequirePermissions(PermissionCode.USER_CREATE)
+  @ApiOperation({ summary: '上传并预览导入文件（不写入业务数据）' })
+  @UseInterceptors(FileInterceptor('file'))
+  async preview(
+    @CurrentUser() authUser: AuthUserContext,
+    @Body({ schema: previewBodySchema }) body: z.infer<typeof previewBodySchema>,
+    @UploadedFile() file?: { originalname: string; mimetype: string; buffer: Buffer },
+  ) {
+    if (!file) throw new BadRequestException('请上传文件')
+
+    return this.service.preview({
+      type: body.type,
+      actorUserId: authUser.userId,
+      batchId: body.batchId ?? null,
+      fileName: file.originalname,
+      mimeType: file.mimetype,
+      buffer: file.buffer,
+    })
+  }
+
+  @Get('jobs/:jobId')
+  @ApiOperation({ summary: '导入任务详情' })
+  async detail(@Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>) {
+    const job = await this.service.detail(params.jobId)
+
+    if (!job) throw new NotFoundException('导入任务不存在')
+
+    return job
+  }
+
+  @Get('jobs/:jobId/rows')
+  @ApiOperation({ summary: '导入行预览（含校验错误）' })
+  async rows(
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+    @Query({ schema: rowsQuerySchema }) query: z.infer<typeof rowsQuerySchema>,
+  ) {
+    return this.service.rows(params.jobId, query)
+  }
+
+  @Post('jobs/:jobId/confirm')
+  @RequirePermissions(PermissionCode.USER_CREATE)
+  @ApiOperation({ summary: '确认导入（调用对应业务 Service 写入）' })
+  async confirm(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+  ) {
+    return this.service.confirm({ jobId: params.jobId, actorUserId: authUser.userId })
+  }
+
+  @Post('jobs/:jobId/cancel')
+  @RequirePermissions(PermissionCode.USER_CREATE)
+  @ApiOperation({ summary: '取消预览中的导入任务' })
+  async cancel(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+  ) {
+    return this.service.cancel(params.jobId, authUser.userId)
+  }
+
+  @Get('jobs/:jobId/error-report')
+  @ApiOperation({ summary: '下载错误行报告（CSV）' })
+  async errorReport(
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+    @Res() response: Response,
+  ) {
+    const buffer = await this.service.errorReport(params.jobId)
+
+    response.setHeader('Content-Disposition', `attachment; filename="errors-${params.jobId}.csv"`)
+    response.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    response.send(buffer)
+  }
+}

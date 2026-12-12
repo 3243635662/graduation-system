@@ -146,9 +146,13 @@ enum BatchStudentStatus {
   COMPLETED
 }
 
-/// 导入任务类型；后续导入场景新增枚举值，不新建任务表
+/// 导入任务类型；统一导入中心共用同一份任务/行基础设施，新增场景只加枚举值
 enum ImportType {
   STUDENT_BATCH_ROSTER
+  PERSONNEL_ROSTER
+  SUPERVISION_ASSIGNMENT
+  COUNSELOR_CLASS_ASSIGNMENT
+  ROLE_ASSIGNMENT
 }
 
 enum ImportJobStatus {
