@@ -93,12 +93,12 @@ describe('学生档案 API (e2e)', () => {
 
   async function createProfile(
     token: string,
-    body: { userId: string; studentNo: string; classId?: string },
+    body: { userId: string; studentNo: string; classId?: string; name?: string },
   ) {
     const response = await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${token}` })
-      .send(body)
+      .send({ name: '测试学生', ...body })
       .expect(201)
 
     profileIds.push(response.body.data.id)
@@ -167,7 +167,7 @@ describe('学生档案 API (e2e)', () => {
     await app.close()
   }, 60_000)
 
-  it('必须先有账号才能建立学生档案，详情返回账号摘要与班级路径', async () => {
+  it('已有账号可直接建档，详情返回账号摘要与班级路径', async () => {
     const studentUserId = await createUser('profile-student')
 
     const profileId = await createProfile(schoolToken, {
@@ -181,29 +181,44 @@ describe('学生档案 API (e2e)', () => {
       .set({ Authorization: `Bearer ${schoolToken}` })
       .expect(200)
 
-    // 账号摘要里的 id 即档案绑定的 userId（档案不再有 hasAccount 语义）
     expect(detail.body.data.account.id).toBe(studentUserId)
     expect(detail.body.data.realName).toBe('profile-student')
     expect(detail.body.data.account.email).toBe(`profile-student-${suffix}@example.test`)
     expect(detail.body.data.className).toBe('学生测试班级A1')
     expect(detail.body.data.majorName).toBe('学生测试专业A1')
-    // 档案不再保存第二份姓名，也不再有「无账号」语义
-    expect(detail.body.data).not.toHaveProperty('name')
-    expect(detail.body.data).not.toHaveProperty('hasAccount')
+    expect(detail.body.data.isBound).toBe(true)
   })
 
-  it('缺少 userId 时返回 400，不能创建无主档案', async () => {
-    const response = await request(app.getHttpServer())
+  it('花名册档案可先于账号建立，缺少 name 时返回 400', async () => {
+    const created = await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ studentNo: `S-${suffix}-no-user`, classId: classA1 })
+      .send({ studentNo: `S-${suffix}-roster-only`, classId: classA1, name: '花名册学生' })
+      .expect(201)
+
+    profileIds.push(created.body.data.id)
+
+    expect(created.body.data.userId).toBeNull()
+
+    const detail = await request(app.getHttpServer())
+      .get(`${api}/student-profiles/${created.body.data.id}`)
+      .set({ Authorization: `Bearer ${schoolToken}` })
+      .expect(200)
+
+    expect(detail.body.data.realName).toBe('花名册学生')
+    expect(detail.body.data.isBound).toBe(false)
+    expect(detail.body.data.account).toBeNull()
+
+    const invalid = await request(app.getHttpServer())
+      .post(`${api}/student-profiles`)
+      .set({ Authorization: `Bearer ${schoolToken}` })
+      .send({ studentNo: `S-${suffix}-no-name`, classId: classA1 })
       .expect(400)
 
-    expect(response.body.code).toBe(40001)
+    expect(invalid.body.code).toBe(40001)
+    const paths = (invalid.body.data as Array<{ path: string }>).map((issue) => issue.path)
 
-    const paths = (response.body.data as Array<{ path: string }>).map((issue) => issue.path)
-
-    expect(paths).toContain('userId')
+    expect(paths).toContain('name')
   })
 
   it('绑定的账号不存在 → 404；学号重复 → 409；班级非法或停用 → 400/403', async () => {
@@ -211,6 +226,7 @@ describe('学生档案 API (e2e)', () => {
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${schoolToken}` })
       .send({
+        name: '测试学生',
         userId: '00000000-0000-4000-8000-000000000001',
         studentNo: `S-${suffix}-ghost`,
         classId: classA1,
@@ -226,26 +242,41 @@ describe('学生档案 API (e2e)', () => {
     await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ userId: secondUserId, studentNo, classId: classA1 })
+      .send({ name: '测试学生', userId: secondUserId, studentNo, classId: classA1 })
       .expect(409)
 
     await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ userId: secondUserId, studentNo: `S-${suffix}-bad`, classId: 'not-a-uuid' })
+      .send({
+        name: '测试学生',
+        userId: secondUserId,
+        studentNo: `S-${suffix}-bad`,
+        classId: 'not-a-uuid',
+      })
       .expect(400)
 
     await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ userId: secondUserId, studentNo: `S-${suffix}-disabled`, classId: disabledClass })
+      .send({
+        name: '测试学生',
+        userId: secondUserId,
+        studentNo: `S-${suffix}-disabled`,
+        classId: disabledClass,
+      })
       .expect(403)
 
     // 同一账号只能有一份学生档案
     await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ userId: firstUserId, studentNo: `S-${suffix}-second`, classId: classA1 })
+      .send({
+        name: '测试学生',
+        userId: firstUserId,
+        studentNo: `S-${suffix}-second`,
+        classId: classA1,
+      })
       .expect(409)
   })
 
@@ -319,7 +350,12 @@ describe('学生档案 API (e2e)', () => {
     await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${majorToken}` })
-      .send({ userId: outsideUserId, studentNo: `S-${suffix}-x`, classId: classB })
+      .send({
+        name: '测试学生',
+        userId: outsideUserId,
+        studentNo: `S-${suffix}-x`,
+        classId: classB,
+      })
       .expect(403)
   })
 
@@ -377,6 +413,7 @@ describe('学生档案 API (e2e)', () => {
 
     const profile = await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: studentUserId,
         studentNo: `S-${suffix}-coord`,
         classId: classA1,
@@ -424,6 +461,7 @@ describe('学生档案 API (e2e)', () => {
 
     const profile = await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: studentUserId,
         studentNo: `S-${suffix}-status`,
         classId: classA1,

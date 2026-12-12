@@ -169,6 +169,7 @@ describe('教师档案 API (e2e)', () => {
 
     await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: studentId,
         studentNo: `TS-${suffix}`,
         classId: classA,
@@ -389,6 +390,7 @@ describe('教师档案 API (e2e)', () => {
     const studentUserId = await createUser('transfer-student', 'STUDENT')
     const profile = await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: studentUserId,
         studentNo: `TS-TR-${suffix}`,
         classId: classA,

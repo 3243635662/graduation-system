@@ -139,13 +139,13 @@ describe('班级职责与 CLASS_COORDINATOR 管理 (e2e)', () => {
     teacherUserId = await createUser('teacher')
 
     await prisma.studentProfile.create({
-      data: { userId: studentId, studentNo: `CM-${suffix}-1`, classId: classA },
+      data: { name: '测试学生', userId: studentId, studentNo: `CM-${suffix}-1`, classId: classA },
     })
     await prisma.studentProfile.create({
-      data: { userId: student2Id, studentNo: `CM-${suffix}-2`, classId: classB },
+      data: { name: '测试学生', userId: student2Id, studentNo: `CM-${suffix}-2`, classId: classB },
     })
     await prisma.studentProfile.create({
-      data: { userId: student3Id, studentNo: `CM-${suffix}-3`, classId: classA },
+      data: { name: '测试学生', userId: student3Id, studentNo: `CM-${suffix}-3`, classId: classA },
     })
 
     // 教师身份挂在工作人员档案下

@@ -10,6 +10,7 @@ import {
 import * as argon2 from 'argon2'
 
 import { PrismaService } from '../../prisma/prisma.service.js'
+import { hashBindingCode } from '../profiles/student-binding-code.js'
 import { EmailCodeService } from './email-code/email-code.service.js'
 import type { LoginInput } from './schemas/login.schema.js'
 import type { RegisterInput } from './schemas/register.schema.js'
@@ -289,6 +290,25 @@ export class AuthService {
       throw new ConflictException('该邮箱已被注册')
     }
 
+    // 绑定码先做只读校验，避免校验失败却白白消耗邮箱验证码
+    const bindingCodeHash = input.bindingCode ? hashBindingCode(input.bindingCode) : null
+
+    if (input.studentNo && bindingCodeHash) {
+      const candidate = await this.prisma.studentProfile.findFirst({
+        where: {
+          studentNo: input.studentNo.trim(),
+          bindingCodeHash,
+          userId: null,
+          name: input.realName.trim(),
+        },
+        select: { id: true },
+      })
+
+      if (!candidate) {
+        throw new BadRequestException('学号、姓名或身份绑定码校验失败')
+      }
+    }
+
     // 原子校验并消费验证码；Redis 不可用时抛出 503，绝不降级放行
     await this.emailCodeService.verifyAndConsumeRegisterCode({
       email: input.email,
@@ -344,6 +364,23 @@ export class AuthService {
           scopeKey: 'GLOBAL',
         },
       })
+
+      // 绑定一次性码关联花名册档案；条件写入天然防并发重复绑定
+      if (input.studentNo && bindingCodeHash) {
+        const bound = await tx.studentProfile.updateMany({
+          where: {
+            studentNo: input.studentNo.trim(),
+            name: input.realName.trim(),
+            bindingCodeHash,
+            userId: null,
+          },
+          data: { userId: user.id, bindingCodeHash: null, boundAt: new Date() },
+        })
+
+        if (bound.count !== 1) {
+          throw new BadRequestException('身份绑定码不正确或已被使用')
+        }
+      }
 
       const session = await tx.authSession.create({
         data: {
@@ -483,7 +520,7 @@ export class AuthService {
       select: { userId: true },
     })
 
-    if (student) {
+    if (student?.userId) {
       return this.findUserWithPassword(student.userId)
     }
 

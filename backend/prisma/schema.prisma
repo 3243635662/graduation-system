@@ -537,16 +537,22 @@ model AuthSession {
 // 11. 学生档案
 // ========================================
 //
-// Phase 1 契约：
-// - userId 必填且唯一：学生必须先有登录账号，再由管理员建立档案；
-// - classId 可空：允许新注册学生尚未分班；
-// - 姓名统一取 User.realName，档案不再保存第二份姓名；
+// 角色架构契约：
+// - 学校可以先导入花名册建立档案，此时 userId 为空；学生注册后用一次性绑定码关联；
+// - userId 唯一但可空：未注册学生没有账号，绑定后同一用户仍只能对应一份学生档案；
+// - name 是档案姓名，绑定账号时与 User.realName 校验一致；账号姓名仍是全系统展示来源；
+// - classId 可空：允许学生尚未分班，行政班级与毕业批次参与关系分开管理；
 // - 学校 / 院系 / 专业通过 classId 向上推导，不冗余存储。
 
 model StudentProfile {
   id        String @id @default(uuid()) @db.Char(36)
-  userId    String @unique @map("user_id") @db.Char(36)
+  userId    String? @unique @map("user_id") @db.Char(36)
   studentNo String @unique @map("student_no") @db.VarChar(32)
+  /// 档案姓名：账号绑定前由学校导入，绑定时须与注册填写的真实姓名一致
+  name      String @db.VarChar(50)
+  /// 一次性身份绑定码的 SHA-256；注册绑定成功后清空
+  bindingCodeHash String? @unique @map("binding_code_hash") @db.Char(64)
+  boundAt         DateTime? @map("bound_at") @db.DateTime(3)
 
   classId          String?          @map("class_id") @db.Char(36)
   enrollmentYear   Int?             @map("enrollment_year")
@@ -557,13 +563,15 @@ model StudentProfile {
   createdById String?  @map("created_by") @db.Char(36)
   updatedById String?  @map("updated_by") @db.Char(36)
 
-  user      User                   @relation("StudentProfileUser", fields: [userId], references: [id], onDelete: Restrict)
+  user      User?                  @relation("StudentProfileUser", fields: [userId], references: [id], onDelete: Restrict)
   class     OrganizationUnit?      @relation("StudentProfileClass", fields: [classId], references: [id], onDelete: Restrict)
   createdBy User?                  @relation("StudentProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   updatedBy User?                  @relation("StudentProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
   transfers StudentClassTransfer[]
 
   batchStudents BatchStudent[] @relation("BatchStudentProfile")
+  supervisions  SupervisionAssignment[]        @relation("SupervisionStudent")
+  supervisionHistory SupervisionAssignmentHistory[] @relation("SupervisionHistoryStudent")
 
   @@index([classId, enrollmentStatus])
   @@index([enrollmentStatus])
@@ -631,6 +639,8 @@ model TeacherProfile {
   createdBy        User?              @relation("TeacherProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   updatedBy        User?              @relation("TeacherProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
   classDuties      TeacherClassDuty[]
+  supervisions     SupervisionAssignment[]        @relation("SupervisionTeacher")
+  supervisionHistory SupervisionAssignmentHistory[] @relation("SupervisionHistoryTeacher")
 
   @@index([status])
   @@index([updatedById])
@@ -903,6 +913,8 @@ model GraduationBatch {
   createdBy  User?          @relation("GraduationBatchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   students   BatchStudent[]
   importJobs ImportJob[]
+  supervisions SupervisionAssignment[]
+  supervisionHistory SupervisionAssignmentHistory[]
 
   @@index([status, academicYear])
   @@index([deletedAt])
@@ -1014,4 +1026,82 @@ model ImportRow {
   @@unique([jobId, rowNumber], map: "uk_import_rows_job_row")
   @@index([jobId, status])
   @@map("import_rows")
+}
+
+// ========================================
+// 22. 师生指导关系（当前表 + 历史表）
+// ========================================
+//
+// - 一个学生在同一批次最多一名主指导教师；撤销即删除当前行并写不可变历史；
+// - 教师指导人数上限由服务层校验，关系来源（双向选择/手动/导入）必须显式记录；
+// - 更换指导教师必须先撤销旧关系再建立新关系，禁止导入静默覆盖已生效关系。
+
+enum SupervisionSource {
+  BIDIRECTIONAL
+  MANUAL
+  IMPORT
+}
+
+enum SupervisionRevocationReason {
+  MANUAL
+  REASSIGNED
+  BATCH_CLOSED
+  QUALIFICATION_LOST
+}
+
+model SupervisionAssignment {
+  id               String @id @default(uuid()) @db.Char(36)
+  studentProfileId String @map("student_profile_id") @db.Char(36)
+  teacherProfileId String @map("teacher_profile_id") @db.Char(36)
+  batchId          String @map("batch_id") @db.Char(36)
+
+  /// 主指导教师 / 辅助指导教师；当前阶段只使用 MAIN
+  isPrimary Boolean @default(true) @map("is_primary")
+  source    SupervisionSource @default(MANUAL)
+
+  validFrom DateTime  @default(now()) @map("valid_from") @db.DateTime(3)
+  validUntil DateTime? @map("valid_until") @db.DateTime(3)
+
+  assignedById String? @map("assigned_by") @db.Char(36)
+  createdById  String? @map("created_by") @db.Char(36)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  studentProfile StudentProfile  @relation("SupervisionStudent", fields: [studentProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  teacherProfile TeacherProfile  @relation("SupervisionTeacher", fields: [teacherProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  batch          GraduationBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([studentProfileId, batchId, isPrimary], map: "uk_supervision_student_batch_primary")
+  @@index([teacherProfileId, batchId])
+  @@index([batchId])
+  @@map("supervision_assignments")
+}
+
+model SupervisionAssignmentHistory {
+  id               String @id @default(uuid()) @db.Char(36)
+  assignmentId     String @map("assignment_id") @db.Char(36)
+  studentProfileId String @map("student_profile_id") @db.Char(36)
+  teacherProfileId String @map("teacher_profile_id") @db.Char(36)
+  batchId          String @map("batch_id") @db.Char(36)
+  isPrimary        Boolean @map("is_primary")
+  source           SupervisionSource
+
+  validFrom  DateTime  @map("valid_from") @db.DateTime(3)
+  validUntil DateTime? @map("valid_until") @db.DateTime(3)
+
+  assignedById String? @map("assigned_by") @db.Char(36)
+  revokedAt    DateTime @map("revoked_at") @db.DateTime(3)
+  revokedById  String? @map("revoked_by") @db.Char(36)
+  revocationReason SupervisionRevocationReason @map("revocation_reason")
+  reason           String? @db.VarChar(255)
+
+  studentProfile StudentProfile  @relation("SupervisionHistoryStudent", fields: [studentProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  teacherProfile TeacherProfile  @relation("SupervisionHistoryTeacher", fields: [teacherProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  batch          GraduationBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([studentProfileId, batchId])
+  @@index([teacherProfileId, batchId])
+  @@index([assignmentId])
+  @@map("supervision_assignment_history")
 }

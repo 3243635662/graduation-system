@@ -106,7 +106,7 @@ describe('批次学生名单导入 (e2e)', () => {
     await prisma.user.update({ where: { id: userId }, data: { realName, status } })
 
     const profile = await prisma.studentProfile.create({
-      data: { userId, studentNo, classId, createdById: userId },
+      data: { name: '测试学生', userId, studentNo, classId, createdById: userId },
       select: { id: true },
     })
 

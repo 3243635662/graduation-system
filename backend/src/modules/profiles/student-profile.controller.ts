@@ -25,11 +25,13 @@ import { PermissionsGuard } from '../rbac/authorization/permissions.guard.js'
 import { RequirePermissions } from '../rbac/authorization/require-permissions.decorator.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
 import {
+  bindStudentProfileSchema,
   createStudentProfileSchema,
   studentProfileListQuerySchema,
   transferStudentProfileSchema,
   updateEnrollmentStatusSchema,
   updateStudentProfileSchema,
+  type BindStudentProfileBody,
   type CreateStudentProfileBody,
   type StudentProfileListQuery,
   type TransferStudentProfileBody,
@@ -110,7 +112,7 @@ export class StudentProfileController {
 
   @Post()
   @RequirePermissions(PermissionCode.STUDENT_PROFILE_CREATE)
-  @ApiOperation({ summary: '为已存在的学生账号创建档案（可暂不分班）' })
+  @ApiOperation({ summary: '建立学生档案（可先无账号，等待注册后绑定；可暂不分班）' })
   @ApiSuccessResponse({ status: 201, description: '创建成功', dataSchema: { type: 'object' } })
   @ApiErrorResponse({
     status: 400,
@@ -134,8 +136,30 @@ export class StudentProfileController {
       {
         userId: body.userId,
         studentNo: body.studentNo,
+        name: body.name,
+        bindingCode: body.bindingCode,
         classId: body.classId ?? null,
         enrollmentYear: body.enrollmentYear ?? null,
+      },
+      authUser.userId,
+    )
+  }
+
+  @Post('bind')
+  @ApiOperation({ summary: '已登录用户用学号与一次性绑定码关联花名册档案' })
+  @ApiSuccessResponse({ description: '绑定成功', dataSchema: { type: 'object' } })
+  @ApiErrorResponse({ status: 400, code: 40001, message: '绑定码不正确或参数校验失败' })
+  @ApiErrorResponse({ status: 404, code: 40400, message: '未找到对应的学生档案' })
+  @ApiErrorResponse({ status: 409, code: 40900, message: '档案或账号已被绑定' })
+  async bind(
+    @CurrentUser() authUser: AuthUserContext,
+    @Body({ schema: bindStudentProfileSchema }) body: BindStudentProfileBody,
+  ) {
+    return this.service.bindAccount(
+      {
+        studentNo: body.studentNo,
+        bindingCode: body.bindingCode,
+        userId: authUser.userId,
       },
       authUser.userId,
     )

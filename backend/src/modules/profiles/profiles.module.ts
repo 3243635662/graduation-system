@@ -17,8 +17,12 @@ import { MyClassesController } from './my-classes.controller.js'
 import { MyClassesService } from './my-classes.service.js'
 import { PersonnelProfileController } from './personnel-profile.controller.js'
 import { PersonnelProfileService } from './personnel-profile.service.js'
+import { StaffAccountController } from './staff-account.controller.js'
+import { StaffAccountService } from './staff-account.service.js'
 import { StudentProfileController } from './student-profile.controller.js'
 import { StudentProfileService } from './student-profile.service.js'
+import { SupervisionController } from './supervision.controller.js'
+import { SupervisionService } from './supervision.service.js'
 import { TeacherClassDutyController } from './teacher-class-duty.controller.js'
 import { TeacherClassDutyService } from './teacher-class-duty.service.js'
 import { TeacherProfileController } from './teacher-profile.controller.js'
@@ -49,6 +53,8 @@ import { TeacherProfileService } from './teacher-profile.service.js'
     CounselorClassAssignmentController,
     CoordinatorOverrideController,
     MyClassesController,
+    StaffAccountController,
+    SupervisionController,
   ],
   providers: [
     CoordinatorActorPolicy,
@@ -61,6 +67,8 @@ import { TeacherProfileService } from './teacher-profile.service.js'
     TeacherClassDutyService,
     CounselorClassAssignmentService,
     MyClassesService,
+    StaffAccountService,
+    SupervisionService,
   ],
   exports: [
     CoordinatorEligibilityService,
@@ -71,6 +79,8 @@ import { TeacherProfileService } from './teacher-profile.service.js'
     TeacherProfileService,
     TeacherClassDutyService,
     CounselorClassAssignmentService,
+    StaffAccountService,
+    SupervisionService,
   ],
 })
 export class ProfilesModule {}

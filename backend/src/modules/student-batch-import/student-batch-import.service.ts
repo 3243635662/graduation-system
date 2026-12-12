@@ -487,8 +487,11 @@ export class StudentBatchImportService {
       candidates.set(profile.studentNo, {
         profileId: profile.id,
         studentNo: profile.studentNo,
-        realName: profile.user.realName,
-        accountUsable: profile.user.status === 'ACTIVE' && profile.user.deletedAt === null,
+        // 未注册账号的花名册档案也可以先参与批次，姓名取档案本身
+        realName: profile.user?.realName ?? profile.name,
+        accountUsable:
+          profile.user === null ||
+          (profile.user.status === 'ACTIVE' && profile.user.deletedAt === null),
         classId: classUnit?.id ?? null,
         classCode: classUnit?.code ?? null,
         majorCode: major?.code ?? null,

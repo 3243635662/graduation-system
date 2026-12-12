@@ -1,0 +1,164 @@
+import { randomBytes } from 'node:crypto'
+
+import { RoleCode } from '@graduation/shared'
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+} from '@nestjs/common'
+import * as argon2 from 'argon2'
+
+import { PrismaService } from '../../prisma/prisma.service.js'
+import { AuditService } from '../audit/audit.service.js'
+import { MenuCacheInvalidatorService } from '../menus/menu-cache-invalidator.service.js'
+import { OrganizationService } from '../rbac/organizations/organization.service.js'
+
+/** 教职工身份类型：只有 TEACHER 会建立教师档案并授予 TEACHER 角色 */
+export type StaffKind = 'TEACHER' | 'COUNSELOR' | 'STAFF'
+
+export interface CreateStaffAccountInput {
+  employeeNo: string
+  name: string
+  primaryOrganizationUnitId: string
+  kind: StaffKind
+  positionName?: string | null
+  teacherNo?: string | null
+  title?: string | null
+}
+
+/** 允许作为正式组织归属的节点类型，与工作人员档案契约一致 */
+const PRIMARY_ORGANIZATION_TYPES = new Set(['SCHOOL', 'DEPARTMENT', 'MAJOR'])
+
+/**
+ * 学校统一创建教职工账号。
+ *
+ * - 用户名为工号，邮箱可空，首次登录后自行补绑邮箱并修改初始密码；
+ * - 只有教师建立 TeacherProfile 并授予 TEACHER，辅导员/行政人员不建教师档案；
+ * - 岗位名称不参与角色推断，管理员角色必须走独立授权流程；
+ * - 账号创建时不建立任何指导/负责班级关系，业务关系后续单独维护。
+ */
+@Injectable()
+export class StaffAccountService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly organizationService: OrganizationService,
+    private readonly menuCacheInvalidator: MenuCacheInvalidatorService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async create(input: CreateStaffAccountInput, actorId: string) {
+    const employeeNo = input.employeeNo.trim()
+
+    const unit = await this.organizationService.findById(input.primaryOrganizationUnitId)
+
+    if (!PRIMARY_ORGANIZATION_TYPES.has(unit.type) || unit.status !== 'ACTIVE') {
+      throw new BadRequestException('正式组织归属必须是启用的学校 / 院系 / 专业节点')
+    }
+
+    const existing = await this.prisma.personnelProfile.findUnique({
+      where: { employeeNo },
+      select: { id: true },
+    })
+
+    if (existing) throw new ConflictException('该工号已存在工作人员档案')
+
+    const teacherNo = input.kind === 'TEACHER' ? input.teacherNo?.trim() || employeeNo : null
+
+    if (teacherNo) {
+      const duplicatedTeacher = await this.prisma.teacherProfile.findUnique({
+        where: { teacherNo },
+        select: { id: true },
+      })
+
+      if (duplicatedTeacher) throw new ConflictException('该教师工号已存在')
+    }
+
+    const teacherRole =
+      input.kind === 'TEACHER'
+        ? await this.prisma.role.findUnique({
+            where: { code: RoleCode.TEACHER },
+            select: { id: true, status: true },
+          })
+        : null
+
+    if (input.kind === 'TEACHER' && (!teacherRole || teacherRole.status !== 'ACTIVE')) {
+      throw new InternalServerErrorException('TEACHER 角色模板未初始化或已停用')
+    }
+
+    const temporaryPassword = randomBytes(18).toString('base64url')
+    const passwordHash = await argon2.hash(temporaryPassword)
+
+    const created = await this.menuCacheInvalidator.commitThenInvalidate(
+      'staff-account.create',
+      () =>
+        this.prisma.$transaction(async (tx) => {
+          const user = await tx.user.create({
+            data: {
+              email: null,
+              realName: input.name.trim(),
+              passwordHash,
+              status: 'ACTIVE',
+              createdById: actorId,
+            },
+            select: { id: true, realName: true },
+          })
+
+          if (teacherRole) {
+            await tx.userRole.create({
+              data: {
+                userId: user.id,
+                roleId: teacherRole.id,
+                scopeKey: 'GLOBAL',
+                assignedById: actorId,
+                createdById: actorId,
+              },
+            })
+          }
+
+          const personnelProfile = await tx.personnelProfile.create({
+            data: {
+              userId: user.id,
+              employeeNo,
+              primaryOrganizationUnitId: input.primaryOrganizationUnitId,
+              positionName: input.positionName?.trim() || null,
+              createdById: actorId,
+              updatedById: actorId,
+            },
+            select: { id: true, userId: true, employeeNo: true },
+          })
+
+          const teacherProfile = teacherRole
+            ? await tx.teacherProfile.create({
+                data: {
+                  personnelProfileId: personnelProfile.id,
+                  teacherNo: teacherNo!,
+                  title: input.title?.trim() || null,
+                  createdById: actorId,
+                  updatedById: actorId,
+                },
+                select: { id: true, teacherNo: true },
+              })
+            : null
+
+          return { user, personnelProfile, teacherProfile }
+        }),
+    )
+
+    await this.audit.record({
+      actor: { type: 'USER', userId: actorId },
+      action: 'personnel.account.create',
+      targetType: 'USER',
+      targetId: created.user.id,
+      scopeOrgUnitId: input.primaryOrganizationUnitId,
+      after: {
+        employeeNo,
+        kind: input.kind,
+        roleCode: teacherRole ? RoleCode.TEACHER : null,
+      },
+    })
+
+    // 临时密码只在此处返回一次，服务端不保存明文
+    return { ...created, temporaryPassword }
+  }
+}

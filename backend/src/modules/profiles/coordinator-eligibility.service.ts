@@ -244,7 +244,8 @@ export class CoordinatorEligibilityService {
     const studentClassByUser = new Map<string, string>()
 
     for (const item of students) {
-      if (item.classId) studentClassByUser.set(item.userId, item.classId)
+      // 花名册档案可先于账号存在，未绑定用户的档案不参与协管资格计算
+      if (item.userId && item.classId) studentClassByUser.set(item.userId, item.classId)
     }
 
     const teacherUserIds = new Set(teachers.map((item) => item.personnelProfile.userId))

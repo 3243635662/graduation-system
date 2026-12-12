@@ -119,7 +119,12 @@ describe('Provider 切换不影响历史文件读取 (e2e)', () => {
     })
 
     await prisma.studentProfile.create({
-      data: { userId: studentUser.id, studentNo: `SW${suffix}`, classId: classUnit.id },
+      data: {
+        name: '测试学生',
+        userId: studentUser.id,
+        studentNo: `SW${suffix}`,
+        classId: classUnit.id,
+      },
     })
 
     const login = await request(appLocal.getHttpServer())

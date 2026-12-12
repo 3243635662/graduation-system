@@ -536,24 +536,95 @@ describe('StudentProfileService', () => {
     )
   })
 
-  it('必须先有账号才能建立学生档案，姓名取 User.realName', async () => {
+  /** 学生档案创建入口：档案姓名缺省，测试可按需覆盖 */
+  const createStudent = (
+    input: Omit<Parameters<StudentProfileService['create']>[0], 'name'> & { name?: string },
+    actorId: string,
+  ) => service.create({ ...input, name: input.name ?? '测试学生' }, actorId)
+
+  it('花名册档案可以先于账号建立，姓名保存在档案本身', async () => {
     const profile = await service.create(
+      { studentNo: '2024001', name: '张三', classId: 'org-class' },
+      'actor-1',
+    )
+
+    expect(profile.userId).toBeNull()
+    expect(profile.studentNo).toBe('2024001')
+    expect(profile.name).toBe('张三')
+    expect(profile.boundAt).toBeNull()
+    expect(profile.createdById).toBe('actor-1')
+  })
+
+  it('已有账号时可直接建档并标记已绑定', async () => {
+    const profile = await createStudent(
       { userId: 'user-student', studentNo: '2024001', classId: 'org-class' },
       'actor-1',
     )
 
     expect(profile.userId).toBe('user-student')
-    expect(profile.studentNo).toBe('2024001')
-    expect(profile.createdById).toBe('actor-1')
-    // 档案不再保存第二份姓名
-    expect(profile).not.toHaveProperty('name')
+    expect(profile.boundAt).not.toBeNull()
+  })
+
+  it('一次性绑定码可把账号关联到已有档案，且绑定码用后失效', async () => {
+    await service.create(
+      { studentNo: '20240999', name: '王五', bindingCode: 'BIND-CODE-001' },
+      'actor-1',
+    )
+
+    const bound = await service.bindAccount(
+      {
+        studentNo: '20240999',
+        bindingCode: 'BIND-CODE-001',
+        userId: 'user-student',
+        realName: '王五',
+      },
+      'actor-1',
+    )
+
+    expect(bound.userId).toBe('user-student')
+    expect(bound.boundAt).not.toBeNull()
+
+    await expect(
+      service.bindAccount(
+        {
+          studentNo: '20240999',
+          bindingCode: 'BIND-CODE-001',
+          userId: 'user-student-2',
+          realName: '王五',
+        },
+        'actor-1',
+      ),
+    ).rejects.toBeInstanceOf(ConflictException)
+  })
+
+  it('绑定码错误或姓名不一致时拒绝绑定', async () => {
+    await service.create(
+      { studentNo: '20240998', name: '赵六', bindingCode: 'BIND-CODE-002' },
+      'actor-1',
+    )
+
+    await expect(
+      service.bindAccount(
+        { studentNo: '20240998', bindingCode: 'WRONG-CODE', userId: 'user-student' },
+        'actor-1',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException)
+
+    await expect(
+      service.bindAccount(
+        {
+          studentNo: '20240998',
+          bindingCode: 'BIND-CODE-002',
+          userId: 'user-student',
+          realName: '张三',
+        },
+        'actor-1',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException)
   })
 
   it('未分班学生可以正常建档，classId 为 null', async () => {
-    const profile = await service.create(
-      { userId: 'user-student', studentNo: '2024002' },
-      'actor-1',
-    )
+    const profile = await createStudent({ userId: 'user-student', studentNo: '2024002' }, 'actor-1')
 
     expect(profile.classId).toBeNull()
     expect(profile.userId).toBe('user-student')
@@ -561,35 +632,35 @@ describe('StudentProfileService', () => {
 
   it('绑定的账号不存在时返回 404', async () => {
     await expect(
-      service.create({ userId: 'user-missing', studentNo: '2024003' }, 'actor-1'),
+      createStudent({ userId: 'user-missing', studentNo: '2024003' }, 'actor-1'),
     ).rejects.toBeInstanceOf(NotFoundException)
   })
 
   it('绑定账号被禁用时返回 400', async () => {
     await expect(
-      service.create({ userId: 'user-disabled', studentNo: '2024004' }, 'actor-1'),
+      createStudent({ userId: 'user-disabled', studentNo: '2024004' }, 'actor-1'),
     ).rejects.toBeInstanceOf(BadRequestException)
   })
 
   it('同一用户不能重复建立学生档案', async () => {
-    await service.create({ userId: 'user-student', studentNo: '2024005' }, 'actor-1')
+    await createStudent({ userId: 'user-student', studentNo: '2024005' }, 'actor-1')
 
     await expect(
-      service.create({ userId: 'user-student', studentNo: '2024006' }, 'actor-1'),
+      createStudent({ userId: 'user-student', studentNo: '2024006' }, 'actor-1'),
     ).rejects.toBeInstanceOf(ConflictException)
   })
 
   it('学号重复时返回 409', async () => {
-    await service.create({ userId: 'user-student', studentNo: '2024007' }, 'actor-1')
+    await createStudent({ userId: 'user-student', studentNo: '2024007' }, 'actor-1')
 
     await expect(
-      service.create({ userId: 'user-student-2', studentNo: '2024007' }, 'actor-1'),
+      createStudent({ userId: 'user-student-2', studentNo: '2024007' }, 'actor-1'),
     ).rejects.toBeInstanceOf(ConflictException)
   })
 
   it('classId 必须是 CLASS 类型组织', async () => {
     await expect(
-      service.create(
+      createStudent(
         { userId: 'user-student', studentNo: '2024008', classId: 'org-major' },
         'actor-1',
       ),
@@ -598,7 +669,7 @@ describe('StudentProfileService', () => {
 
   it('停用组织不能建立学生档案', async () => {
     await expect(
-      service.create(
+      createStudent(
         { userId: 'user-student', studentNo: '2024009', classId: 'org-class-disabled' },
         'actor-1',
       ),
@@ -606,11 +677,11 @@ describe('StudentProfileService', () => {
   })
 
   it('列表包含未分班学生，unassignedOnly 可筛出未分班学生', async () => {
-    await service.create(
+    await createStudent(
       { userId: 'user-student', studentNo: '2024010', classId: 'org-class' },
       'actor-1',
     )
-    await service.create({ userId: 'user-student-2', studentNo: '2024011' }, 'actor-1')
+    await createStudent({ userId: 'user-student-2', studentNo: '2024011' }, 'actor-1')
 
     const all = await service.list({ classIds: ['org-class'], page: 1, pageSize: 10 })
 
@@ -638,7 +709,7 @@ describe('StudentProfileService', () => {
   })
 
   it('转班校验目标班级有效性', async () => {
-    const profile = await service.create(
+    const profile = await createStudent(
       { userId: 'user-student', studentNo: '2024012', classId: 'org-class' },
       'actor-1',
     )
@@ -665,7 +736,7 @@ describe('StudentProfileService', () => {
   })
 
   it('转班成功后在同一事务写入最小字段审计', async () => {
-    const profile = await service.create(
+    const profile = await createStudent(
       { userId: 'user-student', studentNo: '2024013', classId: 'org-class' },
       'actor-1',
     )
@@ -687,10 +758,7 @@ describe('StudentProfileService', () => {
   })
 
   it('未分班学生首次分班写入 assign-class 审计', async () => {
-    const profile = await service.create(
-      { userId: 'user-student', studentNo: '2024014' },
-      'actor-1',
-    )
+    const profile = await createStudent({ userId: 'user-student', studentNo: '2024014' }, 'actor-1')
 
     await service.changeClass(String(profile.id), 'org-class', '新生分班', 'actor-1')
 
@@ -703,7 +771,7 @@ describe('StudentProfileService', () => {
   })
 
   it('分班/转班原因不能为空', async () => {
-    const profile = await service.create(
+    const profile = await createStudent(
       { userId: 'user-student', studentNo: '2024015', classId: 'org-class' },
       'actor-1',
     )
@@ -714,7 +782,7 @@ describe('StudentProfileService', () => {
   })
 
   it('已经在目标班级时不做变更', async () => {
-    const profile = await service.create(
+    const profile = await createStudent(
       { userId: 'user-student', studentNo: '2024016', classId: 'org-class' },
       'actor-1',
     )

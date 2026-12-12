@@ -107,6 +107,7 @@ describe('审计日志 API (e2e)', () => {
 
     const row = await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: studentUserId,
         studentNo: `AUD-${suffix}-${profileIds.length + 1}`,
         classId,

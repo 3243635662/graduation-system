@@ -47,6 +47,8 @@ describe('预置角色定义', () => {
     expect(PRESET_ROLES).toHaveLength(7)
     expect(new Set(ROLE_CODES).size).toBe(7)
     expect(ROLE_CODES).not.toContain(LEGACY_SUPER_ADMIN_ROLE_CODE)
+    // 辅导员是业务身份，不是第八个 RBAC 角色
+    expect(ROLE_CODES).not.toContain('COUNSELOR')
   })
 
   it('角色与数据范围的对应关系符合规范', () => {

@@ -22,7 +22,11 @@ interface PrismaMock {
   role: { findUnique: ReturnType<typeof vi.fn> }
   userRole: { create: ReturnType<typeof vi.fn> }
   /** 登录标识解析：学号 / 教师工号 / 工作人员工号 */
-  studentProfile: { findUnique: ReturnType<typeof vi.fn> }
+  studentProfile: {
+    findUnique: ReturnType<typeof vi.fn>
+    findFirst: ReturnType<typeof vi.fn>
+    updateMany: ReturnType<typeof vi.fn>
+  }
   teacherProfile: { findUnique: ReturnType<typeof vi.fn> }
   personnelProfile: { findUnique: ReturnType<typeof vi.fn> }
   authSession: {
@@ -38,7 +42,11 @@ function createPrismaMock(): PrismaMock {
     user: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     role: { findUnique: vi.fn() },
     userRole: { create: vi.fn() },
-    studentProfile: { findUnique: vi.fn().mockResolvedValue(null) },
+    studentProfile: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     teacherProfile: { findUnique: vi.fn().mockResolvedValue(null) },
     personnelProfile: { findUnique: vi.fn().mockResolvedValue(null) },
     authSession: {
@@ -144,6 +152,44 @@ describe('AuthService', () => {
         email: 'student@example.com',
         code: '123456',
       })
+    })
+
+    it('携带学号与绑定码注册时关联花名册档案', async () => {
+      prisma.user.findUnique.mockResolvedValue(null)
+      prisma.studentProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
+      prisma.studentProfile.updateMany.mockResolvedValue({ count: 1 })
+      prisma.role.findUnique.mockResolvedValue(studentRole)
+      prisma.user.create.mockResolvedValue(baseUser)
+      prisma.userRole.create.mockResolvedValue({})
+      prisma.authSession.create.mockResolvedValue({ id: 'session-1' })
+
+      const result = await service.register(
+        { ...registerInput, studentNo: '20240001', bindingCode: 'BIND-CODE-001' },
+        {},
+      )
+
+      expect(result.user.roles).toEqual([studentRole])
+      expect(prisma.studentProfile.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ studentNo: '20240001', userId: null }),
+          data: expect.objectContaining({ userId: 'user-1', bindingCodeHash: null }),
+        }),
+      )
+    })
+
+    it('绑定码校验失败时不消耗邮箱验证码也不创建用户', async () => {
+      prisma.user.findUnique.mockResolvedValue(null)
+      prisma.studentProfile.findFirst.mockResolvedValue(null)
+
+      await expect(
+        service.register(
+          { ...registerInput, studentNo: '20240001', bindingCode: 'WRONG-CODE-001' },
+          {},
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException)
+
+      expect(emailCodeService.verifyAndConsumeRegisterCode).not.toHaveBeenCalled()
+      expect(prisma.user.create).not.toHaveBeenCalled()
     })
 
     it('验证码校验失败时不创建用户', async () => {

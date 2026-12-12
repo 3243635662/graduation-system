@@ -298,6 +298,21 @@ describe('PersonnelProfileService', () => {
     expect(created.status).toBe('ACTIVE')
   })
 
+  it('岗位名称不产生任何角色授权（职位不推断角色，辅导员也不是第八个角色）', async () => {
+    await service.create(
+      {
+        userId: 'user-1',
+        employeeNo: 'F001',
+        primaryOrganizationUnitId: 'org-dept-a',
+        positionName: '辅导员',
+      },
+      'actor-1',
+    )
+    await service.updateBasic('personnel-1', { positionName: 'SCHOOL_ADMIN' }, 'actor-1')
+
+    expect(fake.userRoles).toHaveLength(0)
+  })
+
   it('创建档案：同一用户已有档案时冲突', async () => {
     await service.create({ userId: 'user-1', primaryOrganizationUnitId: 'org-dept-a' }, 'actor-1')
 

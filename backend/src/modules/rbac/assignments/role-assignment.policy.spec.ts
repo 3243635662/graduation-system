@@ -1,4 +1,4 @@
-import { PRESET_ROLES, RoleCode } from '@graduation/shared'
+import { LEGACY_SUPER_ADMIN_ROLE_CODE, PRESET_ROLES, RoleCode } from '@graduation/shared'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -6,6 +6,8 @@ import {
   ROLE_SCOPE_TYPE,
   assignableRolesFor,
   canAssignRole,
+  canManageRole,
+  isNonAssignableRoleCode,
   requiresSchoolLevel,
 } from './role-assignment.policy.js'
 
@@ -45,10 +47,29 @@ describe('角色分配矩阵', () => {
     ])
   })
 
-  it('平台超管可覆盖全部预置角色', () => {
+  it('平台超管可分配除自身模板角色外的全部预置角色', () => {
     expect(assignableRolesFor([RoleCode.PLATFORM_SUPER_ADMIN]).toSorted()).toEqual(
-      PRESET_ROLES.map((role) => role.code).toSorted(),
+      PRESET_ROLES.map((role) => role.code)
+        .filter((code) => code !== RoleCode.PLATFORM_SUPER_ADMIN)
+        .toSorted(),
     )
+  })
+
+  it('模板角色、旧版超管与辅导员业务身份编码一律不可分配', () => {
+    expect(isNonAssignableRoleCode(RoleCode.PLATFORM_SUPER_ADMIN)).toBe(true)
+    expect(isNonAssignableRoleCode(LEGACY_SUPER_ADMIN_ROLE_CODE)).toBe(true)
+    expect(isNonAssignableRoleCode('COUNSELOR')).toBe(true)
+    expect(isNonAssignableRoleCode(RoleCode.STUDENT)).toBe(false)
+
+    // canAssignRole 内部复用同一硬边界，这里用唯一具备合法 RoleCode 类型的模板角色验证闭环
+    expect(canAssignRole([RoleCode.PLATFORM_SUPER_ADMIN], RoleCode.PLATFORM_SUPER_ADMIN)).toBe(
+      false,
+    )
+  })
+
+  it('模板角色不可授予，但已有授权仍可撤销', () => {
+    expect(canManageRole([RoleCode.PLATFORM_SUPER_ADMIN], RoleCode.PLATFORM_SUPER_ADMIN)).toBe(true)
+    expect(canManageRole([RoleCode.SCHOOL_ADMIN], RoleCode.PLATFORM_SUPER_ADMIN)).toBe(false)
   })
 })
 

@@ -157,6 +157,7 @@ describe('用户账号数据范围 (e2e)', () => {
 
     await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: studentAId,
         studentNo: `UA-${suffix}`,
         classId: classA,
@@ -165,6 +166,7 @@ describe('用户账号数据范围 (e2e)', () => {
 
     await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: studentBId,
         studentNo: `UB-${suffix}`,
         classId: classBId,
@@ -173,6 +175,7 @@ describe('用户账号数据范围 (e2e)', () => {
 
     await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: disabledAId,
         studentNo: `UDA-${suffix}`,
         classId: classA,
@@ -182,6 +185,7 @@ describe('用户账号数据范围 (e2e)', () => {
 
     await prisma.studentProfile.create({
       data: {
+        name: '测试学生',
         userId: disabledBId,
         studentNo: `UDB-${suffix}`,
         classId: classBId,

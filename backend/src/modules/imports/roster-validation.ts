@@ -82,7 +82,7 @@ export function validateRosterRow(
   if (candidate === undefined) {
     return invalid(
       ROSTER_IMPORT_ERROR.STUDENT_NOT_FOUND,
-      `学号 ${studentNo} 未匹配到已注册学生档案，导入不会创建账号`,
+      `学号 ${studentNo} 未匹配到学生花名册档案，导入不会创建档案或账号`,
     )
   }
 

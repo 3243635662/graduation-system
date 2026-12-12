@@ -185,7 +185,7 @@ describe('协管员 HTTP E2E（真实数据库）', () => {
 
     // 学生档案落在 classA：使其具备 STUDENT_SELF 资格（只能协管本班）
     await prisma.studentProfile.create({
-      data: { userId: studentId, studentNo: `H-${suffix}-1`, classId: classAId },
+      data: { name: '测试学生', userId: studentId, studentNo: `H-${suffix}-1`, classId: classAId },
     })
 
     const schoolAdmin = await prisma.user.findFirstOrThrow({

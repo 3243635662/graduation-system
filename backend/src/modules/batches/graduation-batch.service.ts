@@ -270,6 +270,7 @@ export class GraduationBatchService {
           include: {
             studentProfile: {
               include: {
+                /* 档案可先于账号存在，姓名回退到档案 name */
                 user: { select: { realName: true } },
                 class: { include: { parent: { include: { parent: true } } } },
               },
@@ -460,7 +461,8 @@ function toBatchStudentItem(row: {
   joinedAt: Date
   studentProfile: {
     studentNo: string
-    user: { realName: string }
+    name: string
+    user: { realName: string } | null
     class: {
       id: string
       name: string
@@ -477,7 +479,7 @@ function toBatchStudentItem(row: {
     id: row.id,
     studentProfileId: row.studentProfileId,
     studentNo: row.studentProfile.studentNo,
-    realName: row.studentProfile.user.realName,
+    realName: row.studentProfile.user?.realName ?? row.studentProfile.name,
     classId: classUnit?.id ?? null,
     className: classUnit?.name ?? null,
     classCode: classUnit?.code ?? null,

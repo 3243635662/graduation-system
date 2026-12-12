@@ -281,6 +281,23 @@ describe('RoleAssignmentsService.assign', () => {
     )
   })
 
+  it('平台超管模板角色不能通过分配接口授予', async () => {
+    const harness = createHarness({
+      permissions: permissionsFor(RoleCode.PLATFORM_SUPER_ADMIN, 'GLOBAL'),
+      roles: { [RoleCode.PLATFORM_SUPER_ADMIN]: { id: 'role-super', status: 'ACTIVE' } },
+    })
+
+    await expect(
+      harness.service.assign('actor-super', {
+        userId: TARGET_USER.id,
+        roleCode: RoleCode.PLATFORM_SUPER_ADMIN,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException)
+
+    expect(harness.created).toHaveLength(0)
+    expect(harness.invalidated).toEqual([])
+  })
+
   it('不绑定组织的角色使用 GLOBAL 范围键', async () => {
     const harness = createHarness({
       permissions: permissionsFor(RoleCode.SCHOOL_ADMIN, 'SCHOOL', 'org-school'),

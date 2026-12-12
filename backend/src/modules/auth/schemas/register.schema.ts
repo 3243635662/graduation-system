@@ -42,6 +42,12 @@ export const registerSchema = z
     emailCode: z.string().trim().regex(EMAIL_CODE_PATTERN, '邮箱验证码必须是 6 位数字'),
     password: z.string().min(8, '密码至少 8 位').max(128, '密码最多 128 位'),
     confirmPassword: z.string().min(1, '请再次输入密码'),
+    /**
+     * 学校花名册绑定信息。两者必须同时提供：
+     * 只有学号和姓名不足以证明身份，必须携带一次性绑定码。
+     */
+    studentNo: z.string().trim().min(1).max(32).optional(),
+    bindingCode: z.string().trim().min(6).max(64).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.password !== data.confirmPassword) {
@@ -49,6 +55,14 @@ export const registerSchema = z
         code: 'custom',
         path: ['confirmPassword'],
         message: '两次输入的密码不一致',
+      })
+    }
+
+    if ((data.studentNo === undefined) !== (data.bindingCode === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['bindingCode'],
+        message: '学号与绑定码必须同时提供',
       })
     }
   })

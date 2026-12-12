@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 
-import type { EnrollmentStatus } from '../../../generated/prisma/client.js'
+import type { EnrollmentStatus, Prisma } from '../../../generated/prisma/client.js'
 import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
@@ -18,17 +18,30 @@ import {
   conflict,
   isUniqueConstraintError,
 } from './profile-validation.js'
+import { hashBindingCode } from './student-binding-code.js'
 
 export interface CreateStudentProfileInput {
-  userId: string
+  /** 缺省表示先建立花名册档案，学生注册后再绑定账号 */
+  userId?: string | null
   studentNo: string
+  name: string
+  /** 学校发放的一次性绑定码，服务端只保存哈希 */
+  bindingCode?: string | null
   classId?: string | null
   enrollmentYear?: number | null
 }
 
 export interface UpdateStudentProfileInput {
   studentNo?: string
+  name?: string
   enrollmentYear?: number | null
+}
+
+export interface BindStudentProfileInput {
+  studentNo: string
+  bindingCode: string
+  userId: string
+  realName?: string
 }
 
 export interface StudentProfileListParams {
@@ -47,9 +60,10 @@ export interface StudentProfileListParams {
 /**
  * 学生档案服务
  *
- * Phase 1 契约：
- * - 档案必须绑定登录账号（userId 必填唯一），姓名统一取 User.realName；
- * - classId 可空：允许新注册学生尚未分班；
+ * 角色架构契约：
+ * - 档案可先于账号存在（userId 可空但唯一），姓名由花名册导入，绑定时与 User.realName 核对；
+ * - 绑定必须提供学校发放的一次性绑定码，不能只凭学号和姓名；
+ * - classId 可空：允许学生尚未分班；
  * - 只保存 classId，专业/院系/学校由组织树推导；
  * - 班级及其祖先必须 ACTIVE 才能建立归属；
  * - 转班与首次分班统一走 changeClass()，保证历史完整。
@@ -64,14 +78,16 @@ export class StudentProfileService {
   ) {}
 
   async create(input: CreateStudentProfileInput, actorId: string) {
-    await assertUsableUser(this.prisma, input.userId, '绑定用户')
+    if (input.userId) {
+      await assertUsableUser(this.prisma, input.userId, '绑定用户')
 
-    const bound = await this.prisma.studentProfile.findUnique({
-      where: { userId: input.userId },
-      select: { id: true },
-    })
+      const bound = await this.prisma.studentProfile.findUnique({
+        where: { userId: input.userId },
+        select: { id: true },
+      })
 
-    if (bound) throw conflict('该用户已绑定学生档案')
+      if (bound) throw conflict('该用户已绑定学生档案')
+    }
 
     if (input.classId) {
       await assertOrganizationNode(this.organizationService, input.classId, 'CLASS', '学生所属班级')
@@ -80,8 +96,11 @@ export class StudentProfileService {
     try {
       return await this.prisma.studentProfile.create({
         data: {
-          userId: input.userId,
+          userId: input.userId ?? null,
           studentNo: input.studentNo.trim(),
+          name: input.name.trim(),
+          bindingCodeHash: input.bindingCode ? hashBindingCode(input.bindingCode) : null,
+          boundAt: input.userId ? new Date() : null,
           classId: input.classId ?? null,
           enrollmentYear: input.enrollmentYear ?? null,
           createdById: actorId,
@@ -90,7 +109,55 @@ export class StudentProfileService {
       })
     } catch (error) {
       if (isUniqueConstraintError(error)) {
-        throw new ConflictException('学号或绑定用户已存在')
+        throw new ConflictException('学号、绑定用户或绑定码已存在')
+      }
+
+      throw error
+    }
+  }
+
+  /**
+   * 用学号 + 一次性绑定码把已有账号关联到花名册档案。
+   *
+   * 绑定码是安全要素：仅知道学号与姓名不能完成绑定；
+   * 成功后清空绑定码，保证其一次性语义。
+   */
+  async bindAccount(input: BindStudentProfileInput, actorId?: string) {
+    const studentNo = input.studentNo.trim()
+    const codeHash = hashBindingCode(input.bindingCode)
+
+    const profile = await this.prisma.studentProfile.findUnique({
+      where: { studentNo },
+      select: { id: true, name: true, userId: true, bindingCodeHash: true },
+    })
+
+    if (!profile) throw new NotFoundException('未找到对应的学生档案')
+    if (profile.userId) throw new ConflictException('该学生档案已绑定账号')
+    if (!profile.bindingCodeHash || profile.bindingCodeHash !== codeHash) {
+      throw new BadRequestException('身份绑定码不正确')
+    }
+
+    if (input.realName && input.realName.trim() !== profile.name) {
+      throw new BadRequestException('真实姓名与花名册档案不一致')
+    }
+
+    await assertUsableUser(this.prisma, input.userId, '绑定用户')
+
+    try {
+      return await this.prisma.studentProfile.update({
+        where: { id: profile.id },
+        data: {
+          userId: input.userId,
+          name: profile.name,
+          bindingCodeHash: null,
+          boundAt: new Date(),
+          ...(actorId ? { updatedById: actorId } : {}),
+        },
+        select: { id: true, studentNo: true, name: true, userId: true, boundAt: true },
+      })
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw new ConflictException('该用户已绑定其他学生档案')
       }
 
       throw error
@@ -111,21 +178,35 @@ export class StudentProfileService {
 
   /** 学生档案分页查询（范围由调用方计算后传入 classIds） */
   async list(params: StudentProfileListParams) {
-    const where = {
+    // 未绑定账号的档案姓名保存在 name；已绑定账号仍以 User.realName 为准
+    const textConditions: Prisma.StudentProfileWhereInput[] = []
+
+    if (params.realName) {
+      textConditions.push({
+        OR: [
+          { name: { contains: params.realName } },
+          { user: { realName: { contains: params.realName } } },
+        ],
+      })
+    }
+
+    if (params.keyword) {
+      textConditions.push({
+        OR: [
+          { studentNo: { contains: params.keyword } },
+          { name: { contains: params.keyword } },
+          { user: { realName: { contains: params.keyword } } },
+        ],
+      })
+    }
+
+    const where: Prisma.StudentProfileWhereInput = {
       ...(params.unassignedOnly
         ? { classId: null }
         : { classId: { in: params.classId ? [params.classId] : params.classIds } }),
       ...(params.enrollmentStatus ? { enrollmentStatus: params.enrollmentStatus } : {}),
       ...(params.studentNo ? { studentNo: params.studentNo } : {}),
-      ...(params.realName ? { user: { realName: { contains: params.realName } } } : {}),
-      ...(params.keyword
-        ? {
-            OR: [
-              { studentNo: { contains: params.keyword } },
-              { user: { realName: { contains: params.keyword } } },
-            ],
-          }
-        : {}),
+      ...(textConditions.length > 0 ? { AND: textConditions } : {}),
     }
 
     const result = await paginate(
@@ -136,6 +217,7 @@ export class StudentProfileService {
           select: {
             id: true,
             studentNo: true,
+            name: true,
             classId: true,
             enrollmentYear: true,
             enrollmentStatus: true,
@@ -168,9 +250,9 @@ export class StudentProfileService {
         id: row.id,
         studentNo: row.studentNo,
         userId: row.userId,
-        realName: row.user.realName,
-        email: row.user.email,
-        accountStatus: row.user.status,
+        realName: row.user?.realName ?? row.name,
+        email: row.user?.email ?? null,
+        accountStatus: row.user?.status ?? null,
         classId: row.classId,
         className: row.class?.name ?? null,
         majorName: row.class?.parent?.type === 'MAJOR' ? row.class.parent.name : null,
@@ -188,6 +270,7 @@ export class StudentProfileService {
       select: {
         id: true,
         studentNo: true,
+        name: true,
         classId: true,
         enrollmentYear: true,
         enrollmentStatus: true,
@@ -243,7 +326,9 @@ export class StudentProfileService {
     return {
       id: profile.id,
       studentNo: profile.studentNo,
-      realName: profile.user.realName,
+      realName: profile.user?.realName ?? profile.name,
+      /** 尚未注册账号的档案没有账号摘要 */
+      isBound: profile.user !== null,
       classId: profile.classId,
       className: profile.class?.name ?? null,
       majorName: major?.name ?? null,
@@ -280,6 +365,7 @@ export class StudentProfileService {
         where: { id: profileId },
         data: {
           ...(input.studentNo ? { studentNo: input.studentNo.trim() } : {}),
+          ...(input.name ? { name: input.name.trim() } : {}),
           ...(input.enrollmentYear === undefined ? {} : { enrollmentYear: input.enrollmentYear }),
           updatedById: actorId,
         },

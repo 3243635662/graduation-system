@@ -29,6 +29,21 @@ export type RoleCode = (typeof RoleCode)[keyof typeof RoleCode]
  */
 export const LEGACY_SUPER_ADMIN_ROLE_CODE = 'SUPER_ADMIN'
 
+/**
+ * 不参与运行时分配的角色编码。
+ *
+ * - PLATFORM_SUPER_ADMIN：仅作为系统初始化与技术维护模板，Seed 不创建账号；
+ * - SUPER_ADMIN：旧版编码，仅用于历史数据识别与审计展示；
+ * - COUNSELOR：辅导员是业务身份（人员档案 + 班级负责关系），不是第八个 RBAC 角色。
+ *
+ * 这些编码可以存在于角色模板表，但任何角色分配接口都不得授予。
+ */
+export const NON_ASSIGNABLE_ROLE_CODES: readonly string[] = [
+  RoleCode.PLATFORM_SUPER_ADMIN,
+  LEGACY_SUPER_ADMIN_ROLE_CODE,
+  'COUNSELOR',
+]
+
 /** 数据范围，与 Prisma 的 DataScope 枚举保持一致 */
 export const DataScope = {
   GLOBAL: 'GLOBAL',
@@ -105,6 +120,12 @@ export const PermissionCode = {
   GRADUATION_BATCH_STUDENT_READ: 'graduation:batch-student:read',
   GRADUATION_BATCH_STUDENT_IMPORT: 'graduation:batch-student:import',
   GRADUATION_BATCH_DELETE: 'graduation:batch:delete',
+
+  // 师生指导关系
+  SUPERVISION_READ: 'supervision:assignment:read',
+  SUPERVISION_ASSIGN: 'supervision:assignment:assign',
+  SUPERVISION_REVOKE: 'supervision:assignment:revoke',
+  SUPERVISION_REASSIGN: 'supervision:assignment:reassign',
 } as const
 
 export type PermissionCode = (typeof PermissionCode)[keyof typeof PermissionCode]
@@ -442,6 +463,34 @@ export const PRESET_PERMISSIONS: readonly PermissionDefinition[] = [
     action: 'batch-student:import',
     description: '上传名单文件、预览校验并确认写入批次学生参与关系',
   },
+  {
+    code: PermissionCode.SUPERVISION_READ,
+    name: '查看师生指导关系',
+    moduleName: 'supervision',
+    action: 'assignment:read',
+    description: '查询授权范围内的指导教师关系与变更历史',
+  },
+  {
+    code: PermissionCode.SUPERVISION_ASSIGN,
+    name: '建立师生指导关系',
+    moduleName: 'supervision',
+    action: 'assignment:assign',
+    description: '手动或导入建立指导关系，来源与操作人必须留痕',
+  },
+  {
+    code: PermissionCode.SUPERVISION_REVOKE,
+    name: '撤销师生指导关系',
+    moduleName: 'supervision',
+    action: 'assignment:revoke',
+    description: '撤销指导关系并写入不可变历史',
+  },
+  {
+    code: PermissionCode.SUPERVISION_REASSIGN,
+    name: '改派指导教师',
+    moduleName: 'supervision',
+    action: 'assignment:reassign',
+    description: '显式撤销原关系后建立新关系，必须填写原因',
+  },
 ] as const
 
 /**
@@ -556,6 +605,10 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.GRADUATION_BATCH_STUDENT_READ,
     PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
     PermissionCode.GRADUATION_BATCH_DELETE,
+    PermissionCode.SUPERVISION_READ,
+    PermissionCode.SUPERVISION_ASSIGN,
+    PermissionCode.SUPERVISION_REVOKE,
+    PermissionCode.SUPERVISION_REASSIGN,
   ],
   DEPARTMENT_ADMIN: [
     PermissionCode.RBAC_ROLE_READ,
@@ -589,6 +642,10 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.GRADUATION_BATCH_READ,
     PermissionCode.GRADUATION_BATCH_STUDENT_READ,
     PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
+    PermissionCode.SUPERVISION_READ,
+    PermissionCode.SUPERVISION_ASSIGN,
+    PermissionCode.SUPERVISION_REVOKE,
+    PermissionCode.SUPERVISION_REASSIGN,
   ],
   MAJOR_ADMIN: [
     PermissionCode.RBAC_ROLE_READ,
@@ -606,6 +663,7 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.STUDENT_PROFILE_STATUS_UPDATE,
     PermissionCode.GRADUATION_BATCH_READ,
     PermissionCode.GRADUATION_BATCH_STUDENT_READ,
+    PermissionCode.SUPERVISION_READ,
   ],
   CLASS_COORDINATOR: [],
   TEACHER: [],

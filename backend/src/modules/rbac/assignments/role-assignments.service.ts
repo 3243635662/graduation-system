@@ -25,6 +25,9 @@ import {
   ROLE_SCOPE_TYPE,
   assignableRolesFor,
   canAssignRole,
+  canManageRole,
+  isNonAssignableRoleCode,
+  isRoleCode,
   requiresSchoolLevel,
 } from './role-assignment.policy.js'
 import type { AssignRoleBody } from './role-assignment.schema.js'
@@ -359,6 +362,11 @@ export class RoleAssignmentsService {
   async assign(actorId: string, input: AssignRoleBody): Promise<RoleAssignmentItem> {
     const capability = await this.loadCapability(actorId, PermissionCode.ROLE_ASSIGNMENT_ASSIGN)
 
+    // 模板角色 / 旧版超管 / 辅导员业务身份都不能通过分配接口授予
+    if (isNonAssignableRoleCode(input.roleCode)) {
+      throw forbidden('该角色仅作为系统模板或历史标识存在，不能通过角色分配接口授予')
+    }
+
     if (!canAssignRole(capability.roleCodes, input.roleCode)) {
       throw forbidden('不允许分配该角色')
     }
@@ -391,8 +399,14 @@ export class RoleAssignmentsService {
       throw new BadRequestException('目标用户已被禁用，不能分配角色')
     }
 
-    // 协管员必须满足至少一种现实资格；该判断只能在服务端完成
-    if (input.roleCode === RoleCode.CLASS_COORDINATOR && scopeOrgUnitId) {
+    // 协管员必须满足至少一种现实资格；该判断只能在服务端完成。
+    // 不依赖 scopeOrgUnitId 的真值分支：范围校验已要求该角色必须绑定班级，
+    // 这里再做一次显式保护，避免将来范围规则调整后出现「无资格授权」。
+    if (input.roleCode === RoleCode.CLASS_COORDINATOR) {
+      if (!scopeOrgUnitId) {
+        throw new BadRequestException('班级协管员必须绑定班级组织节点')
+      }
+
       await this.coordinatorEligibility.assertEligible(input.userId, scopeOrgUnitId)
     }
 
@@ -461,7 +475,8 @@ export class RoleAssignmentsService {
 
     const capability = await this.loadCapability(actorId, PermissionCode.ROLE_ASSIGNMENT_REVOKE)
 
-    if (!canAssignRole(capability.roleCodes, assignment.role.code as RoleCode)) {
+    // 撤销只看职责管理范围：模板角色不可再授予，但残留授权必须可以撤销
+    if (!canManageRole(capability.roleCodes, assignment.role.code)) {
       throw forbidden('不允许撤销该角色分配')
     }
 
@@ -615,7 +630,7 @@ export class RoleAssignmentsService {
     roleCode: string,
     scopeOrgUnitId: string | null,
   ): boolean {
-    if (requiresSchoolLevel(roleCode as RoleCode)) {
+    if (isRoleCode(roleCode) && requiresSchoolLevel(roleCode)) {
       return scope.kind === 'ALL' || capability.schoolLevel
     }
 

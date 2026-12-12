@@ -463,6 +463,7 @@ async function createDemoData() {
         })
         await tx.studentProfile.create({
           data: {
+            name: student.realName,
             userId: user.id,
             studentNo: student.studentNo,
             classId,
