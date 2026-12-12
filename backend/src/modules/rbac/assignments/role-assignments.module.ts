@@ -20,5 +20,6 @@ import { RoleAssignmentsService } from './role-assignments.service.js'
   imports: [AuthModule, AuthorizationModule, OrganizationModule, MenusModule, ProfilesModule],
   controllers: [RoleAssignmentsController],
   providers: [RoleAssignmentsService],
+  exports: [RoleAssignmentsService],
 })
 export class RoleAssignmentsModule {}

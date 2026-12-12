@@ -84,12 +84,16 @@ export class ImportCenterService {
       throw new BadRequestException('该导入类型必须指定毕业批次')
     }
 
+    const permissionByType: Partial<Record<ImportType, string>> = {
+      STUDENT_ROSTER: PermissionCode.STUDENT_PROFILE_CREATE,
+      COUNSELOR_CLASS_ASSIGNMENT: PermissionCode.COUNSELOR_ASSIGN,
+      ROLE_ASSIGNMENT: PermissionCode.ROLE_ASSIGNMENT_ASSIGN,
+    }
     const permission =
-      input.type === 'STUDENT_ROSTER'
-        ? PermissionCode.STUDENT_PROFILE_CREATE
-        : handler.requiresBatch
-          ? PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT
-          : PermissionCode.USER_CREATE
+      permissionByType[input.type] ??
+      (handler.requiresBatch
+        ? PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT
+        : PermissionCode.USER_CREATE)
 
     await this.scopeService.assertOrgUnitAccess(
       input.actorUserId,

@@ -60,6 +60,17 @@ describe('Auth (e2e)', () => {
     return emailFake.lastCodeFor(email)
   }
 
+  /** 注册请求统一携带模拟花名册激活信息（fake 中任何邮箱都视为已导入） */
+  function registerBody(input: Record<string, unknown>): Record<string, unknown> {
+    const email = String(input['email'] ?? '')
+
+    return {
+      ...input,
+      studentNo: email ? `E2E-${email.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}` : 'E2E-1',
+      bindingCode: 'E2E-BINDING-CODE',
+    }
+  }
+
   beforeAll(async () => {
     process.env['JWT_ACCESS_SECRET'] = 'e2e-test-secret'
     process.env['ACCESS_TOKEN_TTL_SECONDS'] = '900'
@@ -158,12 +169,14 @@ describe('Auth (e2e)', () => {
     it('未携带邮箱验证码时无法注册', async () => {
       await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({
-          realName: '缺验证码',
-          email: 'no-code@example.com',
-          password: 'password123',
-          confirmPassword: 'password123',
-        })
+        .send(
+          registerBody({
+            realName: '缺验证码',
+            email: 'no-code@example.com',
+            password: 'password123',
+            confirmPassword: 'password123',
+          }),
+        )
         .expect(400)
         .expect(({ body }) => {
           expect(body.code).toBe(40001)
@@ -177,13 +190,15 @@ describe('Auth (e2e)', () => {
     it('未发送验证码直接注册会被拒绝', async () => {
       await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({
-          realName: '未验证',
-          email: 'never-requested@example.com',
-          emailCode: '123456',
-          password: 'password123',
-          confirmPassword: 'password123',
-        })
+        .send(
+          registerBody({
+            realName: '未验证',
+            email: 'never-requested@example.com',
+            emailCode: '123456',
+            password: 'password123',
+            confirmPassword: 'password123',
+          }),
+        )
         .expect(400)
         .expect(({ body }) => {
           expect(body.code).toBe(40012)
@@ -197,13 +212,15 @@ describe('Auth (e2e)', () => {
 
       await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({
-          realName: '错误验证码',
-          email,
-          emailCode: wrongCode,
-          password: 'password123',
-          confirmPassword: 'password123',
-        })
+        .send(
+          registerBody({
+            realName: '错误验证码',
+            email,
+            emailCode: wrongCode,
+            password: 'password123',
+            confirmPassword: 'password123',
+          }),
+        )
         .expect(400)
         .expect(({ body }) => {
           expect(body.code).toBe(40011)
@@ -215,7 +232,7 @@ describe('Auth (e2e)', () => {
 
       const response = await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({ ...student, emailCode })
+        .send(registerBody({ ...student, emailCode }))
         .expect(201)
 
       expect(response.body.code).toBe(0)
@@ -233,24 +250,28 @@ describe('Auth (e2e)', () => {
 
       await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({
-          realName: '重复使用',
-          email,
-          emailCode,
-          password: 'password123',
-          confirmPassword: 'password123',
-        })
+        .send(
+          registerBody({
+            realName: '重复使用',
+            email,
+            emailCode,
+            password: 'password123',
+            confirmPassword: 'password123',
+          }),
+        )
         .expect(201)
 
       const reused = await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({
-          realName: '重复使用',
-          email,
-          emailCode,
-          password: 'password123',
-          confirmPassword: 'password123',
-        })
+        .send(
+          registerBody({
+            realName: '重复使用',
+            email,
+            emailCode,
+            password: 'password123',
+            confirmPassword: 'password123',
+          }),
+        )
         .expect(409)
 
       expect(reused.body.code).toBe(40900)
@@ -269,9 +290,9 @@ describe('Auth (e2e)', () => {
       }
 
       const responses = await Promise.all([
-        request(app.getHttpServer()).post(`${apiUrl}/register`).send(payload),
-        request(app.getHttpServer()).post(`${apiUrl}/register`).send(payload),
-        request(app.getHttpServer()).post(`${apiUrl}/register`).send(payload),
+        request(app.getHttpServer()).post(`${apiUrl}/register`).send(registerBody(payload)),
+        request(app.getHttpServer()).post(`${apiUrl}/register`).send(registerBody(payload)),
+        request(app.getHttpServer()).post(`${apiUrl}/register`).send(registerBody(payload)),
       ])
 
       const created = responses.filter((response) => response.status === 201)
@@ -299,7 +320,7 @@ describe('Auth (e2e)', () => {
 
       await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({ ...student, emailCode: '123456' })
+        .send(registerBody({ ...student, emailCode: '123456' }))
         .expect(409)
         .expect(({ body }) => {
           expect(body.code).toBe(40900)
@@ -309,13 +330,15 @@ describe('Auth (e2e)', () => {
     it('非法注册参数被 Zod 统一拦截', async () => {
       await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({
-          realName: 'a',
-          email: 'not-an-email',
-          emailCode: '12ab',
-          password: 'short',
-          confirmPassword: 'different',
-        })
+        .send(
+          registerBody({
+            realName: 'a',
+            email: 'not-an-email',
+            emailCode: '12ab',
+            password: 'short',
+            confirmPassword: 'different',
+          }),
+        )
         .expect(400)
         .expect(({ body }) => {
           expect(body.code).toBe(40001)
@@ -405,13 +428,15 @@ describe('Auth (e2e)', () => {
 
       await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({
-          realName: '无验证码可用',
-          email,
-          emailCode: '123456',
-          password: 'password123',
-          confirmPassword: 'password123',
-        })
+        .send(
+          registerBody({
+            realName: '无验证码可用',
+            email,
+            emailCode: '123456',
+            password: 'password123',
+            confirmPassword: 'password123',
+          }),
+        )
         .expect(400)
         .expect(({ body }) => {
           expect(body.code).toBe(40012)

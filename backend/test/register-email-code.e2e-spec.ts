@@ -29,6 +29,17 @@ import { setupEmailCodeTestEnv, TEST_PEPPER } from './fixtures/test-env.js'
 
 const apiUrl = `/${API_PREFIX}/auth`
 
+/** 注册请求统一携带模拟花名册激活信息（fake 中任何邮箱都视为已导入） */
+function registerBody(input: Record<string, unknown>): Record<string, unknown> {
+  const email = String(input['email'] ?? '')
+
+  return {
+    ...input,
+    studentNo: email ? `E2E-${email.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}` : 'E2E-1',
+    bindingCode: 'E2E-BINDING-CODE',
+  }
+}
+
 /** Redis 不可用的假客户端：isReady=false 时 RedisService 必须失败关闭 */
 const unavailableRedisClient = {
   isReady: false,
@@ -163,13 +174,15 @@ describe('邮箱验证码注册 (e2e)', () => {
 
     await request(app.getHttpServer())
       .post(`${apiUrl}/register`)
-      .send({
-        realName: '过期验证码',
-        email,
-        emailCode,
-        password: 'password123',
-        confirmPassword: 'password123',
-      })
+      .send(
+        registerBody({
+          realName: '过期验证码',
+          email,
+          emailCode,
+          password: 'password123',
+          confirmPassword: 'password123',
+        }),
+      )
       .expect(400)
       .expect(({ body }) => {
         expect(body.code).toBe(40012)
@@ -184,13 +197,15 @@ describe('邮箱验证码注册 (e2e)', () => {
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       const response = await request(app.getHttpServer())
         .post(`${apiUrl}/register`)
-        .send({
-          realName: '错误次数',
-          email,
-          emailCode: wrongCode,
-          password: 'password123',
-          confirmPassword: 'password123',
-        })
+        .send(
+          registerBody({
+            realName: '错误次数',
+            email,
+            emailCode: wrongCode,
+            password: 'password123',
+            confirmPassword: 'password123',
+          }),
+        )
         .expect(400)
 
       expect([40011, 40013]).toContain(response.body.code)
@@ -203,13 +218,15 @@ describe('邮箱验证码注册 (e2e)', () => {
     // 作废后即使输入正确验证码也无法注册
     await request(app.getHttpServer())
       .post(`${apiUrl}/register`)
-      .send({
-        realName: '错误次数',
-        email,
-        emailCode,
-        password: 'password123',
-        confirmPassword: 'password123',
-      })
+      .send(
+        registerBody({
+          realName: '错误次数',
+          email,
+          emailCode,
+          password: 'password123',
+          confirmPassword: 'password123',
+        }),
+      )
       .expect(400)
       .expect(({ body }) => {
         expect(body.code).toBe(40012)
@@ -222,13 +239,15 @@ describe('邮箱验证码注册 (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post(`${apiUrl}/register`)
-      .send({
-        realName: 'Cookie 契约',
-        email,
-        emailCode,
-        password: 'password123',
-        confirmPassword: 'password123',
-      })
+      .send(
+        registerBody({
+          realName: 'Cookie 契约',
+          email,
+          emailCode,
+          password: 'password123',
+          confirmPassword: 'password123',
+        }),
+      )
       .expect(201)
 
     // 响应体不得包含 Refresh Token 与密码哈希
@@ -251,16 +270,18 @@ describe('邮箱验证码注册 (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post(`${apiUrl}/register`)
-      .send({
-        realName: '学生角色',
-        email,
-        emailCode,
-        password: 'password123',
-        confirmPassword: 'password123',
-        // 客户端尝试作弊指定角色，必须被忽略
-        role: 'ADMIN',
-        roleId: 'role-admin',
-      })
+      .send(
+        registerBody({
+          realName: '学生角色',
+          email,
+          emailCode,
+          password: 'password123',
+          confirmPassword: 'password123',
+          // 客户端尝试作弊指定角色，必须被忽略
+          role: 'ADMIN',
+          roleId: 'role-admin',
+        }),
+      )
       .expect(201)
 
     expect(response.body.data.user.roles).toEqual([
@@ -289,13 +310,15 @@ describe('邮箱验证码注册 (e2e)', () => {
   it('Redis 不可用时注册接口不能跳过验证（返回 503）', async () => {
     await request(brokenApp.getHttpServer())
       .post(`${apiUrl}/register`)
-      .send({
-        realName: '无 Redis',
-        email: 'redis-down-register@example.com',
-        emailCode: '123456',
-        password: 'password123',
-        confirmPassword: 'password123',
-      })
+      .send(
+        registerBody({
+          realName: '无 Redis',
+          email: 'redis-down-register@example.com',
+          emailCode: '123456',
+          password: 'password123',
+          confirmPassword: 'password123',
+        }),
+      )
       .expect(503)
       .expect(({ body }) => {
         expect(body.code).toBe(50300)

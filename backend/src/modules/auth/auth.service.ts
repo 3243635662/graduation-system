@@ -310,7 +310,7 @@ export class AuthService {
         throw new BadRequestException('学号、姓名、邮箱或激活码校验失败')
       }
     } else {
-      // 花名册中若已存在该邮箱的未激活档案，必须走激活流程注册
+      // 邮箱白名单：只有花名册登记过的邮箱才允许注册，且必须走学号 + 激活码流程
       const roster = await this.prisma.studentProfile.findFirst({
         where: {
           email: input.email.trim().toLowerCase(),
@@ -319,9 +319,11 @@ export class AuthService {
         select: { studentNo: true },
       })
 
-      if (roster) {
-        throw new BadRequestException('该邮箱已登记在花名册中，请使用学号与激活码注册')
+      if (!roster) {
+        throw new BadRequestException('该邮箱未在学生花名册中登记，无法注册学生账号')
       }
+
+      throw new BadRequestException('该邮箱已登记在花名册中，请使用学号与激活码注册')
     }
 
     // 原子校验并消费验证码；Redis 不可用时抛出 503，绝不降级放行

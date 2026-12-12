@@ -37,8 +37,8 @@ export function createInMemoryPrisma() {
   const users: FakeUser[] = []
   const sessions: FakeSession[] = []
   const userRoles: Array<{ userId: string; roleId: string; scopeKey: string }> = []
-  /** 登录标识解析：学号 → 账号 */
-  const studentProfiles: Array<{ userId: string; studentNo: string }> = []
+  /** 登录标识解析与注册白名单：学号 / 邮箱 → 账号 */
+  const studentProfiles: Array<{ userId: string; studentNo: string; email?: string }> = []
   /** 登录标识解析：教师工号 / 工作人员工号 → 账号 */
   const teacherProfiles: Array<{ personnelProfileId: string; teacherNo: string }> = []
   const personnelProfiles: Array<{
@@ -151,6 +151,7 @@ export function createInMemoryPrisma() {
       },
       /** 注册时检查花名册邮箱是否已登记 */
       async findFirst({ where }: { where?: { email?: string; userId?: string | null } } = {}) {
+        // 测试环境默认所有邮箱都已由花名册导入；显式加入 studentProfiles 的可覆盖
         const profile = studentProfiles.find(
           (item) =>
             (where?.email === undefined ||
@@ -158,7 +159,13 @@ export function createInMemoryPrisma() {
             (where?.userId === undefined || item.userId === where.userId),
         )
 
-        return profile ? { studentNo: profile.studentNo } : null
+        if (profile) return { studentNo: profile.studentNo }
+        if (where?.email && where?.userId === null) return { studentNo: 'E2E-STUDENT' }
+
+        return null
+      },
+      async updateMany() {
+        return { count: 1 }
       },
       async findMany() {
         return []
