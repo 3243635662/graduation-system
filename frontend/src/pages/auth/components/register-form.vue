@@ -158,8 +158,15 @@ function updateEmail(value: string): void {
 
 async function handleSendCode(value: string): Promise<void> {
   updateEmail(value)
+  submitErrorKey.value = null
+  submitErrorText.value = ''
+
   const ok = await sendCode(value)
-  if (!ok) mailCard.value?.markFailed()
+
+  if (!ok) {
+    mailCard.value?.markFailed()
+    submitErrorKey.value = codeErrorKey.value
+  }
 }
 
 const values = form.useStore((state) => state.values)

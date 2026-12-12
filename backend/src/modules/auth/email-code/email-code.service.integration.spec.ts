@@ -10,7 +10,7 @@ import type { PrismaService } from '../../../prisma/prisma.service.js'
 import type { EmailService } from '../email/email.service.js'
 import { hashIdentifier, hashRegisterCode } from './email-code.crypto.js'
 import { buildEmailCodeKeys, type EmailCodeKeys } from './email-code.keys.js'
-import { EmailCodeService } from './email-code.service.js'
+import { EMAIL_CODE_ERROR_CODE, EmailCodeService } from './email-code.service.js'
 
 /**
  * 真实 Redis 集成测试
@@ -55,10 +55,20 @@ class CapturingEmailService {
 
 const REGISTERED_EMAILS = new Set<string>()
 
+/** 测试环境的花名册白名单：默认所有邮箱都已登记，按需移除以模拟未登记邮箱 */
+const UNROSTERED_EMAILS = new Set<string>()
+
 const prismaFake = {
   user: {
     async findUnique({ where }: { where: { email?: string } }) {
       return where.email && REGISTERED_EMAILS.has(where.email) ? { id: 'user-existing' } : null
+    },
+  },
+  studentProfile: {
+    async findFirst({ where }: { where?: { email?: string } } = {}) {
+      if (where?.email && UNROSTERED_EMAILS.has(where.email)) return null
+
+      return { id: 'profile-roster' }
     },
   },
 } as unknown as PrismaService
@@ -157,6 +167,23 @@ describe('EmailCodeService（真实 Redis 集成）', () => {
   })
 
   describe('发送验证码', () => {
+    it('邮箱未登记在花名册时拒绝发送注册码', async () => {
+      const email = uniqueEmail('unrostered')
+
+      UNROSTERED_EMAILS.add(email)
+
+      try {
+        await expect(
+          service.requestRegisterCode({ email, ip: '203.0.113.2' }),
+        ).rejects.toMatchObject({
+          response: { code: EMAIL_CODE_ERROR_CODE.NOT_IN_ROSTER },
+        })
+        expect(emailService.sent).toHaveLength(0)
+      } finally {
+        UNROSTERED_EMAILS.delete(email)
+      }
+    })
+
     it('返回有效期与冷却时间，并写入摘要而非明文', async () => {
       const email = uniqueEmail('send')
 

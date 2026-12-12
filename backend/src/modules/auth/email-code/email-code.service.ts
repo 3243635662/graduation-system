@@ -38,6 +38,8 @@ export const EMAIL_CODE_ERROR_CODE = {
   EXPIRED: 40012,
   /** 错误次数过多，验证码已作废 */
   EXHAUSTED: 40013,
+  /** 注册邮箱未在学生花名册中登记 */
+  NOT_IN_ROSTER: 40014,
   /** 邮件/验证码服务不可用 */
   UNAVAILABLE: 50300,
 } as const
@@ -112,6 +114,19 @@ export class EmailCodeService {
   async requestRegisterCode(options: RequestRegisterCodeOptions): Promise<SendEmailCodeResult> {
     const email = normalizeEmail(options.email)
     const emailHash = hashIdentifier(this.config.pepper, 'email', email)
+
+    // 0. 注册邮箱白名单：只有花名册已登记且尚未绑定的邮箱才能获取注册码
+    const rosterProfile = await this.prisma.studentProfile.findFirst({
+      where: { email, userId: null },
+      select: { id: true },
+    })
+
+    if (!rosterProfile) {
+      throw this.badRequest(
+        '该邮箱未在学生花名册中登记，无法获取注册验证码',
+        EMAIL_CODE_ERROR_CODE.NOT_IN_ROSTER,
+      )
+    }
 
     // 1. 发送冷却（先读，避免无意义地消耗小时配额）
     const cooldownTtl = await this.runRedis((client) => client.ttl(this.keys.cooldown(emailHash)))

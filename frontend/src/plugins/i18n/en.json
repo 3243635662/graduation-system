@@ -292,6 +292,7 @@
       "sent": "Code sent. Please check your inbox (and spam folder)",
       "hint": "The code is valid for 2 minutes and can be used only once",
       "invalidEmail": "Please enter a valid email address first",
+      "notInRoster": "This email is not on the student roster. Please check with your department.",
       "wrongCode": "Incorrect code, please try again",
       "expired": "The code has expired, please request a new one",
       "exhausted": "Too many incorrect attempts, please request a new code",

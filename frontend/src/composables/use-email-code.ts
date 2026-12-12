@@ -9,6 +9,7 @@ const FALLBACK_COOLDOWN_SECONDS = 60
 
 /** 错误码与 i18n key 的映射，避免组件里散落判断逻辑 */
 const SEND_ERROR_KEY: Record<number, string> = {
+  40014: 'registerForm.emailCode.notInRoster',
   42900: 'registerForm.emailCode.tooMany',
   50300: 'registerForm.emailCode.sendFailed',
 }
