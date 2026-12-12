@@ -42,6 +42,7 @@ import {
   EyeOffIcon,
   InfoIcon,
   LockKeyholeIcon,
+  MailIcon,
   UserRoundIcon,
 } from '@lucide/vue'
 import { useForm } from '@tanstack/vue-form'
@@ -312,6 +313,33 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
               @send="handleSendCode"
               @resend="handleSendCode"
             >
+              <!-- 保留原注册页输入框样式：透明 InputGroup + 图标 -->
+              <template #input="{ email, invalid, inputId, onInput }">
+                <Field :data-invalid="invalid">
+                  <FieldLabel :for="inputId" class="sr-only">
+                    {{ $t('registerForm.emailLabel') }}
+                  </FieldLabel>
+                  <InputGroup>
+                    <InputGroupAddon>
+                      <MailIcon />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      :id="inputId"
+                      :model-value="email"
+                      type="email"
+                      autocomplete="email"
+                      :placeholder="$t('registerForm.emailPlaceholder')"
+                      :aria-invalid="invalid"
+                      @update:model-value="(value: string | number) => onInput(String(value))"
+                    />
+                  </InputGroup>
+                  <FieldError
+                    :errors="translateErrors(form.getFieldMeta('email')?.errors ?? [])"
+                    class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                  />
+                </Field>
+              </template>
+
               <template #success>
                 <form.Field name="emailCode" :validators="fieldValidators.emailCode">
                   <template #default="{ field, state }">

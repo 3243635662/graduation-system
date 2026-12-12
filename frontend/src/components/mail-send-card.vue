@@ -12,6 +12,18 @@
 import { Button } from '@/components/ui/button'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
 
+/**
+ * 输入态插槽参数：父级可完全自定义邮箱输入框样式，
+ * 组件仍负责发送、动效、状态切换与校验时机。
+ */
+export interface MailSendInputSlotProps {
+  email: string
+  invalid: boolean
+  shaking: boolean
+  inputId: string
+  onInput: (value: string) => void
+}
+
 const props = withDefaults(
   defineProps<{
     /** 初始邮箱 */
@@ -246,15 +258,23 @@ defineExpose({ markInvalid, markFailed })
           v-if="!sent"
           key="input"
           class="flex flex-col justify-center gap-3"
+          :class="shaking ? 'animate-mail-shake' : ''"
           novalidate
           @submit.prevent="handleSend"
         >
+          <!-- 自定义输入态：父级保留原有输入框样式，组件只管动效与流程 -->
+          <slot
+            v-if="$slots.input"
+            name="input"
+            :email="email"
+            :invalid="invalid"
+            :input-id="uid"
+            :on-input="onInput"
+          />
           <div
+            v-else
             class="relative h-[52px] rounded-xl bg-background shadow-[inset_0_0_0_1px_var(--border)] transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_var(--primary),0_0_0_4px_var(--primary/12%)]"
-            :class="[
-              invalid ? 'shadow-[inset_0_0_0_1px_var(--destructive)]' : '',
-              shaking ? 'animate-mail-shake' : '',
-            ]"
+            :class="invalid ? 'shadow-[inset_0_0_0_1px_var(--destructive)]' : ''"
           >
             <label
               v-if="!hideLabel"
