@@ -896,7 +896,31 @@ async function handleBindEmail() {
             <TabsContent value="password" class="mt-0">
               <Separator />
               <CardContent class="flex flex-col gap-5 pt-5">
-                <!-- 核验邮箱 + 发送验证码：全站通用邮件动效组件 -->
+                <!-- 核验邮箱状态（保留原有样式） -->
+                <div class="flex flex-col gap-1.5">
+                  <Label class="text-xs font-medium">核验邮箱</Label>
+                  <div class="flex items-center gap-2">
+                    <div
+                      v-if="hasBoundEmail"
+                      class="flex shrink-0 items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"
+                    >
+                      <ShieldCheckIcon class="size-3.5" />
+                      <span>已验证</span>
+                    </div>
+                    <div
+                      v-else
+                      class="flex shrink-0 items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
+                    >
+                      <MailWarningIcon class="size-3.5" />
+                      <span>待绑定</span>
+                    </div>
+                  </div>
+                  <p v-if="!hasBoundEmail" class="text-[11px] text-muted-foreground">
+                    当前邮箱已解绑，无法接收改密验证码。请先在「换绑邮箱」中完成绑定。
+                  </p>
+                </div>
+
+                <!-- 发送验证码：全站通用邮件动效组件 -->
                 <MailSendCard
                   ref="pwdMailCard"
                   compact
@@ -1184,6 +1208,14 @@ async function handleBindEmail() {
                 </div>
                 <!-- 步骤 3：验证新邮箱并绑定（全站通用邮件动效组件） -->
                 <div v-else-if="emailStep === 3" class="flex flex-col gap-4">
+                  <div class="flex flex-col gap-1.5">
+                    <Label for="f-new-email" class="text-xs font-medium">
+                      新邮箱地址 <span class="ml-0.5 text-destructive">*</span>
+                    </Label>
+                    <p class="text-[11px] text-muted-foreground">
+                      该邮箱将作为新的登录标识，不能与其他账号重复。
+                    </p>
+                  </div>
                   <MailSendCard
                     ref="bindMailCard"
                     compact

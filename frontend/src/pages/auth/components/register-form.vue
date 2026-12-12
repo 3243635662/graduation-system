@@ -2,12 +2,8 @@
 import MailSendCard from '@/components/mail-send-card.vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from '@/components/ui/input-group'
+import { Input } from '@/components/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -40,9 +36,9 @@ import {
   EyeIcon,
   EyeOffIcon,
   InfoIcon,
-  LockKeyholeIcon,
+  LockIcon,
   MailIcon,
-  UserRoundIcon,
+  UserIcon,
 } from '@lucide/vue'
 import { useForm } from '@tanstack/vue-form'
 import { computed, shallowRef } from 'vue'
@@ -394,38 +390,40 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                   <FieldLabel :for="field.name" class="sr-only">
                     {{ $t('registerForm.passwordLabel') }}
                   </FieldLabel>
-                  <InputGroup>
-                    <InputGroupAddon>
-                      <LockKeyholeIcon />
-                    </InputGroupAddon>
-                    <InputGroupInput
+                  <div class="relative group">
+                    <div
+                      class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground group-focus-within:text-primary transition-colors"
+                    >
+                      <LockIcon class="w-4 h-4" />
+                    </div>
+                    <Input
                       :id="field.name"
                       :model-value="field.state.value"
                       :type="showPassword ? 'text' : 'password'"
                       autocomplete="new-password"
                       :placeholder="$t('registerForm.passwordPlaceholder')"
+                      class="w-full h-10 pl-9 pr-9 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                       :aria-invalid="state.meta.errors.length > 0"
                       @update:model-value="
                         (value: string | number) => field.handleChange(String(value))
                       "
                       @blur="field.handleBlur"
                     />
-                    <InputGroupAddon align="inline-end">
-                      <InputGroupButton
-                        variant="ghost"
-                        size="icon-xs"
-                        :aria-label="
-                          showPassword
-                            ? $t('registerForm.hidePassword')
-                            : $t('registerForm.showPassword')
-                        "
-                        @click="showPassword = !showPassword"
-                      >
-                        <EyeOffIcon v-if="showPassword" />
-                        <EyeIcon v-else />
-                      </InputGroupButton>
-                    </InputGroupAddon>
-                  </InputGroup>
+                    <button
+                      type="button"
+                      tabindex="-1"
+                      class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-muted-foreground hover:text-foreground transition-colors focus:outline-none cursor-pointer"
+                      :aria-label="
+                        showPassword
+                          ? $t('registerForm.hidePassword')
+                          : $t('registerForm.showPassword')
+                      "
+                      @click="showPassword = !showPassword"
+                    >
+                      <EyeOffIcon v-if="showPassword" class="w-4 h-4" />
+                      <EyeIcon v-else class="w-4 h-4" />
+                    </button>
+                  </div>
                   <FieldError
                     :errors="translateErrors(state.meta.errors)"
                     class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
@@ -440,38 +438,40 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                   <FieldLabel :for="field.name" class="sr-only">
                     {{ $t('registerForm.confirmPasswordLabel') }}
                   </FieldLabel>
-                  <InputGroup>
-                    <InputGroupAddon>
-                      <LockKeyholeIcon />
-                    </InputGroupAddon>
-                    <InputGroupInput
+                  <div class="relative group">
+                    <div
+                      class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground group-focus-within:text-primary transition-colors"
+                    >
+                      <LockIcon class="w-4 h-4" />
+                    </div>
+                    <Input
                       :id="field.name"
                       :model-value="field.state.value"
                       :type="showConfirmPassword ? 'text' : 'password'"
                       autocomplete="new-password"
                       :placeholder="$t('registerForm.confirmPasswordPlaceholder')"
+                      class="w-full h-10 pl-9 pr-9 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                       :aria-invalid="state.meta.errors.length > 0"
                       @update:model-value="
                         (value: string | number) => field.handleChange(String(value))
                       "
                       @blur="field.handleBlur"
                     />
-                    <InputGroupAddon align="inline-end">
-                      <InputGroupButton
-                        variant="ghost"
-                        size="icon-xs"
-                        :aria-label="
-                          showConfirmPassword
-                            ? $t('registerForm.hidePassword')
-                            : $t('registerForm.showPassword')
-                        "
-                        @click="showConfirmPassword = !showConfirmPassword"
-                      >
-                        <EyeOffIcon v-if="showConfirmPassword" />
-                        <EyeIcon v-else />
-                      </InputGroupButton>
-                    </InputGroupAddon>
-                  </InputGroup>
+                    <button
+                      type="button"
+                      tabindex="-1"
+                      class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-muted-foreground hover:text-foreground transition-colors focus:outline-none cursor-pointer"
+                      :aria-label="
+                        showConfirmPassword
+                          ? $t('registerForm.hidePassword')
+                          : $t('registerForm.showPassword')
+                      "
+                      @click="showConfirmPassword = !showConfirmPassword"
+                    >
+                      <EyeOffIcon v-if="showConfirmPassword" class="w-4 h-4" />
+                      <EyeIcon v-else class="w-4 h-4" />
+                    </button>
+                  </div>
                   <FieldError
                     :errors="translateErrors(state.meta.errors)"
                     class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
@@ -489,23 +489,26 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                   <FieldLabel :for="field.name" class="sr-only">
                     {{ $t('registerForm.realNameLabel') }}
                   </FieldLabel>
-                  <InputGroup>
-                    <InputGroupAddon>
-                      <UserRoundIcon />
-                    </InputGroupAddon>
-                    <InputGroupInput
+                  <div class="relative group">
+                    <div
+                      class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground group-focus-within:text-primary transition-colors"
+                    >
+                      <UserIcon class="w-4 h-4" />
+                    </div>
+                    <Input
                       :id="field.name"
                       :model-value="field.state.value"
                       type="text"
                       autocomplete="name"
                       :placeholder="$t('registerForm.realNamePlaceholder')"
+                      class="w-full h-10 pl-9 pr-3 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                       :aria-invalid="state.meta.errors.length > 0"
                       @update:model-value="
                         (value: string | number) => field.handleChange(String(value))
                       "
                       @blur="field.handleBlur"
                     />
-                  </InputGroup>
+                  </div>
                   <FieldError
                     :errors="translateErrors(state.meta.errors)"
                     class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
@@ -521,12 +524,13 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                     <FieldLabel :for="field.name" class="sr-only">
                       {{ $t('registerForm.studentNoLabel') }}
                     </FieldLabel>
-                    <InputGroupInput
+                    <Input
                       :id="field.name"
                       :model-value="field.state.value"
                       type="text"
                       autocomplete="off"
                       :placeholder="$t('registerForm.studentNoPlaceholder')"
+                      class="w-full h-9 px-2.5 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                       :aria-invalid="state.meta.errors.length > 0"
                       @update:model-value="
                         (value: string | number) => field.handleChange(String(value))
@@ -547,12 +551,13 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                     <FieldLabel :for="field.name" class="sr-only">
                       {{ $t('registerForm.bindingCodeLabel') }}
                     </FieldLabel>
-                    <InputGroupInput
+                    <Input
                       :id="field.name"
                       :model-value="field.state.value"
                       type="text"
                       autocomplete="off"
                       :placeholder="$t('registerForm.bindingCodePlaceholder')"
+                      class="w-full h-9 px-2.5 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                       :aria-invalid="state.meta.errors.length > 0"
                       @update:model-value="
                         (value: string | number) => field.handleChange(String(value))
@@ -600,7 +605,7 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
         <Button
           v-if="!isLast"
           type="button"
-          class="flex-1 h-10 sm:h-11 rounded-xl text-sm font-semibold"
+          class="flex-1 h-10 sm:h-11 rounded-xl text-sm font-semibold text-primary-foreground bg-primary shadow-md shadow-primary/25 hover:bg-primary/90 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-primary/30 active:translate-y-0 active:scale-[0.99] transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70 disabled:hover:translate-y-0"
           @click="handleNext"
         >
           {{ $t('registerForm.next') }}
@@ -609,10 +614,10 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
         <Button
           v-else
           type="submit"
-          class="flex-1 h-10 sm:h-11 rounded-xl text-sm font-semibold"
+          class="flex-1 h-10 sm:h-11 rounded-xl text-sm font-semibold text-primary-foreground bg-primary shadow-md shadow-primary/25 hover:bg-primary/90 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-primary/30 active:translate-y-0 active:scale-[0.99] transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70 disabled:hover:translate-y-0"
           :disabled="loading"
         >
-          <Spinner v-if="loading" />
+          <Spinner v-if="loading" class="w-4 h-4 text-primary-foreground" />
           <span v-else class="flex items-center gap-1.5">
             {{ $t('registerForm.submit') }}
             <ArrowRightIcon />
