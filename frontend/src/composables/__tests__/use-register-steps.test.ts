@@ -25,6 +25,13 @@ describe('useRegisterSteps', () => {
     expect(steps.step.value).toBe(0)
   })
 
+  it('邮箱已填、验证码为空时定位到 emailCode 字段', () => {
+    const steps = useRegisterSteps(ref(values({ email: 'student@example.com' })))
+
+    expect(steps.firstInvalidField()).toBe('emailCode')
+    expect(steps.next()).toBe(false)
+  })
+
   it('邮箱与验证码填好后可以进入密码步骤', () => {
     const steps = useRegisterSteps(
       ref(values({ email: 'student@example.com', emailCode: '123456' })),

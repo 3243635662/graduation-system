@@ -57,10 +57,15 @@ export function useRegisterSteps(values: Readonly<Ref<RegisterValues>>) {
   const titleKey = computed(() => registerSteps[step.value]?.titleKey ?? '')
   const descriptionKey = computed(() => registerSteps[step.value]?.descriptionKey ?? '')
 
-  function validateCurrent(): boolean {
+  /** 返回当前步骤首个未通过校验的字段名；全部通过返回 null */
+  function firstInvalidField(): (typeof stepFields)[number][number] | null {
     const names = stepFields[step.value] ?? []
 
-    return names.every((name) => isFieldValid(values.value, name))
+    return names.find((name) => !isFieldValid(values.value, name)) ?? null
+  }
+
+  function validateCurrent(): boolean {
+    return firstInvalidField() === null
   }
 
   function next(): boolean {
@@ -78,5 +83,16 @@ export function useRegisterSteps(values: Readonly<Ref<RegisterValues>>) {
     if (index >= 0 && index <= step.value) step.value = index
   }
 
-  return { step, isFirst, isLast, titleKey, descriptionKey, validateCurrent, next, previous, goTo }
+  return {
+    step,
+    isFirst,
+    isLast,
+    titleKey,
+    descriptionKey,
+    validateCurrent,
+    firstInvalidField,
+    next,
+    previous,
+    goTo,
+  }
 }

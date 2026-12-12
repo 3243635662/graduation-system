@@ -285,6 +285,7 @@
     "emailCode": {
       "label": "Email verification code",
       "placeholder": "6-digit code",
+      "required": "Please send and enter the verification code",
       "send": "Send code",
       "sending": "Sending…",
       "resend": "Resend in {seconds}s",

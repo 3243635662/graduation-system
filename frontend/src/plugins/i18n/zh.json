@@ -258,6 +258,7 @@
     "emailCode": {
       "label": "邮箱验证码",
       "placeholder": "6 位数字验证码",
+      "required": "请获取且填写验证码",
       "send": "发送验证码",
       "sending": "发送中…",
       "resend": "{seconds}s 后重发",

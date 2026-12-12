@@ -163,7 +163,8 @@ async function handleSendCode(value: string): Promise<void> {
 }
 
 const values = form.useStore((state) => state.values)
-const { step, isFirst, isLast, descriptionKey, next, previous, goTo } = useRegisterSteps(values)
+const { step, isFirst, isLast, descriptionKey, firstInvalidField, next, previous, goTo } =
+  useRegisterSteps(values)
 
 const stepDirection = shallowRef<'forward' | 'backward'>('forward')
 const transitionName = computed(() =>
@@ -173,10 +174,19 @@ const transitionName = computed(() =>
 function handleNext(): void {
   stepDirection.value = 'forward'
 
-  if (!next()) {
-    submitErrorKey.value = 'validation.required'
+  const invalidField = firstInvalidField()
+
+  if (invalidField) {
+    // 邮箱已填但验证码未获取/未填写时给出精确提示
+    submitErrorKey.value =
+      invalidField === 'emailCode' && currentEmail.value
+        ? 'registerForm.emailCode.required'
+        : 'validation.required'
     submitErrorText.value = ''
+    return
   }
+
+  next()
 }
 
 function handlePrevious(): void {
