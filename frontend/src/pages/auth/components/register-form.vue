@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import MailSendCard from '@/components/mail-send-card.vue'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import {
@@ -374,9 +373,12 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                         :errors="translateErrors(state.meta.errors)"
                         class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
                       />
-                      <Alert v-if="codeError" variant="destructive" class="px-2.5 py-1.5">
-                        <AlertDescription class="text-[11px]">{{ codeError }}</AlertDescription>
-                      </Alert>
+                      <div
+                        v-if="codeError"
+                        class="animate-auth-feedback px-2.5 py-1.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-[11px] motion-reduce:animate-none"
+                      >
+                        {{ codeError }}
+                      </div>
                     </Field>
                   </template>
                 </form.Field>
@@ -566,23 +568,22 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
               </form.Field>
             </div>
 
-            <Alert class="px-2.5 py-1.5">
-              <InfoIcon />
-              <AlertDescription class="text-[11px]">
-                {{ $t('registerForm.bindingHint') }}
-              </AlertDescription>
-            </Alert>
+            <div
+              class="px-2.5 py-1.5 rounded-lg bg-muted/70 border border-border flex items-center gap-1.5 text-[11px] text-muted-foreground"
+            >
+              <InfoIcon class="w-3.5 h-3.5 shrink-0 text-primary" />
+              {{ $t('registerForm.bindingHint') }}
+            </div>
           </template>
         </FieldGroup>
       </Transition>
 
-      <Alert
+      <div
         v-if="submitError"
-        variant="destructive"
-        class="animate-auth-feedback motion-reduce:animate-none"
+        class="animate-auth-feedback p-2.5 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs motion-reduce:animate-none"
       >
-        <AlertDescription class="text-xs">{{ submitError }}</AlertDescription>
-      </Alert>
+        {{ submitError }}
+      </div>
 
       <div class="flex gap-2">
         <Button
