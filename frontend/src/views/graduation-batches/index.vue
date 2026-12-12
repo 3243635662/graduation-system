@@ -269,7 +269,7 @@ async function submitTransition(): Promise<void> {
           <BatchOverviewIllustration class="hidden h-auto w-28 shrink-0 text-primary md:block" />
         </div>
 
-        <div class="grid gap-2 sm:grid-cols-3">
+        <div class="stagger-children grid gap-2 sm:grid-cols-3">
           <div class="rounded-md border bg-card/80 px-3 py-2">
             <div class="flex items-center justify-between text-xs text-muted-foreground">
               <span>全部批次</span>

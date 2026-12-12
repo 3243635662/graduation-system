@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { BasicPage } from '@/components/global-layout'
+import InkTypingText from '@/components/ink-typing-text.vue'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -26,10 +27,12 @@ defineProps<{
       <Card class="border-dashed">
         <CardHeader>
           <CardTitle class="flex flex-wrap items-center gap-2 text-base">
-            {{ title }}
+            <InkTypingText :text="title" />
             <Badge variant="secondary">V1 页面骨架</Badge>
           </CardTitle>
-          <CardDescription>{{ description }}</CardDescription>
+          <CardDescription class="prose-protect">
+            <InkTypingText :text="description" as="span" />
+          </CardDescription>
         </CardHeader>
 
         <CardContent class="space-y-4">
@@ -40,14 +43,14 @@ defineProps<{
 
           <div class="space-y-2">
             <p class="text-sm font-medium">规划功能</p>
-            <ul class="grid gap-2 sm:grid-cols-2">
+            <ul class="stagger-children grid gap-2 sm:grid-cols-2">
               <li
                 v-for="feature in features"
                 :key="feature"
                 class="flex items-start gap-2 text-sm text-muted-foreground"
               >
                 <span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
-                <span>{{ feature }}</span>
+                <span class="prose-protect">{{ feature }}</span>
               </li>
             </ul>
           </div>

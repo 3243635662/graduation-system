@@ -39,6 +39,7 @@ declare module 'vue' {
     GlobalLayoutTwoCol: typeof import('./../components/global-layout/two-col.vue')['default']
     GlobalLayoutTwoColAside: typeof import('./../components/global-layout/two-col-aside.vue')['default']
     HighlightText: typeof import('./../components/highlight-text.vue')['default']
+    InkTypingText: typeof import('./../components/ink-typing-text.vue')['default']
     InspiraUiFlickeringGrid: typeof import('./../components/inspira-ui/flickering-grid.vue')['default']
     InspiraUiGlowingEffect: typeof import('./../components/inspira-ui/glowing-effect.vue')['default']
     InspiraUiMarquee: typeof import('./../components/inspira-ui/marquee/index.vue')['default']

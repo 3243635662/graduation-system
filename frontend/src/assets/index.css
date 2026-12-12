@@ -151,6 +151,10 @@
   --animate-accordion-up: accordion-up 0.2s ease-out;
   /* InputOTP 光标闪烁 */
   --animate-caret-blink: caret-blink 1s ease-out infinite;
+  /* 水墨晕染式打字：逐字从高斯模糊快速对焦 */
+  --animate-ink-type: ink-type 0.42s cubic-bezier(0.2, 0, 0, 1) both;
+  /* 卡片/列表项错峰入场与滚动淡入共用 */
+  --animate-enter-rise: enter-rise 0.5s cubic-bezier(0.2, 0, 0, 1) both;
 
   /*
    * 认证页动效统一注册为动画令牌，组件里直接用 animate-auth-* 调用：
@@ -179,6 +183,37 @@
     20%,
     50% {
       opacity: 0;
+    }
+  }
+
+  @keyframes enter-rise {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0);
+    }
+
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes ink-type {
+    from {
+      opacity: 0;
+      filter: blur(6px);
+      transform: translate3d(0, 2px, 0);
+    }
+
+    70% {
+      opacity: 0.9;
+      filter: blur(1px);
+    }
+
+    to {
+      opacity: 1;
+      filter: blur(0);
+      transform: translate3d(0, 0, 0);
     }
   }
 
@@ -248,6 +283,11 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+
+  /* 时间、输出与动态数值统一等宽，避免倒计时和统计值变化时左右抖动 */
+  :where(time, output) {
+    font-variant-numeric: tabular-nums;
   }
 
   /*
@@ -678,10 +718,187 @@
   --shimmer-angle: calc(--value(integer) * 1deg);
 }
 
+/* 水墨晕染式打字：每个字按 --char-index 递增 30ms 依次对焦 */
+@utility ink-typing {
+  & > span {
+    display: inline-block;
+    animation: var(--animate-ink-type);
+    animation-delay: calc(var(--char-index, 0) * 30ms);
+    will-change: filter, opacity;
+  }
+}
+
+/* 段落排版保护：避免最后一个单字孤立落到下一行 */
+@utility prose-protect {
+  text-wrap: pretty;
+}
+
+/* 列表项 / 卡片项错峰入场：每项间隔 0.05s，最多覆盖 12 项 */
+@utility stagger-children {
+  & > :nth-child(1) {
+    --stagger-index: 0;
+  }
+  & > :nth-child(2) {
+    --stagger-index: 1;
+  }
+  & > :nth-child(3) {
+    --stagger-index: 2;
+  }
+  & > :nth-child(4) {
+    --stagger-index: 3;
+  }
+  & > :nth-child(5) {
+    --stagger-index: 4;
+  }
+  & > :nth-child(6) {
+    --stagger-index: 5;
+  }
+  & > :nth-child(7) {
+    --stagger-index: 6;
+  }
+  & > :nth-child(8) {
+    --stagger-index: 7;
+  }
+  & > :nth-child(9) {
+    --stagger-index: 8;
+  }
+  & > :nth-child(10) {
+    --stagger-index: 9;
+  }
+  & > :nth-child(11) {
+    --stagger-index: 10;
+  }
+  & > :nth-child(12) {
+    --stagger-index: 11;
+  }
+
+  & > * {
+    animation: var(--animate-enter-rise);
+    animation-delay: calc(var(--stagger-index, 0) * 50ms);
+  }
+}
+
+/* 滚动入场：用原生 scroll-driven animation，无 JS 观察器；不支持时元素保持可见 */
+@utility reveal-on-scroll {
+  @supports (animation-timeline: view()) {
+    animation: enter-rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 28%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shimmer {
     animation: none;
     background-image: none;
     -webkit-text-fill-color: currentColor;
   }
+
+  .ink-typing > span {
+    animation: none;
+    opacity: 1;
+    filter: none;
+    transform: none;
+    will-change: auto;
+  }
+
+  .stagger-children > *,
+  .reveal-on-scroll {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ==========================================
+   统一聚焦态：双环咬合
+
+   组件自带的 focus-visible:ring-[3px] 与手写表单的 focus:ring-2 会互相叠加，
+   聚焦时显得很粗。这里用无层级 CSS 统一替换成 1px 背景缝 + 3px 低饱和外环，
+   既保留双环咬合感，又不会形成厚重的一圈。InputGroup 的环画在外层容器上，
+   因此排除其内部控制，避免双重聚焦。
+   ========================================== */
+:where(
+    input,
+    textarea,
+    select,
+    button,
+    [role='combobox'],
+    [role='checkbox'],
+    [role='radio'],
+    [role='switch'],
+    [role='tab'],
+    [role='slider'],
+    [contenteditable='true']
+  ):not([data-slot='input-group-control']):not(:disabled):focus-visible {
+  outline: none;
+  border-color: color-mix(in oklab, var(--ring) 24%, var(--border));
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--background) 92%, transparent),
+    0 0 0 4px color-mix(in oklab, var(--ring) 16%, transparent);
+}
+
+:where(
+    input,
+    textarea,
+    select,
+    button,
+    [role='combobox'],
+    [role='checkbox'],
+    [role='radio'],
+    [role='switch'],
+    [role='tab'],
+    [role='slider'],
+    [contenteditable='true']
+  ):not([data-slot='input-group-control']):not(:disabled)[aria-invalid='true']:focus-visible {
+  border-color: var(--destructive);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--background) 92%, transparent),
+    0 0 0 4px color-mix(in oklab, var(--destructive) 14%, transparent);
+}
+
+@media (forced-colors: active) {
+  :where(
+    input,
+    textarea,
+    select,
+    button,
+    [role='combobox'],
+    [role='checkbox'],
+    [role='radio'],
+    [role='switch'],
+    [role='tab'],
+    [role='slider'],
+    [contenteditable='true']
+  ):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
+
+/* ==========================================
+   暗色模式字重下调
+
+   白字在深色底上视觉更粗、更显大，这里统一把常见字重降一档，
+   仅调整显式字重类与 strong，不改变字号和行高，也不影响亮色模式。
+   ========================================== */
+.dark :where(.font-medium) {
+  font-weight: 400;
+}
+
+.dark :where(.font-semibold) {
+  font-weight: 500;
+}
+
+.dark :where(.font-bold) {
+  font-weight: 600;
+}
+
+.dark :where(.font-extrabold) {
+  font-weight: 700;
+}
+
+.dark :where(strong, b) {
+  font-weight: 600;
 }

@@ -964,7 +964,9 @@ async function handleBindEmail() {
                     >
                       <Spinner v-if="pwdSending" />
                       <span v-if="pwdSending">发送中…</span>
-                      <span v-else-if="pwdSecondsLeft > 0">{{ pwdSecondsLeft }}s 后重发</span>
+                      <span v-else-if="pwdSecondsLeft > 0" class="tabular-nums"
+                        >{{ pwdSecondsLeft }}s 后重发</span
+                      >
                       <span v-else>获取验证码</span>
                     </Button>
                   </div>
@@ -1116,7 +1118,7 @@ async function handleBindEmail() {
                   <ShieldCheckIcon />
                   <AlertDescription class="text-xs">
                     身份已验证，请在
-                    <span class="font-mono font-semibold"
+                    <span class="font-mono font-semibold tabular-nums"
                       >{{ Math.floor(tokenSecondsLeft / 60) }}:{{
                         String(tokenSecondsLeft % 60).padStart(2, '0')
                       }}</span
@@ -1271,7 +1273,9 @@ async function handleBindEmail() {
                       >
                         <Spinner v-if="bindSending" />
                         <span v-if="bindSending">发送中…</span>
-                        <span v-else-if="bindSecondsLeft > 0">{{ bindSecondsLeft }}s 后重发</span>
+                        <span v-else-if="bindSecondsLeft > 0" class="tabular-nums"
+                          >{{ bindSecondsLeft }}s 后重发</span
+                        >
                         <span v-else>获取验证码</span>
                       </Button>
                     </div>

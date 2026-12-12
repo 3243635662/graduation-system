@@ -54,7 +54,7 @@ function shuffleList() {
               {{ item.email }}
             </p>
           </div>
-          <div class="font-medium">
+          <div class="font-medium tabular-nums">
             {{ item.amount }}
           </div>
         </div>

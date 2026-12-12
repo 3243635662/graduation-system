@@ -6,7 +6,7 @@ import RecentSales from './recent-sales.vue'
 </script>
 
 <template>
-  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  <div class="stagger-children grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
     <Card>
       <CardHeader class="flex flex-row items-center justify-between pb-2 space-y-0">
         <CardTitle class="text-sm font-medium"> Total Revenue </CardTitle>
@@ -24,7 +24,7 @@ import RecentSales from './recent-sales.vue'
         </svg>
       </CardHeader>
       <CardContent>
-        <div class="text-2xl font-bold">$45,231.89</div>
+        <div class="text-2xl font-bold tabular-nums">$45,231.89</div>
         <p class="text-xs text-muted-foreground">+20.1% from last month</p>
       </CardContent>
     </Card>
@@ -47,7 +47,7 @@ import RecentSales from './recent-sales.vue'
         </svg>
       </CardHeader>
       <CardContent>
-        <div class="text-2xl font-bold">+2350</div>
+        <div class="text-2xl font-bold tabular-nums">+2350</div>
         <p class="text-xs text-muted-foreground">+180.1% from last month</p>
       </CardContent>
     </Card>
@@ -69,7 +69,7 @@ import RecentSales from './recent-sales.vue'
         </svg>
       </CardHeader>
       <CardContent>
-        <div class="text-2xl font-bold">+12,234</div>
+        <div class="text-2xl font-bold tabular-nums">+12,234</div>
         <p class="text-xs text-muted-foreground">+19% from last month</p>
       </CardContent>
     </Card>
@@ -90,13 +90,13 @@ import RecentSales from './recent-sales.vue'
         </svg>
       </CardHeader>
       <CardContent>
-        <div class="text-2xl font-bold">+573</div>
+        <div class="text-2xl font-bold tabular-nums">+573</div>
         <p class="text-xs text-muted-foreground">+201 since last hour</p>
       </CardContent>
     </Card>
   </div>
 
-  <div class="grid grid-cols-1 gap-4 lg:grid-cols-7">
+  <div class="reveal-on-scroll grid grid-cols-1 gap-4 lg:grid-cols-7">
     <OverviewChart class="col-span-1 lg:col-span-4" />
     <Card class="col-span-1 lg:col-span-3">
       <CardHeader>

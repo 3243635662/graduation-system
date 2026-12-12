@@ -2,6 +2,7 @@
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuth } from '@/composables/use-auth'
@@ -156,15 +157,17 @@ const form = useForm({
                 >
                   <IdCardIcon class="w-4 h-4" />
                 </div>
-                <input
+                <Input
                   :id="field.name"
-                  :value="field.state.value"
+                  :model-value="field.state.value"
                   type="text"
                   autocomplete="username"
                   :placeholder="$t('loginForm.identifierPlaceholder')"
-                  class="w-full h-11 pl-10 pr-3.5 rounded-xl bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition-all duration-200"
+                  class="w-full h-11 pl-10 pr-3.5 rounded-xl bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                   :aria-invalid="state.meta.errors.length > 0"
-                  @input="field.handleChange(($event.target as HTMLInputElement).value)"
+                  @update:model-value="
+                    (value: string | number) => field.handleChange(String(value))
+                  "
                   @blur="field.handleBlur"
                 />
               </div>
@@ -189,15 +192,17 @@ const form = useForm({
                 >
                   <LockIcon class="w-4 h-4" />
                 </div>
-                <input
+                <Input
                   :id="field.name"
-                  :value="field.state.value"
+                  :model-value="field.state.value"
                   :type="showPassword ? 'text' : 'password'"
                   autocomplete="current-password"
                   :placeholder="$t('loginForm.passwordPlaceholder')"
-                  class="w-full h-11 pl-10 pr-10 rounded-xl bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition-all duration-200"
+                  class="w-full h-11 pl-10 pr-10 rounded-xl bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                   :aria-invalid="state.meta.errors.length > 0"
-                  @input="field.handleChange(($event.target as HTMLInputElement).value)"
+                  @update:model-value="
+                    (value: string | number) => field.handleChange(String(value))
+                  "
                   @blur="field.handleBlur"
                 />
                 <button

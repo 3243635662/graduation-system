@@ -149,7 +149,7 @@ function submitPurge(): void {
           <RecycleIllustration class="w-full" />
         </div>
 
-        <div class="col-start-2 mt-3 grid gap-2 sm:grid-cols-3 lg:pr-48">
+        <div class="stagger-children col-start-2 mt-3 grid gap-2 sm:grid-cols-3 lg:pr-48">
           <div class="recycle-notice-tile flex items-center gap-3 rounded-md border px-3 py-2">
             <ArchiveIcon class="recycle-notice-accent shrink-0" />
             <div class="min-w-0">
@@ -229,7 +229,7 @@ function submitPurge(): void {
         </template>
 
         <template #cell-daysLeft="{ row }">
-          <Badge variant="secondary" class="gap-1.5">
+          <Badge variant="secondary" class="gap-1.5 tabular-nums">
             <span :class="cn('size-1.5 rounded-full', daysLeftDotClass(row.daysLeft))" />
             剩余 {{ row.daysLeft }} 天
           </Badge>

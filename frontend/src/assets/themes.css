@@ -43,13 +43,13 @@
 
   /* Colors */
   --background: oklch(0.9789 0.0082 121.6272);
-  --foreground: oklch(0 0 0);
+  --foreground: oklch(0.14 0 0);
 
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0 0 0);
+  --card-foreground: oklch(0.14 0 0);
 
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0 0 0);
+  --popover-foreground: oklch(0.14 0 0);
 
   --primary: oklch(0.5106 0.2301 276.9656);
   --primary-foreground: oklch(1 0 0);
@@ -61,12 +61,12 @@
   --muted-foreground: oklch(0.3211 0 0);
 
   --accent: oklch(0.7686 0.1647 70.0804);
-  --accent-foreground: oklch(0 0 0);
+  --accent-foreground: oklch(0.14 0 0);
 
   --destructive: oklch(0.6368 0.2078 25.3313);
   --destructive-foreground: oklch(1 0 0);
 
-  --border: oklch(0 0 0);
+  --border: oklch(0.14 0 0);
   --input: oklch(0.5555 0 0);
   --ring: oklch(0.7853 0.1041 274.7134);
 
@@ -79,12 +79,12 @@
 
   /* Sidebar */
   --sidebar: oklch(0.9789 0.0082 121.6272);
-  --sidebar-foreground: oklch(0 0 0);
+  --sidebar-foreground: oklch(0.14 0 0);
   --sidebar-primary: oklch(0.5106 0.2301 276.9656);
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.7686 0.1647 70.0804);
-  --sidebar-accent-foreground: oklch(0 0 0);
-  --sidebar-border: oklch(0 0 0);
+  --sidebar-accent-foreground: oklch(0.14 0 0);
+  --sidebar-border: oklch(0.14 0 0);
   --sidebar-ring: oklch(0.7853 0.1041 274.7134);
 }
 
@@ -94,7 +94,7 @@
 
 .theme-soft-pop.dark {
   --theme-radius: 1rem;
-  --background: oklch(0 0 0);
+  --background: oklch(0.14 0 0);
   --foreground: oklch(1 0 0);
 
   --card: oklch(0.2455 0.0217 257.2823);
@@ -104,19 +104,19 @@
   --popover-foreground: oklch(1 0 0);
 
   --primary: oklch(0.6801 0.1583 276.9349);
-  --primary-foreground: oklch(0 0 0);
+  --primary-foreground: oklch(0.14 0 0);
 
   --secondary: oklch(0.7845 0.1325 181.912);
-  --secondary-foreground: oklch(0 0 0);
+  --secondary-foreground: oklch(0.14 0 0);
 
   --muted: oklch(0.3211 0 0);
   --muted-foreground: oklch(0.8452 0 0);
 
   --accent: oklch(0.879 0.1534 91.6054);
-  --accent-foreground: oklch(0 0 0);
+  --accent-foreground: oklch(0.14 0 0);
 
   --destructive: oklch(0.7106 0.1661 22.2162);
-  --destructive-foreground: oklch(0 0 0);
+  --destructive-foreground: oklch(0.14 0 0);
 
   --border: oklch(0.4459 0 0);
   --input: oklch(1 0 0);
@@ -128,12 +128,12 @@
   --chart-4: oklch(0.7253 0.1752 349.7607);
   --chart-5: oklch(0.8003 0.1821 151.711);
 
-  --sidebar: oklch(0 0 0);
+  --sidebar: oklch(0.14 0 0);
   --sidebar-foreground: oklch(1 0 0);
   --sidebar-primary: oklch(0.6801 0.1583 276.9349);
-  --sidebar-primary-foreground: oklch(0 0 0);
+  --sidebar-primary-foreground: oklch(0.14 0 0);
   --sidebar-accent: oklch(0.879 0.1534 91.6054);
-  --sidebar-accent-foreground: oklch(0 0 0);
+  --sidebar-accent-foreground: oklch(0.14 0 0);
   --sidebar-border: oklch(1 0 0);
   --sidebar-ring: oklch(0.6801 0.1583 276.9349);
 }
@@ -231,7 +231,7 @@
   --shadow-blur: 3px;
   --shadow-spread: 0px;
   --shadow-opacity: 0.1;
-  --shadow-color: oklch(0 0 0);
+  --shadow-color: oklch(0.14 0 0);
 
   --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
   --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
@@ -369,7 +369,7 @@
   --shadow-blur: 3px;
   --shadow-spread: 0px;
   --shadow-opacity: 0.1;
-  --shadow-color: oklch(0 0 0);
+  --shadow-color: oklch(0.14 0 0);
 
   --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
   --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
@@ -507,7 +507,7 @@
   --shadow-blur: 3px;
   --shadow-spread: 0px;
   --shadow-opacity: 0.1;
-  --shadow-color: oklch(0 0 0);
+  --shadow-color: oklch(0.14 0 0);
 
   --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
   --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
@@ -615,7 +615,7 @@
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.2337 0.0261 338.1961);
   --sidebar-accent-foreground: oklch(0.9674 0.0013 286.3752);
-  --sidebar-border: oklch(0 0 0);
+  --sidebar-border: oklch(0.14 0 0);
   --sidebar-ring: oklch(0.5916 0.218 0.5844);
 }
 
@@ -624,11 +624,11 @@
    ========================================== */
 
 .theme-twitter.dark {
-  --background: oklch(0 0 0);
+  --background: oklch(0.14 0 0);
   --foreground: oklch(0.9328 0.0025 228.7857);
   --card: oklch(0.2097 0.008 274.5332);
   --card-foreground: oklch(0.8853 0 0);
-  --popover: oklch(0 0 0);
+  --popover: oklch(0.14 0 0);
   --popover-foreground: oklch(0.9328 0.0025 228.7857);
   --primary: oklch(0.6692 0.1607 245.011);
   --primary-foreground: oklch(1 0 0);
@@ -734,4 +734,35 @@
 .theme-nature.dark {
   --org-major: oklch(0.74 0.12 210);
   --org-class: oklch(0.72 0.13 280);
+}
+
+/* ==========================================
+   全站微对比边框
+
+   各主题原本自带的 --border / --input 对比跨度过大（部分甚至是纯黑），
+   这里统一收束到「前景色 + 背景色」的低比例混合：既不刺眼，
+   又能靠整体色阶而非粗黑边来分层。写在文件末尾，确保覆盖各主题自身的定义。
+   ========================================== */
+:root,
+.theme-zinc,
+.theme-soft-pop,
+.theme-twitter,
+.theme-nature,
+.theme-claude,
+.theme-blossom {
+  --border: color-mix(in oklab, var(--foreground) 14%, var(--background));
+  --input: color-mix(in oklab, var(--foreground) 18%, var(--background));
+  --sidebar-border: color-mix(in oklab, var(--sidebar-foreground) 12%, var(--sidebar));
+}
+
+.dark,
+.theme-zinc.dark,
+.theme-soft-pop.dark,
+.theme-twitter.dark,
+.theme-nature.dark,
+.theme-claude.dark,
+.theme-blossom.dark {
+  --border: color-mix(in oklab, var(--foreground) 18%, var(--background));
+  --input: color-mix(in oklab, var(--foreground) 22%, var(--background));
+  --sidebar-border: color-mix(in oklab, var(--sidebar-foreground) 16%, var(--sidebar));
 }
