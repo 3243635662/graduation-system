@@ -555,6 +555,49 @@ describe('StudentProfileService', () => {
     expect(profile.createdById).toBe('actor-1')
   })
 
+  it('未指定绑定码时服务端自动生成，明文只随创建响应返回', async () => {
+    const profile = await service.create({ studentNo: '20240997', name: '自动码学生' }, 'actor-1')
+
+    expect(profile.bindingCode).toMatch(/^[A-Za-z0-9_-]{12,}$/)
+    expect(profile.bindingCodeHash).not.toBe(profile.bindingCode)
+
+    // 返回的明文可以直接用于绑定
+    const bound = await service.bindAccount(
+      {
+        studentNo: '20240997',
+        bindingCode: profile.bindingCode,
+        userId: 'user-student',
+        realName: '自动码学生',
+      },
+      'actor-1',
+    )
+
+    expect(bound.userId).toBe('user-student')
+  })
+
+  it('重置绑定码使旧码失效，明文只返回一次', async () => {
+    const created = await service.create(
+      { studentNo: '20240996', name: '重置学生', bindingCode: 'OLD-CODE-001' },
+      'actor-1',
+    )
+
+    const reset = await service.regenerateBindingCode(String(created.id), 'actor-1')
+
+    expect(reset.bindingCode).not.toBe('OLD-CODE-001')
+    expect(reset.bindingCode).toMatch(/^[A-Za-z0-9_-]{12,}$/)
+
+    await expect(
+      service.bindAccount(
+        {
+          studentNo: '20240996',
+          bindingCode: 'OLD-CODE-001',
+          userId: 'user-student',
+        },
+        'actor-1',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException)
+  })
+
   it('已有账号时可直接建档并标记已绑定', async () => {
     const profile = await createStudent(
       { userId: 'user-student', studentNo: '2024001', classId: 'org-class' },

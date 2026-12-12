@@ -146,10 +146,14 @@ export interface UserListQuery extends PaginationQuery {
 export interface StudentProfileItem {
   id: string
   studentNo: string
-  userId: string
+  userId: string | null
+  /** 是否已绑定登录账号 */
+  isBound: boolean
+  /** 是否已有可用的一次性绑定码 */
+  hasBindingCode: boolean
   realName: string
-  email: string
-  accountStatus: UserStatus
+  email: string | null
+  accountStatus: UserStatus | null
   classId: string | null
   className: string | null
   majorName: string | null
@@ -204,13 +208,26 @@ export interface StudentListQuery extends PaginationQuery {
   enrollmentStatus?: EnrollmentStatus
   /** 只看尚未分班的学生 */
   unassignedOnly?: boolean
+  /** 只看尚未绑定账号的学生 */
+  unboundOnly?: boolean
 }
 
 export interface CreateStudentProfileInput {
-  userId: string
+  userId?: string | null
   studentNo: string
+  name: string
+  bindingCode?: string | null
   classId?: string | null
   enrollmentYear?: number | null
+}
+
+/** 绑定码明文只在创建/重置响应中出现一次 */
+export interface BindingCodeResult {
+  id: string
+  studentNo: string
+  name: string
+  userId: string | null
+  bindingCode: string
 }
 
 export interface UpdateStudentProfileInput {

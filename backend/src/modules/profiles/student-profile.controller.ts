@@ -87,6 +87,7 @@ export class StudentProfileController {
       classId: query.classId,
       enrollmentStatus: query.enrollmentStatus,
       unassignedOnly: query.unassignedOnly === 'true',
+      unboundOnly: query.unboundOnly === 'true',
     })
   }
 
@@ -163,6 +164,28 @@ export class StudentProfileController {
       },
       authUser.userId,
     )
+  }
+
+  @Post(':id/binding-code/reset')
+  @RequirePermissions(PermissionCode.STUDENT_PROFILE_UPDATE)
+  @ApiOperation({ summary: '重新生成一次性绑定码（旧码立即失效，明文只返回一次）' })
+  @ApiSuccessResponse({ description: '重置成功', dataSchema: { type: 'object' } })
+  @ApiErrorResponse({ status: 403, code: 40300, message: '没有修改该学生档案的权限' })
+  @ApiErrorResponse({ status: 404, code: 40400, message: '学生档案不存在' })
+  @ApiErrorResponse({ status: 409, code: 40900, message: '档案已绑定账号，不能重置' })
+  async resetBindingCode(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: idParamSchema }) params: IdParam,
+  ) {
+    const profile = await this.service.findById(params.id)
+
+    await this.assertClassScope(
+      authUser.userId,
+      PermissionCode.STUDENT_PROFILE_UPDATE,
+      profile.classId,
+    )
+
+    return this.service.regenerateBindingCode(params.id, authUser.userId)
   }
 
   @Patch(':id')

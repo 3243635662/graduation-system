@@ -14,6 +14,8 @@ export const studentProfileListQuerySchema = paginationSchema.extend({
   enrollmentStatus: enrollmentStatusSchema.optional(),
   /** 只看尚未分班的学生 */
   unassignedOnly: z.enum(['true', 'false']).optional(),
+  /** 只看尚未绑定账号、且有有效绑定码的学生 */
+  unboundOnly: z.enum(['true', 'false']).optional(),
 })
 
 const studentNameSchema = z

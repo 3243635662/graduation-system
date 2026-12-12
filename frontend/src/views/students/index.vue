@@ -89,7 +89,7 @@ type StudentFilters = Omit<StudentListQuery, 'page' | 'pageSize'>
 const keyword = ref('')
 const statusFilter = ref('ALL')
 /** 后端只提供 unassignedOnly，因此这里只能区分「全部」与「只看未分班」 */
-const assignFilter = ref<'ALL' | 'UNASSIGNED'>('ALL')
+const assignFilter = ref<'ALL' | 'UNASSIGNED' | 'UNBOUND'>('ALL')
 
 const { classOptions } = useOrganizationOptions()
 const { submitting, submit } = useSubmitAction()
@@ -99,6 +99,7 @@ const filters = (): StudentFilters => ({
   enrollmentStatus:
     statusFilter.value === 'ALL' ? undefined : (statusFilter.value as EnrollmentStatus),
   unassignedOnly: assignFilter.value === 'UNASSIGNED' ? true : undefined,
+  unboundOnly: assignFilter.value === 'UNBOUND' ? true : undefined,
 })
 
 const {
@@ -182,12 +183,29 @@ async function openDetail(row: StudentProfileItem): Promise<void> {
 
 const createOpen = ref(false)
 const selectedUser = ref<UserAccountItem | null>(null)
-const createForm = ref({ studentNo: '', classId: '', enrollmentYear: '' })
+const createForm = ref({
+  studentNo: '',
+  name: '',
+  bindingCode: '',
+  classId: '',
+  enrollmentYear: '',
+})
+
+/** 创建或重置后展示的一次性绑定码明文 */
+const bindingCodeDialog = ref(false)
+const bindingCodeValue = ref('')
+const bindingCodeTarget = ref('')
 
 function openCreate(): void {
   selectedUser.value = null
-  createForm.value = { studentNo: '', classId: '', enrollmentYear: '' }
+  createForm.value = { studentNo: '', name: '', bindingCode: '', classId: '', enrollmentYear: '' }
   createOpen.value = true
+}
+
+function showBindingCode(result: { studentNo: string; bindingCode: string }): void {
+  bindingCodeTarget.value = result.studentNo
+  bindingCodeValue.value = result.bindingCode
+  bindingCodeDialog.value = true
 }
 
 async function submitCreate(): Promise<void> {
@@ -202,24 +220,50 @@ async function submitCreate(): Promise<void> {
     return
   }
 
-  const ok = await submit(
-    () =>
-      studentsApi.createStudent({
-        userId: parsed.data.userId,
-        studentNo: parsed.data.studentNo,
-        classId: toOptionalText(parsed.data.classId) ?? null,
-        enrollmentYear: toYearOrNull(parsed.data.enrollmentYear),
-      }),
-    {
-      success: '学生档案已创建',
-      onSuccess: () => {
-        createOpen.value = false
-        void reload()
-      },
-    },
-  )
+  const result = await studentsApi
+    .createStudent({
+      userId: selectedUser.value?.id ?? null,
+      studentNo: parsed.data.studentNo,
+      name: parsed.data.name,
+      // 留空时由服务端自动生成
+      bindingCode: toOptionalText(parsed.data.bindingCode) ?? null,
+      classId: toOptionalText(parsed.data.classId) ?? null,
+      enrollmentYear: toYearOrNull(parsed.data.enrollmentYear),
+    })
+    .catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : '创建失败')
 
-  if (ok) createForm.value = { studentNo: '', classId: '', enrollmentYear: '' }
+      return null
+    })
+
+  if (!result) return
+
+  createOpen.value = false
+  createForm.value = { studentNo: '', name: '', bindingCode: '', classId: '', enrollmentYear: '' }
+  void reload()
+  showBindingCode(result)
+}
+
+/** 未绑定学生的绑定码重置；旧码立即失效 */
+async function handleResetBindingCode(row: StudentProfileItem): Promise<void> {
+  try {
+    const result = await studentsApi.resetStudentBindingCode(row.id)
+
+    toast.success('绑定码已重置')
+    void reload()
+    showBindingCode(result)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '重置失败')
+  }
+}
+
+async function copyBindingCode(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(bindingCodeValue.value)
+    toast.success('绑定码已复制')
+  } catch {
+    toast.error('复制失败，请手动选择')
+  }
 }
 
 // ——————————————————————————————————————————————
@@ -410,8 +454,9 @@ async function submitStatus(): Promise<void> {
             <SelectValue placeholder="全部分班状态" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="ALL">全部分班状态</SelectItem>
+            <SelectItem value="ALL">全部状态</SelectItem>
             <SelectItem value="UNASSIGNED">只看未分班</SelectItem>
+            <SelectItem value="UNBOUND">只看未绑定账号</SelectItem>
           </SelectContent>
         </Select>
 
@@ -474,7 +519,9 @@ async function submitStatus(): Promise<void> {
         </template>
 
         <template #cell-accountStatus="{ row }">
+          <Badge v-if="!row.accountStatus" variant="outline">未注册</Badge>
           <StatusBadge
+            v-else
             :label="USER_STATUS_LABEL[row.accountStatus]"
             :tone="USER_STATUS_TONE[row.accountStatus]"
             size="sm"
@@ -497,6 +544,12 @@ async function submitStatus(): Promise<void> {
                   {{ row.classId ? '转班' : '分班' }}
                 </DropdownMenuItem>
                 <DropdownMenuItem @click="openStatus(row)">修改学籍状态</DropdownMenuItem>
+                <DropdownMenuItem
+                  v-if="!row.isBound && row.hasBindingCode"
+                  @click="handleResetBindingCode(row)"
+                >
+                  重置绑定码
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -509,13 +562,35 @@ async function submitStatus(): Promise<void> {
       <DialogContent class="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>新建学生档案</DialogTitle>
-          <DialogDescription>先选择学生账号，再填写学号；班级可以稍后再分配。</DialogDescription>
+          <DialogDescription>
+            花名册档案可先于账号建立；不填绑定码时系统会自动生成，创建后仅展示一次。
+          </DialogDescription>
         </DialogHeader>
 
         <div class="flex flex-col gap-4">
           <div class="flex flex-col gap-1.5">
-            <Label>绑定账号</Label>
+            <Label>绑定账号（可选）</Label>
             <UserPicker v-model="selectedUser" :disabled="submitting" />
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <Label for="student-name">学生姓名</Label>
+            <Input
+              id="student-name"
+              :model-value="createForm.name"
+              placeholder="与学籍一致"
+              @update:model-value="createForm.name = String($event)"
+            />
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <Label for="student-binding-code">绑定码（留空自动生成）</Label>
+            <Input
+              id="student-binding-code"
+              :model-value="createForm.bindingCode"
+              placeholder="留空由系统生成"
+              @update:model-value="createForm.bindingCode = String($event)"
+            />
           </div>
 
           <div class="flex flex-col gap-1.5">
@@ -562,6 +637,26 @@ async function submitStatus(): Promise<void> {
         <DialogFooter>
           <Button variant="outline" :disabled="submitting" @click="createOpen = false">取消</Button>
           <Button :disabled="submitting" @click="submitCreate">创建</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- 一次性绑定码：明文只在此展示，关闭后无法再次查看 -->
+    <Dialog v-model:open="bindingCodeDialog">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>一次性绑定码</DialogTitle>
+          <DialogDescription>
+            学号 {{ bindingCodeTarget }} 的绑定码仅显示这一次，请立即复制并发给学生。
+          </DialogDescription>
+        </DialogHeader>
+        <div class="flex items-center gap-2 rounded-lg border border-border bg-muted/60 p-3">
+          <code class="flex-1 font-mono text-sm break-all">{{ bindingCodeValue }}</code>
+          <Button variant="outline" size="sm" @click="copyBindingCode">复制</Button>
+        </div>
+        <p class="text-xs text-muted-foreground">学生注册时同时填写学号与该绑定码即可关联档案。</p>
+        <DialogFooter>
+          <Button @click="bindingCodeDialog = false">我已保存</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

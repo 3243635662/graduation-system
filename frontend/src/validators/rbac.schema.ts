@@ -20,8 +20,11 @@ const optionalYear = z
 
 /** 新建学生档案 */
 export const studentCreateSchema = z.object({
-  userId: z.string().min(1, '请选择要绑定档案的学生账号'),
+  /** 花名册档案可先于账号建立，账号选填 */
+  userId: z.string(),
   studentNo: requiredText('请输入学号', 32, '学号最多 32 个字符'),
+  name: requiredText('请输入学生姓名', 50, '姓名最多 50 个字符'),
+  bindingCode: z.string(),
   classId: z.string(),
   enrollmentYear: optionalYear,
 })

@@ -3,6 +3,7 @@ import { toQueryParams } from '@/lib/query'
 import type { PaginatedData } from '@graduation/shared'
 
 import type {
+  BindingCodeResult,
   CreateStudentProfileInput,
   EnrollmentStatus,
   StudentListQuery,
@@ -24,10 +25,17 @@ export function getStudent(id: string): Promise<StudentProfileDetail> {
   return apiRequest<StudentProfileDetail>(`/student-profiles/${id}`, { method: 'GET' })
 }
 
-export function createStudent(input: CreateStudentProfileInput): Promise<StudentProfileItem> {
-  return apiRequest<StudentProfileItem>('/student-profiles', {
+export function createStudent(input: CreateStudentProfileInput): Promise<BindingCodeResult> {
+  return apiRequest<BindingCodeResult>('/student-profiles', {
     method: 'POST',
     body: input,
+  })
+}
+
+/** 重新生成一次性绑定码；旧码立即失效，明文只返回一次 */
+export function resetStudentBindingCode(id: string): Promise<BindingCodeResult> {
+  return apiRequest<BindingCodeResult>(`/student-profiles/${id}/binding-code/reset`, {
+    method: 'POST',
   })
 }
 

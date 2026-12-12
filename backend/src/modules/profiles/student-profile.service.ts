@@ -18,7 +18,7 @@ import {
   conflict,
   isUniqueConstraintError,
 } from './profile-validation.js'
-import { hashBindingCode } from './student-binding-code.js'
+import { generateBindingCode, hashBindingCode } from './student-binding-code.js'
 
 export interface CreateStudentProfileInput {
   /** 缺省表示先建立花名册档案，学生注册后再绑定账号 */
@@ -55,6 +55,8 @@ export interface StudentProfileListParams {
   enrollmentStatus?: EnrollmentStatus
   /** 未分班学生（classId IS NULL） */
   unassignedOnly?: boolean
+  /** 只看尚未绑定账号、且已有绑定码的学生 */
+  unboundOnly?: boolean
 }
 
 /**
@@ -77,6 +79,12 @@ export class StudentProfileService {
     private readonly audit: AuditService,
   ) {}
 
+  /**
+   * 建立花名册档案。
+   *
+   * 未指定绑定码时由服务端自动生成；明文只在本次响应中返回一次，
+   * 之后数据库里只有哈希，管理员也无法读回，只能重置。
+   */
   async create(input: CreateStudentProfileInput, actorId: string) {
     if (input.userId) {
       await assertUsableUser(this.prisma, input.userId, '绑定用户')
@@ -93,13 +101,15 @@ export class StudentProfileService {
       await assertOrganizationNode(this.organizationService, input.classId, 'CLASS', '学生所属班级')
     }
 
+    const bindingCode = input.bindingCode?.trim() || generateBindingCode()
+
     try {
-      return await this.prisma.studentProfile.create({
+      const profile = await this.prisma.studentProfile.create({
         data: {
           userId: input.userId ?? null,
           studentNo: input.studentNo.trim(),
           name: input.name.trim(),
-          bindingCodeHash: input.bindingCode ? hashBindingCode(input.bindingCode) : null,
+          bindingCodeHash: hashBindingCode(bindingCode),
           boundAt: input.userId ? new Date() : null,
           classId: input.classId ?? null,
           enrollmentYear: input.enrollmentYear ?? null,
@@ -107,6 +117,9 @@ export class StudentProfileService {
           updatedById: actorId,
         },
       })
+
+      // 明文只在这里返回一次
+      return { ...profile, bindingCode }
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new ConflictException('学号、绑定用户或绑定码已存在')
@@ -114,6 +127,39 @@ export class StudentProfileService {
 
       throw error
     }
+  }
+
+  /**
+   * 重新生成一次性绑定码。
+   *
+   * 仅允许对尚未绑定账号的档案重置；旧码立即失效，明文只返回一次。
+   */
+  async regenerateBindingCode(profileId: string, actorId: string) {
+    const profile = await this.findById(profileId)
+
+    if (profile.userId) throw new ConflictException('该档案已绑定账号，不能重置绑定码')
+
+    const bindingCode = generateBindingCode()
+
+    const updated = await this.prisma.studentProfile.update({
+      where: { id: profileId },
+      data: {
+        bindingCodeHash: hashBindingCode(bindingCode),
+        updatedById: actorId,
+      },
+      select: { id: true, studentNo: true, name: true, userId: true },
+    })
+
+    await this.audit.record({
+      actor: { type: 'USER', userId: actorId },
+      action: 'student.profile.binding_code.reset',
+      targetType: 'STUDENT_PROFILE',
+      targetId: profileId,
+      after: { studentNo: profile.studentNo, hasBindingCode: true },
+    })
+
+    // 明文只在这里返回一次
+    return { ...updated, bindingCode }
   }
 
   /**
@@ -206,6 +252,7 @@ export class StudentProfileService {
         : { classId: { in: params.classId ? [params.classId] : params.classIds } }),
       ...(params.enrollmentStatus ? { enrollmentStatus: params.enrollmentStatus } : {}),
       ...(params.studentNo ? { studentNo: params.studentNo } : {}),
+      ...(params.unboundOnly ? { userId: null, bindingCodeHash: { not: null } } : {}),
       ...(textConditions.length > 0 ? { AND: textConditions } : {}),
     }
 
@@ -222,6 +269,8 @@ export class StudentProfileService {
             enrollmentYear: true,
             enrollmentStatus: true,
             userId: true,
+            bindingCodeHash: true,
+            boundAt: true,
             updatedAt: true,
             user: {
               select: {
@@ -250,6 +299,8 @@ export class StudentProfileService {
         id: row.id,
         studentNo: row.studentNo,
         userId: row.userId,
+        isBound: row.userId !== null,
+        hasBindingCode: row.bindingCodeHash !== null,
         realName: row.user?.realName ?? row.name,
         email: row.user?.email ?? null,
         accountStatus: row.user?.status ?? null,
