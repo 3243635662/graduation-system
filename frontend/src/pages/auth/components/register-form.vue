@@ -263,26 +263,28 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
       </p>
     </div>
 
-    <!-- 标准 Stepper：只可回到已完成步骤，不能跳过校验向前 -->
-    <Stepper :model-value="step + 1" class="mb-3 flex justify-between">
-      <template v-for="item in stepItems" :key="item.titleKey">
-        <StepperItem :step="item.index + 1" class="flex-1">
-          <StepperTrigger
-            :disabled="item.index > step"
-            class="flex-1"
-            @click="handleStepSelect(item.index)"
-          >
-            <StepperIndicator class="size-7">
-              <CheckIcon v-if="item.index < step" class="size-3.5" />
-              <span v-else class="text-[11px] font-semibold">{{ item.index + 1 }}</span>
-            </StepperIndicator>
-            <StepperTitle class="text-[10px] whitespace-normal">
-              {{ $t(item.titleKey) }}
-            </StepperTitle>
-          </StepperTrigger>
-          <StepperSeparator v-if="item.index < REGISTER_STEP_COUNT - 1" class="h-px flex-1 mx-1" />
-        </StepperItem>
-      </template>
+    <!-- 标准 Stepper：三列等宽、圆圈各自居中；连接线绝对定位不占布局宽度 -->
+    <Stepper :model-value="step + 1" class="mb-3">
+      <StepperItem
+        v-for="item in stepItems"
+        :key="item.titleKey"
+        :step="item.index + 1"
+        class="relative flex-1 flex-col items-center gap-1"
+      >
+        <StepperSeparator
+          v-if="item.index < REGISTER_STEP_COUNT - 1"
+          class="absolute top-[18px] left-[calc(50%_+_1rem)] right-[calc(-50%_+_1rem)] h-px"
+        />
+        <StepperTrigger :disabled="item.index > step" @click="handleStepSelect(item.index)">
+          <StepperIndicator class="size-7">
+            <CheckIcon v-if="item.index < step" class="size-3.5" />
+            <span v-else class="text-[11px] font-semibold">{{ item.index + 1 }}</span>
+          </StepperIndicator>
+          <StepperTitle class="text-[10px] whitespace-nowrap">
+            {{ $t(item.titleKey) }}
+          </StepperTitle>
+        </StepperTrigger>
+      </StepperItem>
     </Stepper>
 
     <p class="mb-2 text-[11px] text-muted-foreground">
