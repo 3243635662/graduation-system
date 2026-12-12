@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { DataTable, type DataTableColumn } from '@/components/data-table'
+import { BasicPage } from '@/components/global-layout'
 /**
  * 学生档案 /students
  *
@@ -8,8 +10,7 @@
  * - 首次分班 / 转班（共用 /transfer，写分班历史）
  * - 修改学籍状态
  */
-import { DataTable, type DataTableColumn } from '@/components/data-table'
-import { BasicPage } from '@/components/global-layout'
+import MailBatchSendDialog from '@/components/mail-batch-send-dialog.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -84,7 +85,7 @@ import {
   UploadIcon,
   XIcon,
 } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
 
 import UserPicker from '../_shared/user-picker.vue'
@@ -337,15 +338,34 @@ async function sendImportedActivations(): Promise<void> {
   importOpen.value = false
 }
 
-/** 批量发送激活码到花名册邮箱 */
+// ——————————————————————————————————————————————
+// 批量发送激活码（全站通用邮件动效）
+// ——————————————————————————————————————————————
+
+const activationDialog = shallowRef<InstanceType<typeof MailBatchSendDialog> | null>(null)
+const activationOpen = shallowRef(false)
+const activationSending = shallowRef(false)
+const activationResult = shallowRef<{ total: number; sent: number; failed: number } | null>(null)
+
+function openActivationDialog(): void {
+  activationResult.value = null
+  activationOpen.value = true
+}
+
 async function handleSendActivations(): Promise<void> {
+  activationSending.value = true
+
   try {
     const result = await studentsApi.sendStudentActivations()
 
+    activationResult.value = result
     toast.success(`已发送 ${result.sent} 封，失败 ${result.failed} 封`)
     void reload()
   } catch (error) {
+    activationDialog.value?.markFailed()
     toast.error(error instanceof Error ? error.message : '发送失败')
+  } finally {
+    activationSending.value = false
   }
 }
 
@@ -522,7 +542,7 @@ async function submitStatus(): Promise<void> {
         <UploadIcon />
         导入花名册
       </Button>
-      <Button variant="secondary" :disabled="loading" @click="handleSendActivations">
+      <Button variant="secondary" :disabled="loading" @click="openActivationDialog">
         批量发送激活码
       </Button>
       <Button @click="openCreate">
@@ -1065,5 +1085,22 @@ async function submitStatus(): Promise<void> {
         </div>
       </SheetContent>
     </Sheet>
+
+    <!-- 批量发送激活码：全站通用邮件动效 -->
+    <MailBatchSendDialog
+      ref="activationDialog"
+      v-model:open="activationOpen"
+      title="批量发送激活码"
+      description="将向授权范围内尚未激活的学生邮箱发送一次性激活码。"
+      :sending="activationSending"
+      :result="activationResult"
+      :cooldown="20"
+      send-label="开始发送"
+      success-title="发送完成"
+      resend-label="重新发送"
+      wait-label="__SECONDS__ 秒后重发"
+      done-label="关闭"
+      @send="handleSendActivations"
+    />
   </BasicPage>
 </template>
