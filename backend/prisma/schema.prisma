@@ -149,6 +149,7 @@ enum BatchStudentStatus {
 /// 导入任务类型；统一导入中心共用同一份任务/行基础设施，新增场景只加枚举值
 enum ImportType {
   STUDENT_BATCH_ROSTER
+  STUDENT_ROSTER
   PERSONNEL_ROSTER
   SUPERVISION_ASSIGNMENT
   COUNSELOR_CLASS_ASSIGNMENT
@@ -554,9 +555,13 @@ model StudentProfile {
   studentNo String @unique @map("student_no") @db.VarChar(32)
   /// 档案姓名：账号绑定前由学校导入，绑定时须与注册填写的真实姓名一致
   name      String @db.VarChar(50)
-  /// 一次性身份绑定码的 SHA-256；注册绑定成功后清空
+  /// 一次性身份激活码的 SHA-256；注册绑定成功后清空
   bindingCodeHash String? @unique @map("binding_code_hash") @db.Char(64)
   boundAt         DateTime? @map("bound_at") @db.DateTime(3)
+  /// 花名册登记的邮箱：注册时必须与账号邮箱一致，登录后才能换绑
+  email            String?          @db.VarChar(191)
+  /// 最近一次激活码发送时间（只记录是否发送，不保存明文码）
+  activationSentAt DateTime?        @map("activation_sent_at") @db.DateTime(3)
 
   classId          String?          @map("class_id") @db.Char(36)
   enrollmentYear   Int?             @map("enrollment_year")
@@ -577,6 +582,8 @@ model StudentProfile {
   supervisions  SupervisionAssignment[]        @relation("SupervisionStudent")
   supervisionHistory SupervisionAssignmentHistory[] @relation("SupervisionHistoryStudent")
 
+  @@index([email])
+  @@index([boundAt, activationSentAt])
   @@index([classId, enrollmentStatus])
   @@index([enrollmentStatus])
   @@index([updatedById])

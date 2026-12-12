@@ -25,6 +25,7 @@ interface PrismaMock {
   studentProfile: {
     findUnique: ReturnType<typeof vi.fn>
     findFirst: ReturnType<typeof vi.fn>
+    findMany: ReturnType<typeof vi.fn>
     updateMany: ReturnType<typeof vi.fn>
   }
   teacherProfile: { findUnique: ReturnType<typeof vi.fn> }
@@ -45,6 +46,7 @@ function createPrismaMock(): PrismaMock {
     studentProfile: {
       findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     teacherProfile: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -187,6 +189,16 @@ describe('AuthService', () => {
           {},
         ),
       ).rejects.toBeInstanceOf(BadRequestException)
+
+      expect(emailCodeService.verifyAndConsumeRegisterCode).not.toHaveBeenCalled()
+      expect(prisma.user.create).not.toHaveBeenCalled()
+    })
+
+    it('邮箱已登记在花名册但未携带激活码时拒绝注册', async () => {
+      prisma.user.findUnique.mockResolvedValue(null)
+      prisma.studentProfile.findFirst.mockResolvedValue({ studentNo: '20240001' })
+
+      await expect(service.register(registerInput, {})).rejects.toBeInstanceOf(BadRequestException)
 
       expect(emailCodeService.verifyAndConsumeRegisterCode).not.toHaveBeenCalled()
       expect(prisma.user.create).not.toHaveBeenCalled()

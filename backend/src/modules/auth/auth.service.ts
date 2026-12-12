@@ -300,12 +300,27 @@ export class AuthService {
           bindingCodeHash,
           userId: null,
           name: input.realName.trim(),
+          // 注册邮箱必须与花名册登记邮箱完全一致
+          email: input.email.trim().toLowerCase(),
         },
         select: { id: true },
       })
 
       if (!candidate) {
-        throw new BadRequestException('学号、姓名或身份绑定码校验失败')
+        throw new BadRequestException('学号、姓名、邮箱或激活码校验失败')
+      }
+    } else {
+      // 花名册中若已存在该邮箱的未激活档案，必须走激活流程注册
+      const roster = await this.prisma.studentProfile.findFirst({
+        where: {
+          email: input.email.trim().toLowerCase(),
+          userId: null,
+        },
+        select: { studentNo: true },
+      })
+
+      if (roster) {
+        throw new BadRequestException('该邮箱已登记在花名册中，请使用学号与激活码注册')
       }
     }
 
@@ -371,6 +386,7 @@ export class AuthService {
           where: {
             studentNo: input.studentNo.trim(),
             name: input.realName.trim(),
+            email: input.email.trim().toLowerCase(),
             bindingCodeHash,
             userId: null,
           },

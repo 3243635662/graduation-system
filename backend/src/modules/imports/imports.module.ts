@@ -6,6 +6,7 @@ import { AuthModule } from '../auth/auth.module.js'
 import { ProfilesModule } from '../profiles/profiles.module.js'
 import { AuthorizationModule } from '../rbac/authorization/authorization.module.js'
 import { PersonnelRosterHandler } from './handlers/personnel-roster.handler.js'
+import { StudentRosterHandler } from './handlers/student-roster.handler.js'
 import { SupervisionAssignmentHandler } from './handlers/supervision-assignment.handler.js'
 import { ImportCenterController } from './import-center.controller.js'
 import { ImportCenterService } from './import-center.service.js'
@@ -25,14 +26,16 @@ import { ImportJobService } from './import-job.service.js'
     ImportJobService,
     ImportCenterService,
     PersonnelRosterHandler,
+    StudentRosterHandler,
     SupervisionAssignmentHandler,
     {
       provide: 'IMPORT_HANDLERS',
       useFactory: (
         personnel: PersonnelRosterHandler,
+        students: StudentRosterHandler,
         supervision: SupervisionAssignmentHandler,
-      ): ImportHandler[] => [personnel, supervision],
-      inject: [PersonnelRosterHandler, SupervisionAssignmentHandler],
+      ): ImportHandler[] => [personnel, students, supervision],
+      inject: [PersonnelRosterHandler, StudentRosterHandler, SupervisionAssignmentHandler],
     },
   ],
   exports: [ImportJobService, ImportCenterService],

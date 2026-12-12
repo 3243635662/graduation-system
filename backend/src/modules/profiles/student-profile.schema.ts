@@ -38,9 +38,27 @@ export const createStudentProfileSchema = z.object({
   userId: z.uuid().optional().nullable(),
   studentNo: z.string().trim().min(1, '学号不能为空').max(32, '学号最多 32 个字符'),
   name: studentNameSchema,
+  /** 花名册邮箱：注册账号必须使用同一邮箱 */
+  email: z
+    .email('邮箱格式不正确')
+    .max(191)
+    .transform((value) => value.toLowerCase()),
   bindingCode: bindingCodeSchema.optional().nullable(),
   classId: z.uuid().optional().nullable(),
   enrollmentYear: z.number().int().min(1900).max(2200).optional().nullable(),
+})
+
+/** 批量发送激活码：可按班级收窄，实际范围仍由角色授权决定 */
+export const sendActivationSchema = z.object({
+  classIds: z.array(z.uuid()).optional(),
+})
+
+/** 修正未激活学生的档案邮箱 */
+export const correctEmailSchema = z.object({
+  email: z
+    .email('邮箱格式不正确')
+    .max(191)
+    .transform((value) => value.toLowerCase()),
 })
 
 export const updateStudentProfileSchema = z.object({
@@ -67,6 +85,8 @@ export const updateEnrollmentStatusSchema = z.object({
 export type StudentProfileListQuery = z.infer<typeof studentProfileListQuerySchema>
 export type CreateStudentProfileBody = z.infer<typeof createStudentProfileSchema>
 export type UpdateStudentProfileBody = z.infer<typeof updateStudentProfileSchema>
+export type SendActivationBody = z.infer<typeof sendActivationSchema>
+export type CorrectEmailBody = z.infer<typeof correctEmailSchema>
 export type BindStudentProfileBody = z.infer<typeof bindStudentProfileSchema>
 export type TransferStudentProfileBody = z.infer<typeof transferStudentProfileSchema>
 export type UpdateEnrollmentStatusBody = z.infer<typeof updateEnrollmentStatusSchema>

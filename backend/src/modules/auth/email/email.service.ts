@@ -6,6 +6,7 @@ import { renderBatchPurgeCodeEmail } from './templates/batch-purge-code.template
 import { renderBindEmailCodeEmail } from './templates/bind-email-code.template.js'
 import { renderRegisterCodeEmail } from './templates/register-code.template.js'
 import { renderResetPasswordCodeEmail } from './templates/reset-password-code.template.js'
+import { renderStudentActivationEmail } from './templates/student-activation-code.template.js'
 
 type MailTransporter = ReturnType<typeof createTransport>
 
@@ -88,6 +89,32 @@ export class EmailService implements OnModuleInit {
       this.logger.error(`注册验证码邮件发送失败：${this.describeError(error)}`)
 
       throw createServiceUnavailable('邮件发送失败，请稍后重试')
+    }
+  }
+
+  /** 发送学生花名册激活码；激活码只用于渲染邮件，绝不写日志 */
+  async sendStudentActivationCode(
+    options: SendRegisterCodeOptions & { studentNo: string },
+  ): Promise<void> {
+    const { transporter, config } = this.ensureTransporter()
+    const mail = renderStudentActivationEmail({
+      code: options.code,
+      studentNo: options.studentNo,
+      appName: config.fromName,
+      displayName: options.displayName ?? null,
+    })
+
+    try {
+      await transporter.sendMail({
+        from: { name: config.fromName, address: config.from },
+        to: options.to,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+      })
+    } catch {
+      this.logger.error('学生激活码邮件发送失败')
+      throw createServiceUnavailable('激活码邮件发送失败，请稍后重试')
     }
   }
 

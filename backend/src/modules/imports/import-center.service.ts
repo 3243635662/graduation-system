@@ -16,6 +16,8 @@ export interface PreviewImportInput {
   type: ImportType
   actorUserId: string
   batchId: string | null
+  /** 非批次导入的目标组织节点；学校管理员可传学校根，院系管理员只能传本院 */
+  organizationUnitId?: string | null
   fileName: string
   mimeType: string
   buffer: Buffer
@@ -82,14 +84,17 @@ export class ImportCenterService {
       throw new BadRequestException('该导入类型必须指定毕业批次')
     }
 
-    const permission = handler.requiresBatch
-      ? PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT
-      : PermissionCode.USER_CREATE
+    const permission =
+      input.type === 'STUDENT_ROSTER'
+        ? PermissionCode.STUDENT_PROFILE_CREATE
+        : handler.requiresBatch
+          ? PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT
+          : PermissionCode.USER_CREATE
 
     await this.scopeService.assertOrgUnitAccess(
       input.actorUserId,
       permission,
-      input.batchId ?? (await this.getSchoolRootId()),
+      input.batchId ?? input.organizationUnitId ?? (await this.getSchoolRootId()),
     )
 
     const parsed = await parseGenericSpreadsheet(

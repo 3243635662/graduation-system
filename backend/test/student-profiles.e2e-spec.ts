@@ -98,7 +98,7 @@ describe('学生档案 API (e2e)', () => {
     const response = await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${token}` })
-      .send({ name: '测试学生', ...body })
+      .send({ name: '测试学生', email: 'student@example.test', ...body })
       .expect(201)
 
     profileIds.push(response.body.data.id)
@@ -193,7 +193,12 @@ describe('学生档案 API (e2e)', () => {
     const created = await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ studentNo: `S-${suffix}-roster-only`, classId: classA1, name: '花名册学生' })
+      .send({
+        studentNo: `S-${suffix}-roster-only`,
+        classId: classA1,
+        name: '花名册学生',
+        email: 'roster@example.test',
+      })
       .expect(201)
 
     profileIds.push(created.body.data.id)
@@ -227,6 +232,7 @@ describe('学生档案 API (e2e)', () => {
       .set({ Authorization: `Bearer ${schoolToken}` })
       .send({
         name: '测试学生',
+        email: 'student@example.test',
         userId: '00000000-0000-4000-8000-000000000001',
         studentNo: `S-${suffix}-ghost`,
         classId: classA1,
@@ -242,7 +248,13 @@ describe('学生档案 API (e2e)', () => {
     await request(app.getHttpServer())
       .post(`${api}/student-profiles`)
       .set({ Authorization: `Bearer ${schoolToken}` })
-      .send({ name: '测试学生', userId: secondUserId, studentNo, classId: classA1 })
+      .send({
+        name: '测试学生',
+        email: 'student@example.test',
+        userId: secondUserId,
+        studentNo,
+        classId: classA1,
+      })
       .expect(409)
 
     await request(app.getHttpServer())
@@ -250,6 +262,7 @@ describe('学生档案 API (e2e)', () => {
       .set({ Authorization: `Bearer ${schoolToken}` })
       .send({
         name: '测试学生',
+        email: 'student@example.test',
         userId: secondUserId,
         studentNo: `S-${suffix}-bad`,
         classId: 'not-a-uuid',
@@ -261,6 +274,7 @@ describe('学生档案 API (e2e)', () => {
       .set({ Authorization: `Bearer ${schoolToken}` })
       .send({
         name: '测试学生',
+        email: 'student@example.test',
         userId: secondUserId,
         studentNo: `S-${suffix}-disabled`,
         classId: disabledClass,
@@ -273,6 +287,7 @@ describe('学生档案 API (e2e)', () => {
       .set({ Authorization: `Bearer ${schoolToken}` })
       .send({
         name: '测试学生',
+        email: 'student@example.test',
         userId: firstUserId,
         studentNo: `S-${suffix}-second`,
         classId: classA1,
@@ -352,6 +367,7 @@ describe('学生档案 API (e2e)', () => {
       .set({ Authorization: `Bearer ${majorToken}` })
       .send({
         name: '测试学生',
+        email: 'student@example.test',
         userId: outsideUserId,
         studentNo: `S-${suffix}-x`,
         classId: classB,
@@ -414,6 +430,7 @@ describe('学生档案 API (e2e)', () => {
     const profile = await prisma.studentProfile.create({
       data: {
         name: '测试学生',
+        email: 'student@example.test',
         userId: studentUserId,
         studentNo: `S-${suffix}-coord`,
         classId: classA1,
@@ -462,6 +479,7 @@ describe('学生档案 API (e2e)', () => {
     const profile = await prisma.studentProfile.create({
       data: {
         name: '测试学生',
+        email: 'student@example.test',
         userId: studentUserId,
         studentNo: `S-${suffix}-status`,
         classId: classA1,

@@ -149,6 +149,20 @@ export function createInMemoryPrisma() {
 
         return profile ? { userId: profile.userId } : null
       },
+      /** 注册时检查花名册邮箱是否已登记 */
+      async findFirst({ where }: { where?: { email?: string; userId?: string | null } } = {}) {
+        const profile = studentProfiles.find(
+          (item) =>
+            (where?.email === undefined ||
+              (item as unknown as { email?: string }).email === where.email) &&
+            (where?.userId === undefined || item.userId === where.userId),
+        )
+
+        return profile ? { studentNo: profile.studentNo } : null
+      },
+      async findMany() {
+        return []
+      },
     },
 
     /** 登录标识解析：教师工号（工号挂在 TeacherProfile 上） */

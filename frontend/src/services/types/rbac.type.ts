@@ -151,8 +151,11 @@ export interface StudentProfileItem {
   isBound: boolean
   /** 是否已有可用的一次性绑定码 */
   hasBindingCode: boolean
-  realName: string
+  /** 花名册登记邮箱（已绑定时显示账号邮箱） */
   email: string | null
+  /** 最近一次激活码发送时间 */
+  activationSentAt: string | null
+  realName: string
   accountStatus: UserStatus | null
   classId: string | null
   className: string | null
@@ -216,6 +219,7 @@ export interface CreateStudentProfileInput {
   userId?: string | null
   studentNo: string
   name: string
+  email: string
   bindingCode?: string | null
   classId?: string | null
   enrollmentYear?: number | null

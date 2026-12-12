@@ -58,6 +58,7 @@ import {
   USER_STATUS_TONE,
 } from '@/constants/rbac-labels'
 import { formatDateTime, orPlaceholder } from '@/lib/format'
+import * as importCenterApi from '@/services/api/import-center.api'
 import * as studentsApi from '@/services/api/students.api'
 import type {
   EnrollmentStatus,
@@ -74,7 +75,15 @@ import {
   toOptionalText,
   toYearOrNull,
 } from '@/validators/rbac.schema'
-import { MoreHorizontalIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from '@lucide/vue'
+import {
+  DownloadIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  UploadIcon,
+  XIcon,
+} from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -186,6 +195,7 @@ const selectedUser = ref<UserAccountItem | null>(null)
 const createForm = ref({
   studentNo: '',
   name: '',
+  email: '',
   bindingCode: '',
   classId: '',
   enrollmentYear: '',
@@ -198,7 +208,14 @@ const bindingCodeTarget = ref('')
 
 function openCreate(): void {
   selectedUser.value = null
-  createForm.value = { studentNo: '', name: '', bindingCode: '', classId: '', enrollmentYear: '' }
+  createForm.value = {
+    studentNo: '',
+    name: '',
+    email: '',
+    bindingCode: '',
+    classId: '',
+    enrollmentYear: '',
+  }
   createOpen.value = true
 }
 
@@ -225,6 +242,7 @@ async function submitCreate(): Promise<void> {
       userId: selectedUser.value?.id ?? null,
       studentNo: parsed.data.studentNo,
       name: parsed.data.name,
+      email: parsed.data.email,
       // 留空时由服务端自动生成
       bindingCode: toOptionalText(parsed.data.bindingCode) ?? null,
       classId: toOptionalText(parsed.data.classId) ?? null,
@@ -239,7 +257,14 @@ async function submitCreate(): Promise<void> {
   if (!result) return
 
   createOpen.value = false
-  createForm.value = { studentNo: '', name: '', bindingCode: '', classId: '', enrollmentYear: '' }
+  createForm.value = {
+    studentNo: '',
+    name: '',
+    email: '',
+    bindingCode: '',
+    classId: '',
+    enrollmentYear: '',
+  }
   void reload()
   showBindingCode(result)
 }
@@ -254,6 +279,96 @@ async function handleResetBindingCode(row: StudentProfileItem): Promise<void> {
     showBindingCode(result)
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '重置失败')
+  }
+}
+
+// ——————————————————————————————————————————————
+// 花名册导入
+// ——————————————————————————————————————————————
+
+const importOpen = ref(false)
+const importFile = ref<File | null>(null)
+const importResult = ref<{ total: number; sent: number; failed: number } | null>(null)
+
+async function downloadRosterTemplate(): Promise<void> {
+  try {
+    const blob = await importCenterApi.downloadImportTemplate('STUDENT_ROSTER', 'xlsx')
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+
+    link.href = url
+    link.download = 'student-roster.xlsx'
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch {
+    toast.error('模板下载失败')
+  }
+}
+
+async function submitImport(): Promise<void> {
+  if (!importFile.value) {
+    toast.error('请选择文件')
+
+    return
+  }
+
+  try {
+    const preview = await importCenterApi.previewImport({
+      type: 'STUDENT_ROSTER',
+      file: importFile.value,
+    })
+    const job = preview.job
+    const result = await importCenterApi.confirmImport(job.id)
+
+    importResult.value = {
+      total: job.totalRows,
+      sent: result.insertedRows,
+      failed: job.invalidRows,
+    }
+    toast.success(`导入完成：新增 ${result.insertedRows} 条`)
+    void reload()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '导入失败')
+  }
+}
+
+async function sendImportedActivations(): Promise<void> {
+  await handleSendActivations()
+  importOpen.value = false
+}
+
+/** 批量发送激活码到花名册邮箱 */
+async function handleSendActivations(): Promise<void> {
+  try {
+    const result = await studentsApi.sendStudentActivations()
+
+    toast.success(`已发送 ${result.sent} 封，失败 ${result.failed} 封`)
+    void reload()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '发送失败')
+  }
+}
+
+const emailOpen = ref(false)
+const emailTarget = ref<StudentProfileItem | null>(null)
+const emailValue = ref('')
+
+function openEmail(row: StudentProfileItem): void {
+  emailTarget.value = row
+  emailValue.value = row.email ?? ''
+  emailOpen.value = true
+}
+
+async function submitEmail(): Promise<void> {
+  if (!emailTarget.value) return
+
+  try {
+    await studentsApi.correctStudentEmail(emailTarget.value.id, emailValue.value)
+    toast.success('档案邮箱已修正，请重新发送激活码')
+    emailOpen.value = false
+    void reload()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '修改失败')
   }
 }
 
@@ -403,6 +518,13 @@ async function submitStatus(): Promise<void> {
         <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
+      <Button variant="outline" :disabled="loading" @click="importOpen = true">
+        <UploadIcon />
+        导入花名册
+      </Button>
+      <Button variant="secondary" :disabled="loading" @click="handleSendActivations">
+        批量发送激活码
+      </Button>
       <Button @click="openCreate">
         <PlusIcon />
         新建学生档案
@@ -544,6 +666,9 @@ async function submitStatus(): Promise<void> {
                   {{ row.classId ? '转班' : '分班' }}
                 </DropdownMenuItem>
                 <DropdownMenuItem @click="openStatus(row)">修改学籍状态</DropdownMenuItem>
+                <DropdownMenuItem v-if="!row.isBound" @click="openEmail(row)">
+                  修正档案邮箱
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   v-if="!row.isBound && row.hasBindingCode"
                   @click="handleResetBindingCode(row)"
@@ -580,6 +705,17 @@ async function submitStatus(): Promise<void> {
               :model-value="createForm.name"
               placeholder="与学籍一致"
               @update:model-value="createForm.name = String($event)"
+            />
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <Label for="student-email">邮箱</Label>
+            <Input
+              id="student-email"
+              :model-value="createForm.email"
+              type="email"
+              placeholder="学生注册时必须使用此邮箱"
+              @update:model-value="createForm.email = String($event)"
             />
           </div>
 
@@ -637,6 +773,65 @@ async function submitStatus(): Promise<void> {
         <DialogFooter>
           <Button variant="outline" :disabled="submitting" @click="createOpen = false">取消</Button>
           <Button :disabled="submitting" @click="submitCreate">创建</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- 花名册导入 -->
+    <Dialog v-model:open="importOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>导入学生花名册</DialogTitle>
+          <DialogDescription>
+            学校管理员可导入全部学院，学院管理员仅能导入本学院学生。邮箱必填，注册时须与档案一致。
+          </DialogDescription>
+        </DialogHeader>
+        <div class="flex flex-col gap-3">
+          <Button variant="outline" size="sm" @click="downloadRosterTemplate">
+            <DownloadIcon />
+            下载模板
+          </Button>
+          <Input
+            type="file"
+            accept=".xlsx,.csv"
+            @change="(e: Event) => (importFile = (e.target as HTMLInputElement).files?.[0] ?? null)"
+          />
+          <div v-if="importResult" class="text-xs text-muted-foreground">
+            共 {{ importResult.total }} 行，新增 {{ importResult.sent }} 条，无效
+            {{ importResult.failed }} 行
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" @click="importOpen = false">取消</Button>
+          <Button :disabled="!importFile" @click="submitImport">导入</Button>
+          <Button v-if="importResult" variant="secondary" @click="sendImportedActivations">
+            发送激活码
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- 修正未激活学生的档案邮箱 -->
+    <Dialog v-model:open="emailOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>修正档案邮箱</DialogTitle>
+          <DialogDescription>
+            学生 {{ emailTarget?.studentNo }} 的邮箱填写有误时可在此修正，之后重新发送激活码。
+          </DialogDescription>
+        </DialogHeader>
+        <div class="flex flex-col gap-1.5">
+          <Label for="correct-email">新邮箱</Label>
+          <Input
+            id="correct-email"
+            v-model="emailValue"
+            type="email"
+            placeholder="请输入正确的邮箱地址"
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" @click="emailOpen = false">取消</Button>
+          <Button @click="submitEmail">保存</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

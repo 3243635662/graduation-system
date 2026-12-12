@@ -25,7 +25,9 @@ export interface CreateStudentProfileInput {
   userId?: string | null
   studentNo: string
   name: string
-  /** 学校发放的一次性绑定码，服务端只保存哈希 */
+  /** 花名册邮箱：注册账号必须使用同一邮箱 */
+  email: string
+  /** 学校发放的一次性激活码，服务端只保存哈希 */
   bindingCode?: string | null
   classId?: string | null
   enrollmentYear?: number | null
@@ -109,6 +111,7 @@ export class StudentProfileService {
           userId: input.userId ?? null,
           studentNo: input.studentNo.trim(),
           name: input.name.trim(),
+          email: input.email.trim().toLowerCase(),
           bindingCodeHash: hashBindingCode(bindingCode),
           boundAt: input.userId ? new Date() : null,
           classId: input.classId ?? null,
@@ -271,6 +274,8 @@ export class StudentProfileService {
             userId: true,
             bindingCodeHash: true,
             boundAt: true,
+            email: true,
+            activationSentAt: true,
             updatedAt: true,
             user: {
               select: {
@@ -301,8 +306,9 @@ export class StudentProfileService {
         userId: row.userId,
         isBound: row.userId !== null,
         hasBindingCode: row.bindingCodeHash !== null,
+        email: row.user?.email ?? row.email,
+        activationSentAt: row.activationSentAt?.toISOString() ?? null,
         realName: row.user?.realName ?? row.name,
-        email: row.user?.email ?? null,
         accountStatus: row.user?.status ?? null,
         classId: row.classId,
         className: row.class?.name ?? null,

@@ -24,6 +24,7 @@ export const studentCreateSchema = z.object({
   userId: z.string(),
   studentNo: requiredText('请输入学号', 32, '学号最多 32 个字符'),
   name: requiredText('请输入学生姓名', 50, '姓名最多 50 个字符'),
+  email: z.email('请输入正确的邮箱地址'),
   bindingCode: z.string(),
   classId: z.string(),
   enrollmentYear: optionalYear,

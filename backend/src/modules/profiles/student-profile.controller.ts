@@ -24,15 +24,20 @@ import { OrganizationScopeService } from '../rbac/authorization/organization-sco
 import { PermissionsGuard } from '../rbac/authorization/permissions.guard.js'
 import { RequirePermissions } from '../rbac/authorization/require-permissions.decorator.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
+import { StudentActivationService } from './student-activation.service.js'
 import {
   bindStudentProfileSchema,
+  correctEmailSchema,
   createStudentProfileSchema,
+  sendActivationSchema,
   studentProfileListQuerySchema,
   transferStudentProfileSchema,
   updateEnrollmentStatusSchema,
   updateStudentProfileSchema,
   type BindStudentProfileBody,
+  type CorrectEmailBody,
   type CreateStudentProfileBody,
+  type SendActivationBody,
   type StudentProfileListQuery,
   type TransferStudentProfileBody,
   type UpdateEnrollmentStatusBody,
@@ -53,6 +58,7 @@ import { StudentProfileService } from './student-profile.service.js'
 export class StudentProfileController {
   constructor(
     private readonly service: StudentProfileService,
+    private readonly activation: StudentActivationService,
     private readonly scopeService: OrganizationScopeService,
     private readonly organizationService: OrganizationService,
   ) {}
@@ -138,6 +144,7 @@ export class StudentProfileController {
         userId: body.userId,
         studentNo: body.studentNo,
         name: body.name,
+        email: body.email,
         bindingCode: body.bindingCode,
         classId: body.classId ?? null,
         enrollmentYear: body.enrollmentYear ?? null,
@@ -146,8 +153,31 @@ export class StudentProfileController {
     )
   }
 
+  @Post('activations/send')
+  @RequirePermissions(PermissionCode.STUDENT_PROFILE_UPDATE)
+  @ApiOperation({ summary: '按授权组织范围批量发送激活码（学院/admin 只能发本院学生）' })
+  @ApiSuccessResponse({ description: '发送完成', dataSchema: { type: 'object' } })
+  async sendActivations(
+    @CurrentUser() authUser: AuthUserContext,
+    @Body({ schema: sendActivationSchema }) body: SendActivationBody,
+  ) {
+    return this.activation.sendBatch(authUser.userId, body.classIds)
+  }
+
+  @Patch(':id/email')
+  @RequirePermissions(PermissionCode.STUDENT_PROFILE_UPDATE)
+  @ApiOperation({ summary: '修正未激活学生的档案邮箱（已激活需走账号换绑）' })
+  @ApiSuccessResponse({ description: '修改成功', dataSchema: { type: 'object' } })
+  async correctEmail(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: idParamSchema }) params: IdParam,
+    @Body({ schema: correctEmailSchema }) body: CorrectEmailBody,
+  ) {
+    return this.activation.correctEmail(params.id, body.email, authUser.userId)
+  }
+
   @Post('bind')
-  @ApiOperation({ summary: '已登录用户用学号与一次性绑定码关联花名册档案' })
+  @ApiOperation({ summary: '已登录用户用学号与一次性激活码关联花名册档案' })
   @ApiSuccessResponse({ description: '绑定成功', dataSchema: { type: 'object' } })
   @ApiErrorResponse({ status: 400, code: 40001, message: '绑定码不正确或参数校验失败' })
   @ApiErrorResponse({ status: 404, code: 40400, message: '未找到对应的学生档案' })

@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common'
 
 import { AuditModule } from '../audit/audit.module.js'
 import { AuthModule } from '../auth/auth.module.js'
+import { EmailModule } from '../auth/email/email.module.js'
 import { MenusModule } from '../menus/menus.module.js'
 import { AuthorizationModule } from '../rbac/authorization/authorization.module.js'
 import { OrganizationModule } from '../rbac/organizations/organization.module.js'
@@ -19,6 +20,7 @@ import { PersonnelProfileController } from './personnel-profile.controller.js'
 import { PersonnelProfileService } from './personnel-profile.service.js'
 import { StaffAccountController } from './staff-account.controller.js'
 import { StaffAccountService } from './staff-account.service.js'
+import { StudentActivationService } from './student-activation.service.js'
 import { StudentProfileController } from './student-profile.controller.js'
 import { StudentProfileService } from './student-profile.service.js'
 import { SupervisionController } from './supervision.controller.js'
@@ -39,6 +41,7 @@ import { TeacherProfileService } from './teacher-profile.service.js'
 @Module({
   imports: [
     AuthModule,
+    EmailModule,
     OrganizationModule,
     AuditModule,
     forwardRef(() => MenusModule),
@@ -62,6 +65,7 @@ import { TeacherProfileService } from './teacher-profile.service.js'
     CoordinatorLifecycleService,
     CoordinatorOverrideService,
     StudentProfileService,
+    StudentActivationService,
     PersonnelProfileService,
     TeacherProfileService,
     TeacherClassDutyService,
@@ -75,6 +79,7 @@ import { TeacherProfileService } from './teacher-profile.service.js'
     CoordinatorLifecycleService,
     CoordinatorOverrideService,
     StudentProfileService,
+    StudentActivationService,
     PersonnelProfileService,
     TeacherProfileService,
     TeacherClassDutyService,

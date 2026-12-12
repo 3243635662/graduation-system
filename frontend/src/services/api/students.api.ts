@@ -32,6 +32,32 @@ export function createStudent(input: CreateStudentProfileInput): Promise<Binding
   })
 }
 
+/** 按授权组织范围批量发送激活码 */
+export function sendStudentActivations(
+  classIds?: string[],
+): Promise<{
+  total: number
+  sent: number
+  failed: number
+  errors: Array<{ studentNo: string; reason: string }>
+}> {
+  return apiRequest('/student-profiles/activations/send', {
+    method: 'POST',
+    body: { classIds },
+  })
+}
+
+/** 修正未激活学生的档案邮箱；已激活需走账号换绑 */
+export function correctStudentEmail(
+  id: string,
+  email: string,
+): Promise<{ id: string; studentNo: string; email: string }> {
+  return apiRequest(`/student-profiles/${id}/email`, {
+    method: 'PATCH',
+    body: { email },
+  })
+}
+
 /** 重新生成一次性绑定码；旧码立即失效，明文只返回一次 */
 export function resetStudentBindingCode(id: string): Promise<BindingCodeResult> {
   return apiRequest<BindingCodeResult>(`/student-profiles/${id}/binding-code/reset`, {

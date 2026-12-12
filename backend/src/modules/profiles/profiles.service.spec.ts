@@ -538,13 +538,24 @@ describe('StudentProfileService', () => {
 
   /** 学生档案创建入口：档案姓名缺省，测试可按需覆盖 */
   const createStudent = (
-    input: Omit<Parameters<StudentProfileService['create']>[0], 'name'> & { name?: string },
+    input: Omit<Parameters<StudentProfileService['create']>[0], 'name' | 'email'> & {
+      name?: string
+      email?: string
+    },
     actorId: string,
-  ) => service.create({ ...input, name: input.name ?? '测试学生' }, actorId)
+  ) =>
+    service.create(
+      {
+        ...input,
+        name: input.name ?? '测试学生',
+        email: input.email ?? 'student@example.test',
+      },
+      actorId,
+    )
 
   it('花名册档案可以先于账号建立，姓名保存在档案本身', async () => {
     const profile = await service.create(
-      { studentNo: '2024001', name: '张三', classId: 'org-class' },
+      { email: 'student@example.test', studentNo: '2024001', name: '张三', classId: 'org-class' },
       'actor-1',
     )
 
@@ -556,7 +567,10 @@ describe('StudentProfileService', () => {
   })
 
   it('未指定绑定码时服务端自动生成，明文只随创建响应返回', async () => {
-    const profile = await service.create({ studentNo: '20240997', name: '自动码学生' }, 'actor-1')
+    const profile = await service.create(
+      { studentNo: '20240997', name: '自动码学生', email: 'auto@example.test' },
+      'actor-1',
+    )
 
     expect(profile.bindingCode).toMatch(/^[A-Za-z0-9_-]{12,}$/)
     expect(profile.bindingCodeHash).not.toBe(profile.bindingCode)
@@ -577,7 +591,12 @@ describe('StudentProfileService', () => {
 
   it('重置绑定码使旧码失效，明文只返回一次', async () => {
     const created = await service.create(
-      { studentNo: '20240996', name: '重置学生', bindingCode: 'OLD-CODE-001' },
+      {
+        email: 'student@example.test',
+        studentNo: '20240996',
+        name: '重置学生',
+        bindingCode: 'OLD-CODE-001',
+      },
       'actor-1',
     )
 
@@ -610,7 +629,12 @@ describe('StudentProfileService', () => {
 
   it('一次性绑定码可把账号关联到已有档案，且绑定码用后失效', async () => {
     await service.create(
-      { studentNo: '20240999', name: '王五', bindingCode: 'BIND-CODE-001' },
+      {
+        email: 'student@example.test',
+        studentNo: '20240999',
+        name: '王五',
+        bindingCode: 'BIND-CODE-001',
+      },
       'actor-1',
     )
 
@@ -642,7 +666,12 @@ describe('StudentProfileService', () => {
 
   it('绑定码错误或姓名不一致时拒绝绑定', async () => {
     await service.create(
-      { studentNo: '20240998', name: '赵六', bindingCode: 'BIND-CODE-002' },
+      {
+        email: 'student@example.test',
+        studentNo: '20240998',
+        name: '赵六',
+        bindingCode: 'BIND-CODE-002',
+      },
       'actor-1',
     )
 

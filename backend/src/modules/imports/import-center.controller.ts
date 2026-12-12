@@ -26,6 +26,7 @@ import { RequirePermissions } from '../rbac/authorization/require-permissions.de
 import { ImportCenterService } from './import-center.service.js'
 
 const importTypeSchema = z.enum([
+  'STUDENT_ROSTER',
   'PERSONNEL_ROSTER',
   'SUPERVISION_ASSIGNMENT',
   'COUNSELOR_CLASS_ASSIGNMENT',
@@ -40,6 +41,7 @@ const templateQuerySchema = z.object({
 const previewBodySchema = z.object({
   type: importTypeSchema,
   batchId: z.uuid().optional().nullable(),
+  organizationUnitId: z.uuid().optional().nullable(),
 })
 
 const jobIdParamSchema = z.object({ jobId: z.uuid() })
@@ -92,6 +94,7 @@ export class ImportCenterController {
       type: body.type,
       actorUserId: authUser.userId,
       batchId: body.batchId ?? null,
+      organizationUnitId: body.organizationUnitId ?? null,
       fileName: file.originalname,
       mimeType: file.mimetype,
       buffer: file.buffer,

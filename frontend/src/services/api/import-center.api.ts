@@ -2,8 +2,6 @@ import { apiRequest } from '@/lib/api-client'
 import { toQueryParams } from '@/lib/query'
 import type { ImportCenterType } from '@graduation/shared'
 
-import type { ApiResponse } from '../types/response.type'
-
 export interface ImportJobItem {
   id: string
   type: string
@@ -47,12 +45,14 @@ export async function downloadImportTemplate(
 export function previewImport(input: {
   type: ImportCenterType
   batchId?: string
+  organizationUnitId?: string
   file: File
-}): Promise<ApiResponse<{ job: ImportJobItem; rows: { list: ImportRowItem[]; total: number } }>> {
+}): Promise<{ job: ImportJobItem; rows: { list: ImportRowItem[]; total: number } }> {
   const body = new FormData()
 
   body.append('type', input.type)
   if (input.batchId) body.append('batchId', input.batchId)
+  if (input.organizationUnitId) body.append('organizationUnitId', input.organizationUnitId)
   body.append('file', input.file)
 
   return apiRequest(`${API}/preview`, { method: 'POST', body })
