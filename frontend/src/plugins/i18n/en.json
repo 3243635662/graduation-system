@@ -247,6 +247,10 @@
     "description": "Enter your details to create your student account",
     "realNameLabel": "Real name",
     "realNamePlaceholder": "Real name (as on official records)",
+    "studentNoLabel": "Student ID (optional)",
+    "studentNoPlaceholder": "Student ID (if on the class roster)",
+    "bindingCodeLabel": "Binding code (optional)",
+    "bindingCodePlaceholder": "One-time code issued by your school",
     "emailLabel": "Email address",
     "emailPlaceholder": "Email address",
     "passwordLabel": "Password",
@@ -290,6 +294,9 @@
     "passwordMin": "Password must be at least 8 characters",
     "passwordMax": "Password must be at most 128 characters",
     "confirmPasswordRequired": "Please enter the password again",
-    "passwordMismatch": "The two passwords do not match"
+    "passwordMismatch": "The two passwords do not match",
+    "studentNoFormat": "Student ID may only contain letters, digits, underscores or hyphens (max 32)",
+    "bindingCodeFormat": "Invalid binding code format",
+    "bindingCodeRequiredWithStudentNo": "Student ID and binding code must be filled together"
   }
 }

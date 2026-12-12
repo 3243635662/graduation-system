@@ -62,6 +62,8 @@ describe('auth schemas', () => {
       emailCode: '123456',
       password: 'password123',
       confirmPassword: 'password123',
+      studentNo: '',
+      bindingCode: '',
     }
 
     it('接受合法注册信息并规范化邮箱', () => {

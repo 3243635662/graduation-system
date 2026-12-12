@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuth } from '@/composables/use-auth'
@@ -78,6 +79,8 @@ const form = useForm({
     emailCode: '',
     password: '',
     confirmPassword: '',
+    studentNo: '',
+    bindingCode: '',
   } satisfies RegisterFormValues,
   // 整表只在校验提交时跑一次，避免单个输入框失焦就把所有字段的报错点亮
   validators: {
@@ -101,7 +104,14 @@ const form = useForm({
     submitErrorText.value = ''
 
     try {
-      await register(value)
+      // 空串表示未绑定花名册，转成 undefined 以符合后端「两者要么都填、要么都不填」的契约
+      const hasBinding = Boolean(value.studentNo && value.bindingCode)
+
+      await register({
+        ...value,
+        studentNo: hasBinding ? value.studentNo : undefined,
+        bindingCode: hasBinding ? value.bindingCode : undefined,
+      })
     } catch (error) {
       const resolved = resolveErrorMessage(error, 'registerForm.emailCode.registerFailed')
 
@@ -122,6 +132,16 @@ const fieldValidators = {
   // 确认密码：先过必填，再与密码比对；改密码时也会跟着更新提示
   confirmPassword: lazyValidate(registerFieldSchemas.confirmPassword, (value) =>
     value === form.state.values.password ? [] : [{ message: 'validation.passwordMismatch' }],
+  ),
+  studentNo: lazyValidate(registerFieldSchemas.studentNo, (value) =>
+    form.state.values.bindingCode && !value
+      ? [{ message: 'validation.bindingCodeRequiredWithStudentNo' }]
+      : [],
+  ),
+  bindingCode: lazyValidate(registerFieldSchemas.bindingCode, (value) =>
+    form.state.values.studentNo && !value
+      ? [{ message: 'validation.bindingCodeRequiredWithStudentNo' }]
+      : [],
   ),
 }
 
@@ -222,15 +242,17 @@ async function handleSendCode(): Promise<void> {
                 >
                   <UserIcon class="w-4 h-4" />
                 </div>
-                <input
+                <Input
                   :id="field.name"
-                  :value="field.state.value"
+                  :model-value="field.state.value"
                   type="text"
                   autocomplete="name"
                   :placeholder="$t('registerForm.realNamePlaceholder')"
-                  class="w-full h-10 pl-9 pr-3 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition-all duration-200"
+                  class="w-full h-10 pl-9 pr-3 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                   :aria-invalid="state.meta.errors.length > 0"
-                  @input="field.handleChange(($event.target as HTMLInputElement).value)"
+                  @update:model-value="
+                    (value: string | number) => field.handleChange(String(value))
+                  "
                   @blur="field.handleBlur"
                 />
               </div>
@@ -241,6 +263,63 @@ async function handleSendCode(): Promise<void> {
             </Field>
           </template>
         </form.Field>
+
+        <!-- 花名册绑定（选填）：学号 + 一次性绑定码必须同时填写 -->
+        <div class="grid grid-cols-2 gap-1.5">
+          <form.Field name="studentNo" :validators="fieldValidators.studentNo">
+            <template #default="{ field, state }">
+              <Field :data-invalid="state.meta.errors.length > 0">
+                <FieldLabel :for="field.name" class="sr-only">
+                  {{ $t('registerForm.studentNoLabel') }}
+                </FieldLabel>
+                <Input
+                  :id="field.name"
+                  :model-value="field.state.value"
+                  type="text"
+                  autocomplete="off"
+                  :placeholder="$t('registerForm.studentNoPlaceholder')"
+                  class="w-full h-9 px-2.5 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
+                  :aria-invalid="state.meta.errors.length > 0"
+                  @update:model-value="
+                    (value: string | number) => field.handleChange(String(value))
+                  "
+                  @blur="field.handleBlur"
+                />
+                <FieldError
+                  :errors="translateErrors(state.meta.errors)"
+                  class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                />
+              </Field>
+            </template>
+          </form.Field>
+
+          <form.Field name="bindingCode" :validators="fieldValidators.bindingCode">
+            <template #default="{ field, state }">
+              <Field :data-invalid="state.meta.errors.length > 0">
+                <FieldLabel :for="field.name" class="sr-only">
+                  {{ $t('registerForm.bindingCodeLabel') }}
+                </FieldLabel>
+                <Input
+                  :id="field.name"
+                  :model-value="field.state.value"
+                  type="text"
+                  autocomplete="off"
+                  :placeholder="$t('registerForm.bindingCodePlaceholder')"
+                  class="w-full h-9 px-2.5 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
+                  :aria-invalid="state.meta.errors.length > 0"
+                  @update:model-value="
+                    (value: string | number) => field.handleChange(String(value))
+                  "
+                  @blur="field.handleBlur"
+                />
+                <FieldError
+                  :errors="translateErrors(state.meta.errors)"
+                  class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                />
+              </Field>
+            </template>
+          </form.Field>
+        </div>
 
         <!-- 邮箱输入框 -->
         <form.Field name="email" :validators="fieldValidators.email">
@@ -255,15 +334,17 @@ async function handleSendCode(): Promise<void> {
                 >
                   <MailIcon class="w-4 h-4" />
                 </div>
-                <input
+                <Input
                   :id="field.name"
-                  :value="field.state.value"
+                  :model-value="field.state.value"
                   type="email"
                   autocomplete="email"
                   :placeholder="$t('registerForm.emailPlaceholder')"
-                  class="w-full h-10 pl-9 pr-3 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition-all duration-200"
+                  class="w-full h-10 pl-9 pr-3 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                   :aria-invalid="state.meta.errors.length > 0"
-                  @input="field.handleChange(($event.target as HTMLInputElement).value)"
+                  @update:model-value="
+                    (value: string | number) => field.handleChange(String(value))
+                  "
                   @blur="field.handleBlur"
                 />
               </div>
@@ -347,15 +428,17 @@ async function handleSendCode(): Promise<void> {
                 >
                   <LockIcon class="w-4 h-4" />
                 </div>
-                <input
+                <Input
                   :id="field.name"
-                  :value="field.state.value"
+                  :model-value="field.state.value"
                   :type="showPassword ? 'text' : 'password'"
                   autocomplete="new-password"
                   :placeholder="$t('registerForm.passwordPlaceholder')"
-                  class="w-full h-10 pl-9 pr-9 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition-all duration-200"
+                  class="w-full h-10 pl-9 pr-9 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                   :aria-invalid="state.meta.errors.length > 0"
-                  @input="field.handleChange(($event.target as HTMLInputElement).value)"
+                  @update:model-value="
+                    (value: string | number) => field.handleChange(String(value))
+                  "
                   @blur="field.handleBlur"
                 />
                 <button
@@ -392,15 +475,17 @@ async function handleSendCode(): Promise<void> {
                 >
                   <LockIcon class="w-4 h-4" />
                 </div>
-                <input
+                <Input
                   :id="field.name"
-                  :value="field.state.value"
+                  :model-value="field.state.value"
                   :type="showConfirmPassword ? 'text' : 'password'"
                   autocomplete="new-password"
                   :placeholder="$t('registerForm.confirmPasswordPlaceholder')"
-                  class="w-full h-10 pl-9 pr-9 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition-all duration-200"
+                  class="w-full h-10 pl-9 pr-9 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
                   :aria-invalid="state.meta.errors.length > 0"
-                  @input="field.handleChange(($event.target as HTMLInputElement).value)"
+                  @update:model-value="
+                    (value: string | number) => field.handleChange(String(value))
+                  "
                   @blur="field.handleBlur"
                 />
                 <button

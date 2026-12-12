@@ -71,7 +71,23 @@ const registerPasswordSchema = z
 
 const confirmPasswordSchema = z.string().min(1, 'validation.confirmPasswordRequired')
 
-/** 注册整表校验：提交时统一校验，并处理「两次密码不一致」这类跨字段规则 */
+/**
+ * 花名册绑定字段（选填）。
+ *
+ * 学号与绑定码必须同时提供：只填学号不足以证明身份，
+ * 服务端会再校验一次性绑定码，不能靠姓名匹配代替。
+ */
+const studentNoSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{0,32}$/, 'validation.studentNoFormat')
+
+const bindingCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{0,64}$/, 'validation.bindingCodeFormat')
+
+/** 注册整表校验：提交时统一校验，并处理跨字段规则 */
 export const registerSchema = z
   .object({
     realName: realNameSchema,
@@ -79,6 +95,8 @@ export const registerSchema = z
     emailCode: emailCodeSchema,
     password: registerPasswordSchema,
     confirmPassword: confirmPasswordSchema,
+    studentNo: studentNoSchema,
+    bindingCode: bindingCodeSchema,
   })
   .superRefine((data, ctx) => {
     if (data.password !== data.confirmPassword) {
@@ -86,6 +104,17 @@ export const registerSchema = z
         code: 'custom',
         path: ['confirmPassword'],
         message: 'validation.passwordMismatch',
+      })
+    }
+
+    const hasStudentNo = Boolean(data.studentNo)
+    const hasBindingCode = Boolean(data.bindingCode)
+
+    if (hasStudentNo !== hasBindingCode) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['bindingCode'],
+        message: 'validation.bindingCodeRequiredWithStudentNo',
       })
     }
   })
@@ -97,6 +126,8 @@ export const registerFieldSchemas = {
   emailCode: emailCodeSchema,
   password: registerPasswordSchema,
   confirmPassword: confirmPasswordSchema,
+  studentNo: studentNoSchema,
+  bindingCode: bindingCodeSchema,
 } as const
 
 export type RegisterFormValues = z.infer<typeof registerSchema>

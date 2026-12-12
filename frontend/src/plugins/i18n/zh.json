@@ -220,6 +220,10 @@
     "description": "填写以下信息以创建您的学生账号",
     "realNameLabel": "真实姓名",
     "realNamePlaceholder": "真实姓名（与学籍一致）",
+    "studentNoLabel": "学号（选填）",
+    "studentNoPlaceholder": "学号（已导入花名册时填写）",
+    "bindingCodeLabel": "绑定码（选填）",
+    "bindingCodePlaceholder": "学校发放的一次性绑定码",
     "emailLabel": "邮箱地址",
     "emailPlaceholder": "邮箱地址",
     "passwordLabel": "密码",
@@ -263,6 +267,9 @@
     "passwordMin": "密码至少 8 位",
     "passwordMax": "密码最多 128 位",
     "confirmPasswordRequired": "请再次输入密码",
-    "passwordMismatch": "两次输入的密码不一致"
+    "passwordMismatch": "两次输入的密码不一致",
+    "studentNoFormat": "学号只能包含字母、数字、下划线或中划线，最多 32 位",
+    "bindingCodeFormat": "绑定码格式不正确",
+    "bindingCodeRequiredWithStudentNo": "学号与绑定码必须同时填写"
   }
 }
