@@ -36,6 +36,10 @@ const props = withDefaults(
     showEnvelope?: boolean
     /** 成功态是否展示重发按钮 */
     showResend?: boolean
+    /** 邮箱只读：适用于邮箱已由页面其他控件确定的场景 */
+    emailReadonly?: boolean
+    /** 邮箱只读时是否隐藏浮动标签 */
+    hideLabel?: boolean
   }>(),
   {
     modelValue: '',
@@ -49,6 +53,8 @@ const props = withDefaults(
     compact: false,
     showEnvelope: true,
     showResend: true,
+    emailReadonly: false,
+    hideLabel: false,
   },
 )
 
@@ -251,6 +257,7 @@ defineExpose({ markInvalid, markFailed })
             ]"
           >
             <label
+              v-if="!hideLabel"
               :for="uid"
               class="pointer-events-none absolute left-[15px] top-[17px] origin-left text-sm text-muted-foreground transition-transform duration-300"
               :class="email ? '-translate-y-2.5 scale-75' : ''"
@@ -263,7 +270,9 @@ defineExpose({ markInvalid, markFailed })
               type="email"
               autocomplete="email"
               spellcheck="false"
-              class="absolute inset-0 h-full w-full rounded-xl border-0 bg-transparent px-[15px] pb-1.5 pt-[21px] text-sm text-foreground outline-none"
+              :readonly="emailReadonly"
+              :class="hideLabel ? 'px-[15px] py-0' : 'px-[15px] pb-1.5 pt-[21px]'"
+              class="absolute inset-0 h-full w-full rounded-xl border-0 bg-transparent text-sm text-foreground outline-none"
               :aria-invalid="invalid"
               @input="onInput(($event.target as HTMLInputElement).value)"
             />

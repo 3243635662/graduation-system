@@ -7,6 +7,7 @@
  * 换绑邮箱按 验证密码 → 解绑原邮箱 → 验证新邮箱 → 完成绑定 四步推进。
  */
 import { BasicPage } from '@/components/global-layout'
+import MailSendCard from '@/components/mail-send-card.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -81,7 +82,7 @@ import {
   XIcon,
 } from '@lucide/vue'
 import { isCancel } from 'axios'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { REGEXP_ONLY_DIGITS } from 'vue-input-otp'
 import { useRouter } from 'vue-router'
@@ -123,12 +124,9 @@ const bindCode = useEmailCode(async (email: string) => {
 
 /** 组合式函数返回的 ref 在模板中需顶层解包，这里统一给出模板别名 */
 const pwdSending = pwdCode.sending
-const pwdSecondsLeft = pwdCode.secondsLeft
-const pwdSent = pwdCode.sent
-const pwdCanSend = pwdCode.canSend
 const bindSending = bindCode.sending
-const bindSecondsLeft = bindCode.secondsLeft
-const bindSent = bindCode.sent
+const pwdMailCard = shallowRef<InstanceType<typeof MailSendCard> | null>(null)
+const bindMailCard = shallowRef<InstanceType<typeof MailSendCard> | null>(null)
 
 // ── 个人资料表单 ────────────────────────────────────────
 const realName = ref('')
@@ -384,12 +382,6 @@ const canVerifyPassword = computed(
   () =>
     !verifyingPassword.value && emailChangePasswordSchema.safeParse(currentPassword.value).success,
 )
-const canSendBindCode = computed(
-  () =>
-    Boolean(emailChangeToken.value) &&
-    bindCode.canSend.value &&
-    sendEmailCodeSchema.safeParse({ email: newEmail.value }).success,
-)
 const canBindEmail = computed(
   () =>
     Boolean(emailChangeToken.value) &&
@@ -482,7 +474,10 @@ async function handleSendCode() {
   }
   const ok = await pwdCode.send(email)
   if (ok) toast.success(`验证码已发送至 ${email}`)
-  else if (pwdCode.errorKey.value) toast.error(formatMsg(pwdCode.errorKey.value))
+  else {
+    pwdMailCard.value?.markFailed()
+    if (pwdCode.errorKey.value) toast.error(formatMsg(pwdCode.errorKey.value))
+  }
 }
 
 async function handleSavePwd() {
@@ -559,8 +554,11 @@ async function handleSendBindCode() {
   }
   const ok = await bindCode.send(parsed.data.email)
   if (ok) toast.success(`验证码已发送至 ${parsed.data.email}`)
-  else if (bindSendError instanceof ApiError) toast.error(bindSendError.message)
-  else if (bindCode.errorKey.value) toast.error(formatMsg(bindCode.errorKey.value))
+  else {
+    bindMailCard.value?.markFailed()
+    if (bindSendError instanceof ApiError) toast.error(bindSendError.message)
+    else if (bindCode.errorKey.value) toast.error(formatMsg(bindCode.errorKey.value))
+  }
 }
 
 async function handleBindEmail() {
@@ -898,86 +896,54 @@ async function handleBindEmail() {
             <TabsContent value="password" class="mt-0">
               <Separator />
               <CardContent class="flex flex-col gap-5 pt-5">
-                <div class="flex flex-col gap-1.5">
-                  <Label class="text-xs font-medium">核验邮箱</Label>
-                  <div class="flex items-center gap-2">
-                    <div class="relative min-w-0 flex-1">
-                      <MailIcon
-                        class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                      />
-                      <Input
-                        :model-value="boundEmail"
-                        disabled
-                        class="bg-muted/40 pl-8 font-mono text-xs text-muted-foreground"
-                      />
-                    </div>
-                    <div
-                      v-if="hasBoundEmail"
-                      class="flex shrink-0 items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"
-                    >
-                      <ShieldCheckIcon class="size-3.5" />
-                      <span>已验证</span>
-                    </div>
-                    <div
-                      v-else
-                      class="flex shrink-0 items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
-                    >
-                      <MailWarningIcon class="size-3.5" />
-                      <span>待绑定</span>
-                    </div>
-                  </div>
-                  <p v-if="!hasBoundEmail" class="text-[11px] text-muted-foreground">
-                    当前邮箱已解绑，无法接收改密验证码。请先在「换绑邮箱」中完成绑定。
-                  </p>
-                </div>
-
-                <div class="flex flex-col gap-1.5">
-                  <Label for="f-code" class="text-xs font-medium">
-                    邮箱验证码 <span class="ml-0.5 text-destructive">*</span>
-                  </Label>
-                  <div class="flex gap-2">
-                    <InputOTP
-                      id="f-code"
-                      v-model="pwdCodeValue"
-                      :maxlength="6"
-                      :pattern="REGEXP_ONLY_DIGITS"
-                      inputmode="numeric"
-                      autocomplete="one-time-code"
-                      class="min-w-0"
-                    >
-                      <InputOTPGroup>
-                        <InputOTPSlot
-                          v-for="index in 6"
-                          :key="index"
-                          :index="index - 1"
-                          class="w-8"
-                        />
-                      </InputOTPGroup>
-                    </InputOTP>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      class="h-9 shrink-0 cursor-pointer text-xs"
-                      :disabled="!hasBoundEmail || !pwdCanSend"
-                      @click="handleSendCode"
-                    >
-                      <Spinner v-if="pwdSending" />
-                      <span v-if="pwdSending">发送中…</span>
-                      <span v-else-if="pwdSecondsLeft > 0" class="tabular-nums"
-                        >{{ pwdSecondsLeft }}s 后重发</span
+                <!-- 核验邮箱 + 发送验证码：全站通用邮件动效组件 -->
+                <MailSendCard
+                  ref="pwdMailCard"
+                  compact
+                  email-readonly
+                  hide-label
+                  :model-value="boundEmail"
+                  :sending="pwdSending"
+                  :cooldown="120"
+                  submit-label="获取验证码"
+                  success-title="验证码已发送"
+                  resend-label="重新获取验证码"
+                  wait-label="__SECONDS__ 秒后重发"
+                  @send="handleSendCode"
+                  @resend="handleSendCode"
+                >
+                  <template #success>
+                    <div class="flex flex-col gap-1.5">
+                      <Label for="f-code" class="text-xs font-medium">
+                        邮箱验证码 <span class="ml-0.5 text-destructive">*</span>
+                      </Label>
+                      <InputOTP
+                        id="f-code"
+                        v-model="pwdCodeValue"
+                        :maxlength="6"
+                        :pattern="REGEXP_ONLY_DIGITS"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        class="w-full"
                       >
-                      <span v-else>获取验证码</span>
-                    </Button>
-                  </div>
-                  <p
-                    v-if="pwdSent"
-                    class="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400"
-                  >
-                    <CheckCircle2Icon class="size-3" />
-                    验证码已发送，请在 120 秒内完成填写
-                  </p>
-                </div>
+                        <InputOTPGroup class="w-full">
+                          <InputOTPSlot
+                            v-for="index in 6"
+                            :key="index"
+                            :index="index - 1"
+                            class="h-9 min-w-0 flex-1 px-0"
+                          />
+                        </InputOTPGroup>
+                      </InputOTP>
+                      <p
+                        class="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400"
+                      >
+                        <CheckCircle2Icon class="size-3" />
+                        验证码已发送，请在 120 秒内完成填写
+                      </p>
+                    </div>
+                  </template>
+                </MailSendCard>
 
                 <Separator />
 
@@ -1216,77 +1182,54 @@ async function handleBindEmail() {
                     </Button>
                   </div>
                 </div>
-
-                <!-- 步骤 3：验证新邮箱并绑定 -->
+                <!-- 步骤 3：验证新邮箱并绑定（全站通用邮件动效组件） -->
                 <div v-else-if="emailStep === 3" class="flex flex-col gap-4">
-                  <div class="flex flex-col gap-1.5">
-                    <Label for="f-new-email" class="text-xs font-medium">
-                      新邮箱地址 <span class="ml-0.5 text-destructive">*</span>
-                    </Label>
-                    <div class="relative">
-                      <MailIcon
-                        class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                      />
-                      <Input
-                        id="f-new-email"
-                        v-model="newEmail"
-                        type="email"
-                        placeholder="name@example.com"
-                        class="pl-8 font-mono text-xs"
-                      />
-                    </div>
-                    <p class="text-[11px] text-muted-foreground">
-                      该邮箱将作为新的登录标识，不能与其他账号重复。
-                    </p>
-                  </div>
-
-                  <div class="flex flex-col gap-1.5">
-                    <Label for="f-bind-code" class="text-xs font-medium">
-                      邮箱验证码 <span class="ml-0.5 text-destructive">*</span>
-                    </Label>
-                    <div class="flex gap-2">
-                      <InputOTP
-                        id="f-bind-code"
-                        v-model="bindCodeValue"
-                        :maxlength="6"
-                        :pattern="REGEXP_ONLY_DIGITS"
-                        inputmode="numeric"
-                        autocomplete="one-time-code"
-                        class="min-w-0"
-                      >
-                        <InputOTPGroup>
-                          <InputOTPSlot
-                            v-for="index in 6"
-                            :key="index"
-                            :index="index - 1"
-                            class="w-8"
-                          />
-                        </InputOTPGroup>
-                      </InputOTP>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        class="h-9 shrink-0 cursor-pointer text-xs"
-                        :disabled="!canSendBindCode"
-                        @click="handleSendBindCode"
-                      >
-                        <Spinner v-if="bindSending" />
-                        <span v-if="bindSending">发送中…</span>
-                        <span v-else-if="bindSecondsLeft > 0" class="tabular-nums"
-                          >{{ bindSecondsLeft }}s 后重发</span
+                  <MailSendCard
+                    ref="bindMailCard"
+                    compact
+                    :model-value="newEmail"
+                    :sending="bindSending"
+                    :cooldown="120"
+                    submit-label="获取验证码"
+                    success-title="验证码已发送"
+                    resend-label="重新获取验证码"
+                    wait-label="__SECONDS__ 秒后重发"
+                    @update:model-value="(v: string) => (newEmail = v)"
+                    @send="handleSendBindCode"
+                    @resend="handleSendBindCode"
+                  >
+                    <template #success>
+                      <div class="flex flex-col gap-1.5">
+                        <Label for="f-bind-code" class="text-xs font-medium">
+                          邮箱验证码 <span class="ml-0.5 text-destructive">*</span>
+                        </Label>
+                        <InputOTP
+                          id="f-bind-code"
+                          v-model="bindCodeValue"
+                          :maxlength="6"
+                          :pattern="REGEXP_ONLY_DIGITS"
+                          inputmode="numeric"
+                          autocomplete="one-time-code"
+                          class="w-full"
                         >
-                        <span v-else>获取验证码</span>
-                      </Button>
-                    </div>
-                    <p
-                      v-if="bindSent"
-                      class="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400"
-                    >
-                      <CheckCircle2Icon class="size-3" />
-                      验证码已发送至新邮箱，请及时填写
-                    </p>
-                  </div>
+                          <InputOTPGroup class="w-full">
+                            <InputOTPSlot
+                              v-for="index in 6"
+                              :key="index"
+                              :index="index - 1"
+                              class="h-9 min-w-0 flex-1 px-0"
+                            />
+                          </InputOTPGroup>
+                        </InputOTP>
+                        <p
+                          class="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400"
+                        >
+                          <CheckCircle2Icon class="size-3" />
+                          验证码已发送至新邮箱，请及时填写
+                        </p>
+                      </div>
+                    </template>
+                  </MailSendCard>
 
                   <div class="flex items-center justify-between gap-3">
                     <Button
