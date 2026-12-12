@@ -135,7 +135,15 @@
   "forgotPassword": "忘记密码?",
   "register": "注册",
   "forgotPasswordPage": {
-    "continue": "下一步"
+    "continue": "下一步",
+    "title": "找回密码",
+    "description": "输入注册邮箱，我们将发送验证码用于重置密码。",
+    "send": "发送重置验证码",
+    "successTitle": "请查收邮件",
+    "resend": "重新发送",
+    "wait": "__SECONDS__ 秒后重发",
+    "change": "修改",
+    "backToSignIn": "返回登录"
   },
   "homePage": {
     "searchKeyWords": "搜索菜单"

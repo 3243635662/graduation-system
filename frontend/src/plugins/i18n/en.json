@@ -135,7 +135,15 @@
   "forgotPassword": "Forgot password?",
   "register": "Register",
   "forgotPasswordPage": {
-    "continue": "continue"
+    "continue": "continue",
+    "title": "Reset password",
+    "description": "Enter your registered email and we'll send a verification code to reset your password.",
+    "send": "Send reset code",
+    "successTitle": "Check your email",
+    "resend": "Resend",
+    "wait": "Resend in __SECONDS__s",
+    "change": "Change",
+    "backToSignIn": "Back to sign in"
   },
   "homePage": {
     "searchKeyWords": "Search Menu"

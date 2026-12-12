@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import MailSendCard from '@/components/mail-send-card.vue'
 import { Button } from '@/components/ui/button'
+import { useEmailCode } from '@/composables/use-email-code'
+import { sendResetPasswordCode } from '@/services/api/auth.api'
+import { sendEmailCodeSchema } from '@/validators/auth.schema'
 import { GraduationCapIcon, ShieldCheckIcon, SparklesIcon } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -28,6 +32,28 @@ const features = computed(() => [
     subtitle: t('authShell.forgotPassword.features.support.subtitle'),
   },
 ])
+
+const card = ref<InstanceType<typeof MailSendCard> | null>(null)
+const email = ref('')
+
+const { sending, send } = useEmailCode(sendResetPasswordCode)
+
+async function handleSend(value: string): Promise<void> {
+  if (!sendEmailCodeSchema.safeParse({ email: value }).success) {
+    card.value?.markInvalid()
+    return
+  }
+
+  email.value = value
+  const ok = await send(value)
+  // SMTP 失败时回滚乐观的成功态
+  if (!ok) card.value?.markFailed()
+}
+
+async function handleResend(value: string): Promise<void> {
+  const ok = await send(value)
+  if (!ok) card.value?.markFailed()
+}
 </script>
 
 <template>
@@ -48,20 +74,35 @@ const features = computed(() => [
         </div>
       </div>
 
-      <div class="mb-6">
+      <div class="mb-4">
         <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-card-foreground">
-          找回密码
+          {{ $t('forgotPasswordPage.title') }}
         </h2>
         <p class="text-xs sm:text-sm text-muted-foreground mt-1.5 leading-relaxed">
-          该功能暂未对公网开放。如需重置密码，请联系所在学院教学秘书或学校系统管理员。
+          {{ $t('forgotPasswordPage.description') }}
         </p>
       </div>
 
+      <MailSendCard
+        ref="card"
+        v-model="email"
+        :sending="sending"
+        :cooldown="60"
+        :submit-label="$t('forgotPasswordPage.send')"
+        :success-title="$t('forgotPasswordPage.successTitle')"
+        :resend-label="$t('forgotPasswordPage.resend')"
+        :wait-label="$t('forgotPasswordPage.wait')"
+        :change-label="$t('forgotPasswordPage.change')"
+        @send="handleSend"
+        @resend="handleResend"
+      />
+
       <Button
-        class="w-full h-12 rounded-xl text-sm sm:text-base font-semibold text-primary-foreground bg-primary shadow-lg shadow-primary/25 hover:bg-primary/90 cursor-pointer"
+        variant="ghost"
+        class="mt-2 w-full h-11 rounded-xl text-sm font-semibold"
         @click="router.push('/auth/sign-in')"
       >
-        返回登录
+        {{ $t('forgotPasswordPage.backToSignIn') }}
       </Button>
     </div>
   </AuthShell>
