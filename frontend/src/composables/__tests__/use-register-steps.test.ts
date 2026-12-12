@@ -1,0 +1,99 @@
+import type { RegisterFormValues } from '@/validators/auth.schema'
+import { describe, expect, it } from 'vitest'
+import { ref } from 'vue'
+
+import { useRegisterSteps } from '../use-register-steps'
+
+function values(overrides: Partial<RegisterFormValues> = {}): RegisterFormValues {
+  return {
+    realName: '',
+    email: '',
+    emailCode: '',
+    password: '',
+    confirmPassword: '',
+    studentNo: '',
+    bindingCode: '',
+    ...overrides,
+  }
+}
+
+describe('useRegisterSteps', () => {
+  it('空值不能进入下一步', () => {
+    const steps = useRegisterSteps(ref(values()))
+
+    expect(steps.next()).toBe(false)
+    expect(steps.step.value).toBe(0)
+  })
+
+  it('邮箱与验证码填好后可以进入密码步骤', () => {
+    const steps = useRegisterSteps(
+      ref(values({ email: 'student@example.com', emailCode: '123456' })),
+    )
+
+    expect(steps.next()).toBe(true)
+    expect(steps.step.value).toBe(1)
+  })
+
+  it('密码不一致时不能进入资料步骤', () => {
+    const steps = useRegisterSteps(
+      ref(
+        values({
+          email: 'student@example.com',
+          emailCode: '123456',
+          password: 'password123',
+          confirmPassword: 'different123',
+        }),
+      ),
+    )
+    steps.next()
+
+    expect(steps.next()).toBe(false)
+    expect(steps.step.value).toBe(1)
+  })
+
+  it('姓名必填，学籍字段可同时留空', () => {
+    const steps = useRegisterSteps(
+      ref(
+        values({
+          email: 'student@example.com',
+          emailCode: '123456',
+          password: 'password123',
+          confirmPassword: 'password123',
+          realName: '张三',
+        }),
+      ),
+    )
+    steps.next()
+    steps.next()
+
+    expect(steps.step.value).toBe(2)
+    expect(steps.next()).toBe(true)
+  })
+
+  it('学号与激活码必须成对填写', () => {
+    const current = values({
+      email: 'student@example.com',
+      emailCode: '123456',
+      password: 'password123',
+      confirmPassword: 'password123',
+      realName: '张三',
+      studentNo: '20240001',
+    })
+    const state = ref(current)
+    const steps = useRegisterSteps(state)
+
+    steps.next()
+    steps.next()
+    expect(steps.next()).toBe(false)
+
+    state.value = { ...current, bindingCode: 'BIND-CODE-001' }
+    expect(steps.next()).toBe(true)
+  })
+
+  it('只能回到已完成步骤，不能向前跳过', () => {
+    const steps = useRegisterSteps(ref(values()))
+    steps.goTo(2)
+
+    expect(steps.step.value).toBe(0)
+  })
+})
