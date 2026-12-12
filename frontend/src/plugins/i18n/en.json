@@ -276,6 +276,7 @@
     "stepSecurityDesc": "Choose a login password of at least 8 characters.",
     "stepProfileDesc": "Your name is required; fill in student ID and activation code if you are on the class roster.",
     "bindingHint": "Student ID and activation code must be provided together. Leave both blank for a standard account.",
+    "changeEmail": "Change email",
     "previous": "Back",
     "next": "Next",
     "submit": "Create Account",

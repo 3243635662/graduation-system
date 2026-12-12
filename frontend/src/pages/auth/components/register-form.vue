@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MailSendCard from '@/components/mail-send-card.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -30,7 +31,6 @@ import { ApiError } from '@/lib/api-response'
 import {
   registerFieldSchemas,
   registerSchema,
-  sendEmailCodeSchema,
   type RegisterFormValues,
 } from '@/validators/auth.schema'
 import { lazyValidate } from '@/validators/lazy-validate'
@@ -42,7 +42,6 @@ import {
   EyeOffIcon,
   InfoIcon,
   LockKeyholeIcon,
-  MailIcon,
   UserRoundIcon,
 } from '@lucide/vue'
 import { useForm } from '@tanstack/vue-form'
@@ -62,14 +61,7 @@ const showConfirmPassword = shallowRef(false)
 const submitErrorKey = shallowRef<string | null>(null)
 const submitErrorText = shallowRef('')
 
-const {
-  sending: sendingCode,
-  secondsLeft: resendSeconds,
-  sent: codeSent,
-  errorKey: codeErrorKey,
-  canSend: canSendCode,
-  send: sendCode,
-} = useEmailCode()
+const { sending: sendingCode, errorKey: codeErrorKey, send: sendCode } = useEmailCode()
 
 const submitError = computed(() => {
   if (submitErrorKey.value) return t(submitErrorKey.value)
@@ -162,13 +154,16 @@ const fieldValidators = {
 }
 
 const currentEmail = form.useStore((state) => state.values.email)
-const emailReady = computed(
-  () => sendEmailCodeSchema.safeParse({ email: currentEmail.value ?? '' }).success,
-)
-const sendDisabled = computed(() => !canSendCode.value || !emailReady.value)
+const mailCard = shallowRef<InstanceType<typeof MailSendCard> | null>(null)
 
-async function handleSendCode(): Promise<void> {
-  await sendCode(currentEmail.value ?? '')
+function updateEmail(value: string): void {
+  form.setFieldValue('email', value)
+}
+
+async function handleSendCode(value: string): Promise<void> {
+  updateEmail(value)
+  const ok = await sendCode(value)
+  if (!ok) mailCard.value?.markFailed()
 }
 
 const values = form.useStore((state) => state.values)
@@ -300,102 +295,65 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
         leave-active-class="opacity-0 transition-opacity duration-100 motion-reduce:transition-none"
       >
         <FieldGroup :key="step" class="gap-3">
-          <!-- 第一步：邮箱验证（尽早发码，倒计时在后续步骤并行） -->
+          <!-- 第一步：邮箱验证（全站通用邮件动效组件） -->
           <template v-if="step === 0">
-            <form.Field name="email" :validators="fieldValidators.email">
-              <template #default="{ field, state }">
-                <Field :data-invalid="state.meta.errors.length > 0">
-                  <FieldLabel :for="field.name" class="sr-only">
-                    {{ $t('registerForm.emailLabel') }}
-                  </FieldLabel>
-                  <InputGroup>
-                    <InputGroupAddon>
-                      <MailIcon />
-                    </InputGroupAddon>
-                    <InputGroupInput
-                      :id="field.name"
-                      :model-value="field.state.value"
-                      type="email"
-                      autocomplete="email"
-                      :placeholder="$t('registerForm.emailPlaceholder')"
-                      :aria-invalid="state.meta.errors.length > 0"
-                      @update:model-value="
-                        (value: string | number) => field.handleChange(String(value))
-                      "
-                      @blur="field.handleBlur"
-                    />
-                  </InputGroup>
-                  <FieldError
-                    :errors="translateErrors(state.meta.errors)"
-                    class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
-                  />
-                </Field>
+            <MailSendCard
+              ref="mailCard"
+              compact
+              :model-value="currentEmail ?? ''"
+              :sending="sendingCode"
+              :cooldown="60"
+              :submit-label="t('registerForm.emailCode.send')"
+              :success-title="t('registerForm.emailCode.sent')"
+              :resend-label="t('registerForm.emailCode.send')"
+              :wait-label="t('registerForm.emailCode.resend', { seconds: '__SECONDS__' })"
+              :change-label="t('registerForm.changeEmail')"
+              @update:model-value="updateEmail"
+              @send="handleSendCode"
+              @resend="handleSendCode"
+            >
+              <template #success>
+                <form.Field name="emailCode" :validators="fieldValidators.emailCode">
+                  <template #default="{ field, state }">
+                    <Field :data-invalid="state.meta.errors.length > 0 || Boolean(codeError)">
+                      <FieldLabel :for="field.name" class="sr-only">
+                        {{ t('registerForm.emailCode.label') }}
+                      </FieldLabel>
+                      <InputOTP
+                        :id="field.name"
+                        :model-value="field.state.value"
+                        :maxlength="6"
+                        :pattern="REGEXP_ONLY_DIGITS"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        :aria-invalid="state.meta.errors.length > 0"
+                        class="w-full"
+                        @update:model-value="
+                          (value: string | undefined) => field.handleChange(value ?? '')
+                        "
+                        @blur="field.handleBlur"
+                      >
+                        <InputOTPGroup class="w-full">
+                          <InputOTPSlot
+                            v-for="index in 6"
+                            :key="index"
+                            :index="index - 1"
+                            class="h-9 min-w-0 flex-1 px-0 text-xs"
+                          />
+                        </InputOTPGroup>
+                      </InputOTP>
+                      <FieldError
+                        :errors="translateErrors(state.meta.errors)"
+                        class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                      />
+                      <Alert v-if="codeError" variant="destructive" class="px-2.5 py-1.5">
+                        <AlertDescription class="text-[11px]">{{ codeError }}</AlertDescription>
+                      </Alert>
+                    </Field>
+                  </template>
+                </form.Field>
               </template>
-            </form.Field>
-
-            <form.Field name="emailCode" :validators="fieldValidators.emailCode">
-              <template #default="{ field, state }">
-                <Field :data-invalid="state.meta.errors.length > 0 || Boolean(codeError)">
-                  <FieldLabel :for="field.name" class="sr-only">
-                    {{ t('registerForm.emailCode.label') }}
-                  </FieldLabel>
-                  <div class="flex items-stretch gap-1.5">
-                    <InputOTP
-                      :id="field.name"
-                      :model-value="field.state.value"
-                      :maxlength="6"
-                      :pattern="REGEXP_ONLY_DIGITS"
-                      inputmode="numeric"
-                      autocomplete="one-time-code"
-                      :aria-invalid="state.meta.errors.length > 0"
-                      class="min-w-0 flex-1"
-                      @update:model-value="
-                        (value: string | undefined) => field.handleChange(value ?? '')
-                      "
-                      @blur="field.handleBlur"
-                    >
-                      <InputOTPGroup class="w-full">
-                        <InputOTPSlot
-                          v-for="index in 6"
-                          :key="index"
-                          :index="index - 1"
-                          class="h-9 min-w-0 flex-1 px-0 text-xs"
-                        />
-                      </InputOTPGroup>
-                    </InputOTP>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      class="shrink-0 min-w-[92px] text-xs"
-                      :disabled="sendDisabled"
-                      @click="handleSendCode"
-                    >
-                      <Spinner v-if="sendingCode" />
-                      <span v-else-if="resendSeconds > 0">
-                        {{ t('registerForm.emailCode.resend', { seconds: resendSeconds }) }}
-                      </span>
-                      <span v-else>{{ t('registerForm.emailCode.send') }}</span>
-                    </Button>
-                  </div>
-                  <FieldError
-                    :errors="translateErrors(state.meta.errors)"
-                    class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
-                  />
-                  <Alert v-if="codeError" variant="destructive" class="px-2.5 py-1.5">
-                    <AlertDescription class="text-[11px]">{{ codeError }}</AlertDescription>
-                  </Alert>
-                  <Alert v-else-if="codeSent" class="px-2.5 py-1.5">
-                    <AlertDescription class="text-[11px]">
-                      {{ t('registerForm.emailCode.sent') }}
-                    </AlertDescription>
-                  </Alert>
-                  <p v-else class="text-[11px] text-muted-foreground">
-                    {{ t('registerForm.emailCode.hint') }}
-                  </p>
-                </Field>
-              </template>
-            </form.Field>
+            </MailSendCard>
           </template>
 
           <!-- 第二步：账号安全 -->

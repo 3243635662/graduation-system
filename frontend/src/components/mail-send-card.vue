@@ -6,7 +6,8 @@
  * 输入邮箱 → 点发送时纸飞机飞出 → 切换「检查邮箱」态（信封开合）→ 环形倒计时重发。
  *
  * 组件只负责交互与视觉，不发请求：父级通过 `send` 事件提供发送逻辑，
- * 通过 `sent`/`email` 回传状态；校验失败由父级调用 `markInvalid()` 触发抖动。
+ * 失败时调用 `markFailed()` 回滚；`success` 插槽可插入验证码输入框，
+ * 让注册/换绑等「发码后输入验证码」的场景也复用全部动效。
  */
 import { Button } from '@/components/ui/button'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
@@ -29,16 +30,25 @@ const props = withDefaults(
     cooldown?: number
     /** 是否正在发送（父级请求进行中） */
     sending?: boolean
+    /** 紧凑模式：嵌入表单，高度自适应、无定宽 */
+    compact?: boolean
+    /** 成功态是否展示信封动画 */
+    showEnvelope?: boolean
+    /** 成功态是否展示重发按钮 */
+    showResend?: boolean
   }>(),
   {
     modelValue: '',
     submitLabel: '发送',
     successTitle: '请查收邮件',
     resendLabel: '重新发送',
-    waitLabel: '{seconds} 秒后重发',
+    waitLabel: '__SECONDS__ 秒后重发',
     changeLabel: '修改',
     cooldown: 20,
     sending: false,
+    compact: false,
+    showEnvelope: true,
+    showResend: true,
   },
 )
 
@@ -47,6 +57,7 @@ const emit = defineEmits<{
   send: [email: string]
   resend: [email: string]
   change: []
+  sent: []
 }>()
 
 const uid = useId()
@@ -62,6 +73,7 @@ const planeEl = ref<HTMLElement | null>(null)
 
 let cooldownTimer: ReturnType<typeof setInterval> | null = null
 let stateTimer: ReturnType<typeof setTimeout> | null = null
+let shakeTimer: ReturnType<typeof setTimeout> | null = null
 
 const prefersReduced = computed(
   () =>
@@ -89,10 +101,14 @@ function clearTimers(): void {
     clearTimeout(stateTimer)
     stateTimer = null
   }
+  if (shakeTimer) {
+    clearTimeout(shakeTimer)
+    shakeTimer = null
+  }
 }
 
 function startCooldown(): void {
-  clearTimers()
+  if (cooldownTimer) clearInterval(cooldownTimer)
   secondsLeft.value = props.cooldown
   ready.value = false
 
@@ -102,7 +118,8 @@ function startCooldown(): void {
     if (secondsLeft.value <= 0) {
       secondsLeft.value = 0
       ready.value = true
-      clearTimers()
+      if (cooldownTimer) clearInterval(cooldownTimer)
+      cooldownTimer = null
     }
   }, 1000)
 }
@@ -146,6 +163,7 @@ function handleSend(event?: Event): void {
     () => {
       sent.value = true
       startCooldown()
+      emit('sent')
     },
     prefersReduced.value ? 0 : 420,
   )
@@ -163,7 +181,7 @@ function markInvalid(): void {
   shaking.value = false
   void nextTick(() => {
     shaking.value = true
-    setTimeout(() => (shaking.value = false), 450)
+    shakeTimer = setTimeout(() => (shaking.value = false), 450)
   })
 }
 
@@ -185,6 +203,7 @@ function handleChange(): void {
   sent.value = false
   ready.value = false
   secondsLeft.value = 0
+  invalid.value = false
   emit('change')
 }
 
@@ -202,123 +221,162 @@ defineExpose({ markInvalid, markFailed })
 <template>
   <div
     ref="rootEl"
-    class="relative mx-auto flex min-h-[300px] w-full max-w-[340px] items-center justify-center"
+    :class="
+      compact
+        ? 'relative w-full'
+        : 'relative mx-auto flex min-h-[300px] w-full max-w-[340px] items-center justify-center'
+    "
   >
-    <div class="relative h-[178px] w-full">
-      <!-- 输入态 -->
-      <form
-        class="flex flex-col justify-center gap-3 transition-all duration-500"
-        :class="sent ? 'pointer-events-none scale-95 -translate-y-1.5 opacity-0' : ''"
-        novalidate
-        @submit.prevent="handleSend"
+    <div :class="compact ? 'relative w-full' : 'relative h-[178px] w-full'">
+      <Transition
+        mode="out-in"
+        enter-active-class="transition-all duration-300 motion-reduce:transition-none"
+        leave-active-class="transition-all duration-150 motion-reduce:transition-none"
+        enter-from-class="opacity-0 scale-95"
+        leave-to-class="opacity-0 scale-95"
       >
-        <div
-          class="relative h-[52px] rounded-xl bg-background shadow-[inset_0_0_0_1px_var(--border)] transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_var(--primary),0_0_0_4px_var(--primary/12%)]"
-          :class="[
-            invalid ? 'shadow-[inset_0_0_0_1px_var(--destructive)]' : '',
-            shaking ? 'animate-mail-shake' : '',
-          ]"
+        <!-- 输入态 -->
+        <form
+          v-if="!sent"
+          key="input"
+          class="flex flex-col justify-center gap-3"
+          novalidate
+          @submit.prevent="handleSend"
         >
-          <label
-            :for="uid"
-            class="pointer-events-none absolute left-[15px] top-[17px] origin-left text-sm text-muted-foreground transition-transform duration-300"
-            :class="email ? '-translate-y-2.5 scale-75' : ''"
+          <div
+            class="relative h-[52px] rounded-xl bg-background shadow-[inset_0_0_0_1px_var(--border)] transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_var(--primary),0_0_0_4px_var(--primary/12%)]"
+            :class="[
+              invalid ? 'shadow-[inset_0_0_0_1px_var(--destructive)]' : '',
+              shaking ? 'animate-mail-shake' : '',
+            ]"
           >
-            邮箱地址
-          </label>
-          <input
-            :id="uid"
-            :value="email"
-            type="email"
-            autocomplete="email"
-            spellcheck="false"
-            class="absolute inset-0 h-full w-full rounded-xl border-0 bg-transparent px-[15px] pb-1.5 pt-[21px] text-sm text-foreground outline-none"
-            :aria-invalid="invalid"
-            @input="onInput(($event.target as HTMLInputElement).value)"
-          />
-        </div>
-        <Button
-          type="submit"
-          class="h-12 rounded-[14px] text-sm font-semibold transition-transform hover:-translate-y-px active:scale-[.97,.93]"
-          :disabled="sending"
-        >
-          {{ submitLabel }}
-        </Button>
-      </form>
+            <label
+              :for="uid"
+              class="pointer-events-none absolute left-[15px] top-[17px] origin-left text-sm text-muted-foreground transition-transform duration-300"
+              :class="email ? '-translate-y-2.5 scale-75' : ''"
+            >
+              邮箱地址
+            </label>
+            <input
+              :id="uid"
+              :value="email"
+              type="email"
+              autocomplete="email"
+              spellcheck="false"
+              class="absolute inset-0 h-full w-full rounded-xl border-0 bg-transparent px-[15px] pb-1.5 pt-[21px] text-sm text-foreground outline-none"
+              :aria-invalid="invalid"
+              @input="onInput(($event.target as HTMLInputElement).value)"
+            />
+          </div>
+          <Button
+            type="submit"
+            class="h-12 rounded-[14px] text-sm font-semibold transition-transform hover:-translate-y-px active:scale-[.97,.93]"
+            :disabled="sending"
+          >
+            {{ submitLabel }}
+          </Button>
+        </form>
 
-      <!-- 已发送态 -->
-      <div
-        class="absolute inset-0 flex flex-col items-center justify-center text-center transition-all duration-500"
-        :class="sent ? 'opacity-100' : 'pointer-events-none scale-90 opacity-0'"
-      >
-        <svg class="h-[60px] w-[72px] overflow-visible" viewBox="0 0 72 60" aria-hidden="true">
-          <rect class="fill-primary/20" x="6" y="16" width="60" height="40" rx="6" />
-          <g :class="sent ? 'animate-mail-letter' : ''">
-            <rect
-              class="fill-background stroke-border"
-              x="14"
-              y="6"
-              width="44"
-              height="34"
-              rx="4"
-              stroke-width="1"
+        <!-- 已发送态 -->
+        <div v-else key="sent" class="flex flex-col items-center text-center">
+          <svg
+            v-if="showEnvelope"
+            :class="compact ? 'h-[42px] w-[50px]' : 'h-[60px] w-[72px]'"
+            class="overflow-visible"
+            viewBox="0 0 72 60"
+            aria-hidden="true"
+          >
+            <rect class="fill-primary/20" x="6" y="16" width="60" height="40" rx="6" />
+            <g class="animate-mail-letter">
+              <rect
+                class="fill-background stroke-border"
+                x="14"
+                y="6"
+                width="44"
+                height="34"
+                rx="4"
+                stroke-width="1"
+              />
+              <path
+                class="stroke-muted-foreground/60"
+                d="M21 15h22M21 21h30M21 27h18"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </g>
+            <path
+              class="fill-primary/30"
+              d="M6 22v28a6 6 0 0 0 6 6h48a6 6 0 0 0 6-6V22L38.6 40.6a4.5 4.5 0 0 1-5.2 0z"
             />
             <path
-              class="stroke-muted-foreground/60"
-              d="M21 15h22M21 21h30M21 27h18"
-              stroke-width="2"
-              stroke-linecap="round"
+              class="fill-primary/40 origin-[36px_16px] animate-mail-flap"
+              d="M8 17.5c-1.2-.9-.6-1.5.9-1.5h54.2c1.5 0 2.1.6.9 1.5L38.4 37a4 4 0 0 1-4.8 0z"
             />
-          </g>
-          <path
-            class="fill-primary/30"
-            d="M6 22v28a6 6 0 0 0 6 6h48a6 6 0 0 0 6-6V22L38.6 40.6a4.5 4.5 0 0 1-5.2 0z"
-          />
-          <path
-            class="fill-primary/40 origin-[36px_16px] -scale-y-100"
-            :class="sent ? 'animate-mail-flap scale-y-100' : ''"
-            d="M8 17.5c-1.2-.9-.6-1.5.9-1.5h54.2c1.5 0 2.1.6.9 1.5L38.4 37a4 4 0 0 1-4.8 0z"
-          />
-        </svg>
-        <p class="mt-3 text-base font-semibold">{{ successTitle }}</p>
-        <div class="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span class="max-w-[180px] truncate">{{ email }}</span>
-          <button
-            type="button"
-            class="rounded px-1.5 py-0.5 text-xs font-semibold text-primary hover:bg-primary/10"
-            @click="handleChange"
+          </svg>
+          <p
+            :class="[
+              showEnvelope ? (compact ? 'mt-1.5' : 'mt-3') : '',
+              compact ? 'text-sm' : 'text-base',
+            ]"
+            class="font-semibold"
           >
-            {{ changeLabel }}
-          </button>
+            {{ successTitle }}
+          </p>
+          <div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span class="max-w-[180px] truncate">{{ email }}</span>
+            <button
+              type="button"
+              class="rounded px-1.5 py-0.5 text-xs font-semibold text-primary hover:bg-primary/10"
+              @click="handleChange"
+            >
+              {{ changeLabel }}
+            </button>
+          </div>
+
+          <!-- 验证码输入等自定义内容（注册/换绑场景） -->
+          <div v-if="$slots.success" :class="compact ? 'mt-2' : 'mt-3'" class="w-full">
+            <slot name="success" />
+          </div>
+
+          <Button
+            v-if="showResend"
+            type="button"
+            variant="outline"
+            :class="compact ? 'mt-2' : 'mt-3.5'"
+            class="h-9 gap-2 rounded-full px-3.5 text-xs font-semibold"
+            :disabled="!ready || sending"
+            @click="handleResend($event)"
+          >
+            <span class="relative inline-flex size-[26px] shrink-0 items-center justify-center">
+              <svg viewBox="0 0 26 26" class="absolute size-[26px] -rotate-90" aria-hidden="true">
+                <circle
+                  class="stroke-muted"
+                  cx="13"
+                  cy="13"
+                  r="10"
+                  fill="none"
+                  stroke-width="2.4"
+                />
+                <circle
+                  class="stroke-primary stroke-linecap-round transition-[stroke-dashoffset] duration-1000 ease-linear"
+                  cx="13"
+                  cy="13"
+                  r="10"
+                  fill="none"
+                  stroke-width="2.4"
+                  :stroke-dasharray="RING_CIRCUMFERENCE"
+                  :stroke-dashoffset="ringOffset"
+                />
+              </svg>
+              <span v-if="!ready" class="text-[10px] font-bold tabular-nums">{{
+                secondsLeft
+              }}</span>
+              <span v-else class="text-[10px] font-bold text-primary">↻</span>
+            </span>
+            {{ waitText }}
+          </Button>
         </div>
-        <Button
-          ref="resendBtn"
-          type="button"
-          variant="outline"
-          class="mt-3.5 h-9 gap-2 rounded-full px-3.5 text-xs font-semibold"
-          :disabled="!ready || sending"
-          @click="handleResend($event)"
-        >
-          <span class="relative inline-flex size-[26px] shrink-0 items-center justify-center">
-            <svg viewBox="0 0 26 26" class="absolute size-[26px] -rotate-90" aria-hidden="true">
-              <circle class="stroke-muted" cx="13" cy="13" r="10" fill="none" stroke-width="2.4" />
-              <circle
-                class="stroke-primary stroke-linecap-round transition-[stroke-dashoffset] duration-1000 ease-linear"
-                cx="13"
-                cy="13"
-                r="10"
-                fill="none"
-                stroke-width="2.4"
-                :stroke-dasharray="RING_CIRCUMFERENCE"
-                :stroke-dashoffset="ringOffset"
-              />
-            </svg>
-            <span v-if="!ready" class="text-[10px] font-bold tabular-nums">{{ secondsLeft }}</span>
-            <span v-else class="text-[10px] font-bold text-primary">↻</span>
-          </span>
-          {{ waitText }}
-        </Button>
-      </div>
+      </Transition>
 
       <!-- 飞出的纸飞机 -->
       <span
