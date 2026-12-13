@@ -20,8 +20,7 @@ export type NavItem =
     })
 
 /**
- * A navigation entry as exposed by `useSidebarNavigation()`.
- * Covers top-level items and nested sub-items (whose `url` is optional).
+ * 导航条目：覆盖顶层菜单与子菜单（子菜单的 url 可选）。
  */
 export type NavSubItem = BaseNavItem & {
   url?: string
@@ -31,6 +30,8 @@ export type NavSubItem = BaseNavItem & {
 
 export interface NavGroup {
   title: string
+  /** 分组图标：由后端菜单目录节点的 icon 解析而来 */
+  icon?: NavIcon
   items: NavItem[]
 }
 

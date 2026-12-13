@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { RouteRecordRaw, Router } from 'vue-router'
 
 import { hasViewComponent } from '../component-registry'
-import { dedupeMenuTree, flattenPages, toNavGroups } from '../nav'
+import { dedupeMenuTree, flattenPages, toNavGroups, toVercelNavGroups } from '../nav'
 import { buildDynamicRoutes, rebuildDynamicRoutes, resetDynamicRoutes } from '../routes'
 
 const pageNodes = flattenPages(DEFAULT_MENU_TREE)
@@ -214,6 +214,12 @@ describe('sidebar navigation', () => {
     ])
   })
 
+  it('分组携带后端菜单图标', () => {
+    const groups = toNavGroups(DEFAULT_MENU_TREE)
+
+    expect(groups.every((group) => group.icon !== undefined)).toBe(true)
+  })
+
   it('分组内均为可跳转的页面条目', () => {
     for (const group of toNavGroups(DEFAULT_MENU_TREE)) {
       for (const item of group.items) {
@@ -221,6 +227,50 @@ describe('sidebar navigation', () => {
         expect(item.url, `${item.title} 缺少 url`).toBeTruthy()
       }
     }
+  })
+
+  it('Vercel 导航保留三级目录层级', () => {
+    const groups = toVercelNavGroups(DEFAULT_MENU_TREE)
+    const identity = groups.find((group) => group.title === '用户与人员')
+    const archives = identity?.items.find((item) => item.title === '档案管理')
+
+    expect(identity?.items.map((item) => item.title)).toEqual(['档案管理', '角色授权'])
+    expect(archives?.items?.map((item) => item.title)).toEqual([
+      '账号管理',
+      '学生档案',
+      '教职工档案',
+    ])
+
+    const graduation = groups.find((group) => group.title === '毕业设计')
+    const batches = graduation?.items.find((item) => item.title === '毕业批次管理')
+
+    expect(batches?.items?.map((item) => item.title)).toEqual(['毕业批次与名单', '批次回收站'])
+
+    const classAffairs = groups.find((group) => group.title === '班级事务')
+
+    expect(classAffairs?.items.map((item) => item.title)).toEqual(['我的职责', '班级任职管理'])
+  })
+
+  it('折叠风格导航把三级目录的页面拍平到同一分组', () => {
+    const groups = toNavGroups(DEFAULT_MENU_TREE)
+    const identity = groups.find((group) => group.title === '用户与人员')
+
+    expect(identity?.items.map((item) => item.title)).toEqual([
+      '账号管理',
+      '学生档案',
+      '教职工档案',
+      '角色授权',
+    ])
+
+    const classAffairs = groups.find((group) => group.title === '班级事务')
+
+    expect(classAffairs?.items.map((item) => item.title)).toEqual([
+      '我的班级',
+      '我的班级职责',
+      '班主任任职',
+      '辅导员分配',
+      '协管员授权',
+    ])
   })
 
   it('visible=false 的页面不出现在侧边栏', () => {

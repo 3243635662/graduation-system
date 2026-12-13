@@ -4,8 +4,9 @@ import { Label } from '@/components/ui/label'
 import { SELECTED_OPTION_CLASS } from '@/constants/themes'
 import type { NavigationMode } from '@/stores/sidebar-config'
 import { useSidebarConfigStore } from '@/stores/sidebar-config'
-import { ChevronRightIcon, LayoutListIcon } from '@lucide/vue'
+import { ChevronRightIcon, LayoutListIcon, ListTreeIcon } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
+import type { Component } from 'vue'
 
 const sidebarConfigStore = useSidebarConfigStore()
 const { navigationMode } = storeToRefs(sidebarConfigStore)
@@ -13,7 +14,7 @@ const { navigationMode } = storeToRefs(sidebarConfigStore)
 const menuStyles: Array<{
   value: NavigationMode
   labelKey: string
-  icon: any
+  icon: Component
   descriptionKey: string
 }> = [
   {
@@ -28,6 +29,12 @@ const menuStyles: Array<{
     icon: ChevronRightIcon,
     descriptionKey: 'theme.menuStyleVercelDesc',
   },
+  {
+    value: 'grouped',
+    labelKey: 'theme.menuStyleGrouped',
+    icon: ListTreeIcon,
+    descriptionKey: 'theme.menuStyleGroupedDesc',
+  },
 ]
 
 function handleMenuStyleChange(style: NavigationMode) {
@@ -40,7 +47,7 @@ function handleMenuStyleChange(style: NavigationMode) {
     <Label for="menu-style" class="text-xs">
       {{ $t('theme.menuStyle') }}
     </Label>
-    <div class="grid grid-cols-2 gap-2 py-1.5">
+    <div class="grid grid-cols-1 gap-1.5 py-1.5">
       <Button
         v-for="style in menuStyles"
         :key="style.value"
@@ -50,7 +57,7 @@ function handleMenuStyleChange(style: NavigationMode) {
         :title="$t(style.descriptionKey)"
         @click="handleMenuStyleChange(style.value)"
       >
-        <component :is="style.icon" class="w-4 h-4" />
+        <component :is="style.icon" class="size-4" />
         {{ $t(style.labelKey) }}
       </Button>
     </div>

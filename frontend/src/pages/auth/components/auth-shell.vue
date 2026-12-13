@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import LanguageChange from '@/components/language-change.vue'
+import { useThemeTransition } from '@/composables/use-theme-transition'
 import { SITE_CONFIG } from '@/config/site'
 import { MoonIcon, ShieldCheckIcon, SunIcon } from '@lucide/vue'
-import { useColorMode } from '@vueuse/core'
 import type { Component } from 'vue'
-import { computed, nextTick } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 interface FeatureItem {
@@ -28,7 +28,7 @@ const props = withDefaults(
 )
 
 const { t } = useI18n()
-const mode = useColorMode()
+const { isDark, isAnimating, toggleTheme } = useThemeTransition()
 
 // props 默认值只在创建时求值一次，故用 computed 回退到词条以跟随语言切换
 const heroTitleText = computed(() => props.heroTitle ?? t('authShell.hero.title'))
@@ -48,65 +48,6 @@ const bgSrcset = computed(() => {
   const base = props.backgroundImage.replace(/\.(png|jpe?g)$/i, '')
   return BG_WIDTHS.map((w) => `${base}-${w}.webp ${w}w`).join(', ')
 })
-
-/**
- * 圆形扩散揭幕动画切换日夜模式
- *
- * 使用 View Transition API 渲染新旧两帧快照，新主题以圆形 clip-path 向外扩散揭幕。
- * 两个方向沿对角线往复，形成"右上 → 左下 / 左下 → 右上"的交替观感：
- * - 亮 → 暗：暗色从右上角按钮位置向外扩散，铺向左下
- * - 暗 → 亮：亮色从左下角向外扩散，回到右上
- * 对不支持 View Transition 的浏览器自动降级为直接切换。
- */
-function resolveRevealCenter(target: 'light' | 'dark', anchor: HTMLElement | null) {
-  if (target === 'dark' && anchor) {
-    const rect = anchor.getBoundingClientRect()
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-  }
-  // 左下角
-  return { x: 0, y: window.innerHeight }
-}
-
-async function toggleTheme(event: MouseEvent) {
-  const newMode = mode.value === 'dark' ? 'light' : 'dark'
-
-  // 不支持 View Transition 时降级
-  if (
-    !document.startViewTransition ||
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  ) {
-    mode.value = newMode
-    return
-  }
-
-  const anchor = event.currentTarget as HTMLElement | null
-  const { x, y } = resolveRevealCenter(newMode, anchor)
-
-  // 以扩散圆心到视口最远角的距离作为最终半径，确保完全覆盖
-  const endRadius = Math.hypot(
-    Math.max(x, window.innerWidth - x),
-    Math.max(y, window.innerHeight - y),
-  )
-
-  const transition = document.startViewTransition(async () => {
-    mode.value = newMode
-    await nextTick()
-  })
-
-  await transition.ready
-
-  // 新主题画面从圆心向外圆形扩散展开
-  document.documentElement.animate(
-    {
-      clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`],
-    },
-    {
-      duration: 700,
-      easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-      pseudoElement: '::view-transition-new(root)',
-    },
-  )
-}
 </script>
 
 <template>
@@ -170,13 +111,14 @@ async function toggleTheme(event: MouseEvent) {
       <div class="auth-toolbar flex items-center gap-2">
         <LanguageChange />
 
-        <!-- 自定义日夜切换按钮：圆形扩散揭幕动画 -->
+        <!-- 日夜切换：全站统一圆形扩散揭幕动画 -->
         <button
           type="button"
-          class="relative flex size-8 cursor-pointer items-center justify-center rounded-lg hover:-translate-y-px active:scale-[0.94]"
-          :aria-label="$t(mode === 'dark' ? 'authShell.theme.toLight' : 'authShell.theme.toDark')"
-          :title="$t(mode === 'dark' ? 'authShell.theme.toLight' : 'authShell.theme.toDark')"
-          @click="toggleTheme"
+          class="relative flex size-8 cursor-pointer items-center justify-center rounded-lg hover:-translate-y-px active:scale-[0.94] disabled:opacity-60"
+          :aria-label="$t(isDark() ? 'authShell.theme.toLight' : 'authShell.theme.toDark')"
+          :title="$t(isDark() ? 'authShell.theme.toLight' : 'authShell.theme.toDark')"
+          :disabled="isAnimating"
+          @click="toggleTheme($event, $event.currentTarget as HTMLElement)"
         >
           <SunIcon
             class="absolute size-4 scale-100 rotate-0 transition-transform duration-500 dark:-rotate-90 dark:scale-0"

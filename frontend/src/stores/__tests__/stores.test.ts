@@ -54,8 +54,11 @@ describe('stores', () => {
     expect(sidebarConfigStore.navigationMode).toBe('collapsible')
 
     sidebarConfigStore.setNavigationMode('vercel')
-
     expect(sidebarConfigStore.navigationMode).toBe('vercel')
+
+    sidebarConfigStore.setNavigationMode('grouped')
+
+    expect(sidebarConfigStore.navigationMode).toBe('grouped')
   })
 
   it('updates organization tree collapse state', () => {

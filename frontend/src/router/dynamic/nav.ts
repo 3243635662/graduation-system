@@ -6,13 +6,12 @@ import { resolveMenuIcon } from './icons'
 /**
  * 菜单树 -> 侧边栏导航数据
  *
- * 当前侧边栏组件（collapsible / vercel）只支持两级结构，
- * 因此这里做一次扁平化：
- * - 根级 PAGE        -> 独立分组
- * - 目录下的直接页面 -> 归入以目录名命名的分组
- * - 子目录           -> 提升为独立分组，其页面作为该组条目
+ * - toNavGroups：折叠风格/分类风格模式只支持两级，目录内所有层级的页面拍平到同一分组
+ * - toVercelNavGroups：Vercel 风格保留目录层级，供逐级钻取
  *
- * 后续若侧边栏支持三级递归，可改为直接透传菜单树。
+ * 根级 PAGE          -> 独立分组
+ * 目录下的直接页面   -> 归入以目录名命名的分组
+ * 子目录（Vercel）   -> 保留为有 children 的父菜单项
  */
 
 function toNavItem(node: MenuTreeNode): NavItem {
@@ -34,6 +33,15 @@ function toNavItem(node: MenuTreeNode): NavItem {
   }
 }
 
+/** 收集目录下所有层级的 PAGE，供折叠风格/分类风格模式拍平成两级 */
+function collectDirectoryPages(node: MenuTreeNode): MenuTreeNode[] {
+  const children = (node.children ?? []).filter((child) => child.visible !== false)
+
+  return children.flatMap((child) =>
+    child.type === 'PAGE' ? [child] : collectDirectoryPages(child),
+  )
+}
+
 export function toNavGroups(menuTree: MenuTreeNode[]): NavGroup[] {
   const groups: NavGroup[] = []
 
@@ -41,25 +49,52 @@ export function toNavGroups(menuTree: MenuTreeNode[]): NavGroup[] {
     if (node.visible === false) continue
 
     if (node.type === 'PAGE') {
-      groups.push({ title: node.title, items: [toNavItem(node)] })
+      groups.push({
+        title: node.title,
+        icon: resolveMenuIcon(node.icon),
+        items: [toNavItem(node)],
+      })
+      continue
+    }
+
+    const pages = collectDirectoryPages(node)
+
+    if (pages.length > 0) {
+      groups.push({
+        title: node.title,
+        icon: resolveMenuIcon(node.icon),
+        items: pages.map(toNavItem),
+      })
+    }
+  }
+
+  return groups
+}
+
+/** Vercel 风格：保留目录层级，供逐级钻取 */
+export function toVercelNavGroups(menuTree: MenuTreeNode[]): NavGroup[] {
+  const groups: NavGroup[] = []
+
+  for (const node of menuTree) {
+    if (node.visible === false) continue
+
+    if (node.type === 'PAGE') {
+      groups.push({
+        title: node.title,
+        icon: resolveMenuIcon(node.icon),
+        items: [toNavItem(node)],
+      })
       continue
     }
 
     const children = (node.children ?? []).filter((child) => child.visible !== false)
-    const directPages = children.filter((child) => child.type === 'PAGE')
 
-    if (directPages.length > 0) {
-      groups.push({ title: node.title, items: directPages.map(toNavItem) })
-    }
-
-    for (const directory of children.filter((child) => child.type === 'DIRECTORY')) {
-      const items = (directory.children ?? [])
-        .filter((child) => child.visible !== false)
-        .map(toNavItem)
-
-      if (items.length > 0) {
-        groups.push({ title: directory.title, items })
-      }
+    if (children.length > 0) {
+      groups.push({
+        title: node.title,
+        icon: resolveMenuIcon(node.icon),
+        items: children.map(toNavItem),
+      })
     }
   }
 

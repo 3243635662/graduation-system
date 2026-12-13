@@ -12,14 +12,38 @@ import { isExternalUrl } from '@/utils/is-external-url'
 import { ChevronLeftIcon, ChevronRightIcon } from '@lucide/vue'
 
 import MenuButton from './menu-button.vue'
-import type { NavGroup } from './types'
+import type { NavGroup, NavSubItem } from './types'
 
 const { navMain } = defineProps<{
   navMain: NavGroup[]
 }>()
 
-const { navigationPath, currentMenuItems, currentMenuTitle, enterMenu, goBack, isMenuItemActive } =
-  useSidebarNavigation(navMain)
+const route = useRoute()
+const {
+  navigationPath,
+  currentMenuItems,
+  currentMenuTitle,
+  enterMenu,
+  goBack,
+  isMenuItemActive,
+  reset,
+} = useSidebarNavigation(navMain)
+
+/** 递归判断菜单树里是否命中当前路由 */
+function menuHasPath(menu: NavSubItem, path: string): boolean {
+  if (menu.url === path) return true
+
+  return !!menu.items?.some((item) => menuHasPath(item, path))
+}
+
+/** 当前层级不包含新路由时回到根视图，避免命令面板跳转后停留在旧层级 */
+function syncWithRoute() {
+  if (navigationPath.value.length === 0) return
+  if (!currentMenuItems.value.some((item) => menuHasPath(item, route.path))) reset()
+}
+
+watch(() => route.path, syncWithRoute)
+onMounted(syncWithRoute)
 
 /**
  * Handle back button click
@@ -30,7 +54,7 @@ function handleGoBack() {
 </script>
 
 <template>
-  <div class="w-full overflow-hidden">
+  <div class="w-full overflow-x-clip">
     <Transition name="nav-view" mode="out-in">
       <!-- Root level: show all groups -->
       <div v-if="navigationPath.length === 0" key="root">
@@ -103,6 +127,7 @@ function handleGoBack() {
                 <SidebarMenuButton
                   class="cursor-pointer"
                   :tooltip="item.title"
+                  :is-active="isMenuItemActive(item)"
                   @click="enterMenu(item)"
                 >
                   <component :is="item.icon" v-if="item.icon" />

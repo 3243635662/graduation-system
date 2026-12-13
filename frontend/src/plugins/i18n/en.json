@@ -21,10 +21,12 @@
       "centered": "Centered"
     },
     "menuStyle": "Menu Style",
-    "menuStyleCollapsible": "Collapsible",
+    "menuStyleCollapsible": "Collapsible Style",
     "menuStyleCollapsibleDesc": "Traditional collapsible menu",
     "menuStyleVercel": "Vercel Style",
-    "menuStyleVercelDesc": "Click to navigate to the next level"
+    "menuStyleVercelDesc": "Click to navigate to the next level",
+    "menuStyleGrouped": "Grouped Style",
+    "menuStyleGroupedDesc": "Click a group title to collapse or expand the whole group"
   },
   "changeLanguage": "Change language",
   "toggleMode": "Toggle mode",

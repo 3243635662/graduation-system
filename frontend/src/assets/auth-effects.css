@@ -2,27 +2,12 @@
  * 认证页专用特效。
  *
  * 这里只放「必须全局作用域」的规则，其余样式请走 Tailwind 工具类：
- * 1. View Transition 的 ::view-transition-* 伪元素不受 Vue scoped 样式约束，
- *    只能在全局声明；
- * 2. 顶栏语言切换是 shadcn Button 子组件，只能通过后代选择器穿透组件边界，
- *    并且这些声明必须优先于 Button 自带的 Tailwind 工具类——无层级 CSS 才能做到，
- *    所以刻意不放进 @layer 里。组件内自己的按钮复用同一套皮肤，避免重复定义。
+ * 顶栏语言切换是 shadcn Button 子组件，只能通过后代选择器穿透组件边界，
+ * 并且这些声明必须优先于 Button 自带的 Tailwind 工具类——无层级 CSS 才能做到，
+ * 所以刻意不放进 @layer 里。组件内自己的按钮复用同一套皮肤，避免重复定义。
+ *
+ * 主题切换的 View Transition 伪元素规则是全站能力，已移至 index.css。
  */
-
-/* ===== View Transition：主题切换的圆形扩散揭幕 ===== */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-
-::view-transition-new(root) {
-  z-index: 9999;
-}
-
-::view-transition-old(root) {
-  z-index: 1;
-}
 
 /* ===== 认证页工具栏按钮玻璃皮肤 ===== */
 .auth-toolbar button {

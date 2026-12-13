@@ -1,4 +1,4 @@
-import { dedupeMenuTree, flattenPages, toNavGroups } from '@/router/dynamic/nav'
+import { dedupeMenuTree, flattenPages, toNavGroups, toVercelNavGroups } from '@/router/dynamic/nav'
 import { getCurrentMenus } from '@/services/api/menus.api'
 import type { MenuTreeNode } from '@graduation/shared'
 import { defineStore } from 'pinia'
@@ -17,8 +17,11 @@ export const useMenuStore = defineStore('menu', () => {
   const loaded = ref(false)
   const isLoading = ref(false)
 
-  /** 侧边栏分组（由菜单树派生） */
+  /** 侧边栏分组（由菜单树派生，折叠风格/分类风格用两级结构） */
   const navGroups = computed(() => toNavGroups(menuTree.value))
+
+  /** Vercel 风格导航（保留目录层级，供逐级钻取） */
+  const vercelNavGroups = computed(() => toVercelNavGroups(menuTree.value))
 
   /** 全部页面节点（供搜索面板使用） */
   const pages = computed(() => flattenPages(menuTree.value))
@@ -82,6 +85,7 @@ export const useMenuStore = defineStore('menu', () => {
     loaded,
     isLoading,
     navGroups,
+    vercelNavGroups,
     pages,
     load,
     reset,

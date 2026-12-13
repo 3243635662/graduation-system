@@ -28,6 +28,7 @@ declare global {
   const ORGANIZATION_TYPE_COLOR_VAR: typeof import('../constants/rbac-labels').ORGANIZATION_TYPE_COLOR_VAR
   const ORGANIZATION_TYPE_LABEL: typeof import('../constants/rbac-labels').ORGANIZATION_TYPE_LABEL
   const PAGE_SIZES: typeof import('../constants/app').PAGE_SIZES
+  const REGISTER_STEP_COUNT: typeof import('../composables/use-register-steps').REGISTER_STEP_COUNT
   const ROLE_BADGE_CLASS: typeof import('../constants/rbac-labels').ROLE_BADGE_CLASS
   const ROLE_BADGE_COLOR_VAR: typeof import('../constants/rbac-labels').ROLE_BADGE_COLOR_VAR
   const ROLE_BADGE_FALLBACK_CLASS: typeof import('../constants/rbac-labels').ROLE_BADGE_FALLBACK_CLASS
@@ -36,6 +37,7 @@ declare global {
   const SELECTED_OPTION_CLASS: typeof import('../constants/themes').SELECTED_OPTION_CLASS
   const THEMES: typeof import('../constants/themes').THEMES
   const THEME_PRIMARY_COLORS: typeof import('../constants/themes').THEME_PRIMARY_COLORS
+  const THEME_TRANSITION: typeof import('../composables/use-theme-transition').THEME_TRANSITION
   const USER_STATUS_LABEL: typeof import('../constants/rbac-labels').USER_STATUS_LABEL
   const USER_STATUS_OPTIONS: typeof import('../constants/rbac-labels').USER_STATUS_OPTIONS
   const USER_STATUS_TONE: typeof import('../constants/rbac-labels').USER_STATUS_TONE
@@ -49,6 +51,7 @@ declare global {
   const getCurrentInstance: typeof import('vue').getCurrentInstance
   const getCurrentScope: typeof import('vue').getCurrentScope
   const getCurrentWatcher: typeof import('vue').getCurrentWatcher
+  const getRevealOrigin: typeof import('../composables/use-theme-transition').getRevealOrigin
   const h: typeof import('vue').h
   const inject: typeof import('vue').inject
   const isProxy: typeof import('vue').isProxy
@@ -58,6 +61,7 @@ declare global {
   const isShallow: typeof import('vue').isShallow
   const logout: (typeof import('../composables/use-auth'))['logout']
   const markRaw: typeof import('vue').markRaw
+  const maxRevealRadius: typeof import('../composables/use-theme-transition').maxRevealRadius
   const nextTick: typeof import('vue').nextTick
   const onActivated: typeof import('vue').onActivated
   const onBeforeMount: typeof import('vue').onBeforeMount
@@ -80,6 +84,7 @@ declare global {
   const reactive: typeof import('vue').reactive
   const readonly: typeof import('vue').readonly
   const ref: typeof import('vue').ref
+  const registerSteps: typeof import('../composables/use-register-steps').registerSteps
   const resolveComponent: typeof import('vue').resolveComponent
   const resolveRegisterErrorKey: typeof import('../composables/use-email-code').resolveRegisterErrorKey
   const resolveSystemConfigValue: typeof import('../composables/use-system-config-query').resolveSystemConfigValue
@@ -110,6 +115,7 @@ declare global {
   const useOrganizationSelection: typeof import('../composables/use-organization-selection').useOrganizationSelection
   const useOrganizationTreeExpansion: typeof import('../composables/use-organization-tree-expansion').useOrganizationTreeExpansion
   const useOrganizationTreeStore: typeof import('../stores/organization-tree').useOrganizationTreeStore
+  const useRegisterSteps: typeof import('../composables/use-register-steps').useRegisterSteps
   const useRoute: typeof import('vue-router').useRoute
   const useRouter: typeof import('vue-router').useRouter
   const useSidebarConfigStore: typeof import('../stores/sidebar-config').useSidebarConfigStore
@@ -122,6 +128,7 @@ declare global {
   const useTemplateRef: typeof import('vue').useTemplateRef
   const useThemeConfig: (typeof import('../composables/use-theme-config'))['useThemeConfig']
   const useThemeStore: typeof import('../stores/theme').useThemeStore
+  const useThemeTransition: typeof import('../composables/use-theme-transition').useThemeTransition
   const watch: typeof import('vue').watch
   const watchEffect: typeof import('vue').watchEffect
   const watchPostEffect: typeof import('vue').watchPostEffect
@@ -142,8 +149,14 @@ declare global {
   export type { OrganizationOption } from '../composables/use-organization-options'
   import('../composables/use-organization-options')
   // @ts-ignore
+  export type { RegisterValues, RegisterStepOption } from '../composables/use-register-steps'
+  import('../composables/use-register-steps')
+  // @ts-ignore
   export type { SubmitActionOptions } from '../composables/use-submit-action'
   import('../composables/use-submit-action')
+  // @ts-ignore
+  export type { RevealOrigin } from '../composables/use-theme-transition'
+  import('../composables/use-theme-transition')
   // @ts-ignore
   export type { StatusTone } from '../constants/rbac-labels'
   import('../constants/rbac-labels')

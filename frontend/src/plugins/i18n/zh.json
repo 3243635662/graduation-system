@@ -21,10 +21,12 @@
       "centered": "居中"
     },
     "menuStyle": "菜单样式",
-    "menuStyleCollapsible": "折叠式",
+    "menuStyleCollapsible": "折叠风格",
     "menuStyleCollapsibleDesc": "传统的可折叠菜单",
     "menuStyleVercel": "Vercel 风格",
-    "menuStyleVercelDesc": "点击进入下一级导航"
+    "menuStyleVercelDesc": "点击进入下一级导航",
+    "menuStyleGrouped": "分类风格",
+    "menuStyleGroupedDesc": "点击分组标题可折叠或展开整组"
   },
   "changeLanguage": "切换语言",
   "toggleMode": "切换模式",
