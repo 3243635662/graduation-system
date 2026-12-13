@@ -33,9 +33,7 @@ export function createStudent(input: CreateStudentProfileInput): Promise<Binding
 }
 
 /** 按授权组织范围批量发送激活码 */
-export function sendStudentActivations(
-  classIds?: string[],
-): Promise<{
+export function sendStudentActivations(classIds?: string[]): Promise<{
   total: number
   sent: number
   failed: number

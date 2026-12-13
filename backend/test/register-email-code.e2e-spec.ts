@@ -31,7 +31,8 @@ const apiUrl = `/${API_PREFIX}/auth`
 
 /** 注册请求统一携带模拟花名册激活信息（fake 中任何邮箱都视为已导入） */
 function registerBody(input: Record<string, unknown>): Record<string, unknown> {
-  const email = String(input['email'] ?? '')
+  const rawEmail = input['email']
+  const email = typeof rawEmail === 'string' ? rawEmail : ''
 
   return {
     ...input,
