@@ -24,8 +24,9 @@ import {
 } from '@/components/ui/stepper'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useListQuery } from '@/composables/use-list-query'
-import { formatDateTime, orPlaceholder } from '@/lib/format'
+import { formatDateTime } from '@/lib/format'
 import * as batchesApi from '@/services/api/graduation-batches.api'
+import type { ImportRowEdit } from '@/services/api/import-center.api'
 import type {
   GraduationBatchDetail,
   StudentImportJobDetail,
@@ -267,6 +268,55 @@ const searchRows = rowsQuery.search
 const changeRowPage = rowsQuery.changePage
 const changeRowPageSize = rowsQuery.changePageSize
 
+const revalidating = ref(false)
+/** 未提交的单元格改动：rowId -> { rowNumber, values } */
+const edits = ref<Map<string, { rowNumber: number; values: Record<string, string> }>>(new Map())
+
+function cellValue(row: StudentImportRowItem, key: keyof StudentImportRowItem): string {
+  const edited = edits.value.get(row.id)?.values[key as string]
+
+  if (edited !== undefined) return edited
+
+  const value = row[key]
+
+  return value === null || value === undefined ? '' : String(value)
+}
+
+function isEdited(row: StudentImportRowItem, key: string): boolean {
+  return edits.value.get(row.id)?.values[key] !== undefined
+}
+
+function setCellEdit(row: StudentImportRowItem, key: string, value: string): void {
+  const existing = edits.value.get(row.id) ?? { rowNumber: row.rowNumber, values: {} }
+
+  existing.values[key] = value
+  edits.value.set(row.id, existing)
+}
+
+async function handleRevalidate(): Promise<void> {
+  if (!jobId.value || revalidating.value || edits.value.size === 0) return
+
+  revalidating.value = true
+
+  const payload: ImportRowEdit[] = [...edits.value.values()].map((item) => ({
+    rowNumber: item.rowNumber,
+    values: item.values,
+  }))
+
+  try {
+    const result = await batchesApi.updateStudentImportRows(jobId.value, payload)
+
+    job.value = result.job
+    edits.value.clear()
+    await searchRows()
+    toast.success(`已保存 ${payload.length} 行改动并重新校验`)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '保存改动失败')
+  } finally {
+    revalidating.value = false
+  }
+}
+
 const rowColumns: DataTableColumn[] = [
   { key: 'rowNumber', title: '物理行号', width: '10%', align: 'center' },
   { key: 'studentNo', title: '学号', width: '16%' },
@@ -315,6 +365,10 @@ async function handleConfirm(): Promise<void> {
   const id = jobId.value
 
   if (!id || confirming.value) return
+  if (edits.value.size > 0) {
+    toast.error('请先保存改动并重新校验，再确认导入')
+    return
+  }
 
   confirming.value = true
 
@@ -349,6 +403,7 @@ async function handleCancelJob(): Promise<void> {
 
 function handleRestart(): void {
   job.value = null
+  edits.value.clear()
   selectedFile.value = null
   uploadProgress.value = 0
   currentStep.value = 1
@@ -634,6 +689,16 @@ onBeforeUnmount(() => {
                 <DownloadIcon v-else />
                 下载错误报告
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="revalidating || edits.size === 0"
+                @click="handleRevalidate"
+              >
+                <Spinner v-if="revalidating" />
+                <RefreshCwIcon v-else />
+                保存改动并重新校验{{ edits.size > 0 ? ` (${edits.size})` : '' }}
+              </Button>
             </div>
 
             <DataTable
@@ -656,29 +721,43 @@ onBeforeUnmount(() => {
               </template>
 
               <template #cell-studentNo="{ row }">
-                <span class="font-mono text-xs">{{ row.studentNo }}</span>
+                <EditableCell
+                  :model-value="cellValue(row, 'studentNo')"
+                  :class="isEdited(row, 'studentNo') ? 'bg-amber-50 dark:bg-amber-950/30' : ''"
+                  @update:model-value="setCellEdit(row, 'studentNo', $event)"
+                />
               </template>
 
               <template #cell-realName="{ row }">
-                <span class="font-medium">{{ orPlaceholder(row.realName) }}</span>
+                <EditableCell
+                  :model-value="cellValue(row, 'realName')"
+                  :class="isEdited(row, 'realName') ? 'bg-amber-50 dark:bg-amber-950/30' : ''"
+                  @update:model-value="setCellEdit(row, 'realName', $event)"
+                />
               </template>
 
               <template #cell-departmentCode="{ row }">
-                <span class="font-mono text-xs text-muted-foreground">
-                  {{ orPlaceholder(row.departmentCode) }}
-                </span>
+                <EditableCell
+                  :model-value="cellValue(row, 'departmentCode')"
+                  :class="isEdited(row, 'departmentCode') ? 'bg-amber-50 dark:bg-amber-950/30' : ''"
+                  @update:model-value="setCellEdit(row, 'departmentCode', $event)"
+                />
               </template>
 
               <template #cell-majorCode="{ row }">
-                <span class="font-mono text-xs text-muted-foreground">
-                  {{ orPlaceholder(row.majorCode) }}
-                </span>
+                <EditableCell
+                  :model-value="cellValue(row, 'majorCode')"
+                  :class="isEdited(row, 'majorCode') ? 'bg-amber-50 dark:bg-amber-950/30' : ''"
+                  @update:model-value="setCellEdit(row, 'majorCode', $event)"
+                />
               </template>
 
               <template #cell-classCode="{ row }">
-                <span class="font-mono text-xs text-muted-foreground">
-                  {{ orPlaceholder(row.classCode) }}
-                </span>
+                <EditableCell
+                  :model-value="cellValue(row, 'classCode')"
+                  :class="isEdited(row, 'classCode') ? 'bg-amber-50 dark:bg-amber-950/30' : ''"
+                  @update:model-value="setCellEdit(row, 'classCode', $event)"
+                />
               </template>
 
               <template #cell-status="{ row }">

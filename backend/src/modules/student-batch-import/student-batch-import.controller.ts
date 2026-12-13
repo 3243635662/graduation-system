@@ -1,6 +1,7 @@
 import { PermissionCode } from '@graduation/shared'
 import {
   BadRequestException,
+  Body,
   ConflictException,
   Controller,
   ForbiddenException,
@@ -9,6 +10,7 @@ import {
   InternalServerErrorException,
   NotFoundException,
   Param,
+  Patch,
   PayloadTooLargeException,
   Post,
   Query,
@@ -154,6 +156,18 @@ export class BatchStudentImportController {
 const jobIdParamSchema = z.object({ jobId: z.uuid() })
 type JobIdParam = z.infer<typeof jobIdParamSchema>
 
+const editRowsBodySchema = z.object({
+  edits: z
+    .array(
+      z.object({
+        rowNumber: z.number().int().min(2),
+        values: z.record(z.string(), z.string()),
+      }),
+    )
+    .max(1000)
+    .default([]),
+})
+
 /** 导入任务详情、确认、取消与错误报告 */
 @ApiTags('批次学生名单导入')
 @ApiBearerAuth('access-token')
@@ -183,6 +197,18 @@ export class StudentBatchImportJobController {
     @PaginatedQuery(importRowListQuerySchema) query: ImportRowListQuery,
   ) {
     return this.service.rows(authUser.userId, params.jobId, query)
+  }
+
+  @Patch(':jobId/rows')
+  @HttpCode(200)
+  @RequirePermissions(PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT)
+  @ApiOperation({ summary: '保存预览行的单元格改动并整批重校验' })
+  async editRows(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: jobIdParamSchema }) params: JobIdParam,
+    @Body({ schema: editRowsBodySchema }) body: z.infer<typeof editRowsBodySchema>,
+  ) {
+    return this.service.editRows(authUser.userId, params.jobId, body.edits)
   }
 
   @Post(':jobId/confirm')

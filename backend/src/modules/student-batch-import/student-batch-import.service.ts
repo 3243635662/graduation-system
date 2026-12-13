@@ -17,13 +17,22 @@ import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
 import { GraduationBatchService } from '../batches/graduation-batch.service.js'
 import { FilesService } from '../files/files.service.js'
-import { ImportJobService, type ImportRowSeed } from '../imports/import-job.service.js'
+import {
+  ImportJobService,
+  type ImportRowSeed,
+  type ImportRowVerdictSeed,
+} from '../imports/import-job.service.js'
 import {
   toImportJobDto,
   toImportRowDto,
   type ImportJobDto,
   type ImportRowDto,
 } from '../imports/import-job.types.js'
+import {
+  applyImportRowEdits,
+  PARSE_LEVEL_ERROR_CODES,
+  type ImportRowEdit,
+} from '../imports/import-row-edits.js'
 import {
   EFFECTIVE_BATCH_STATUSES,
   ROSTER_IMPORT_ERROR,
@@ -180,6 +189,88 @@ export class StudentBatchImportService {
     })
 
     return { job: toImportJobDto(job), rows: rows.list }
+  }
+
+  /** 保存预览行的单元格改动，并按当前批次数据整批重跑校验（含文件内去重） */
+  async editRows(
+    actorUserId: string,
+    jobId: string,
+    edits: ImportRowEdit[],
+  ): Promise<{ job: ImportJobDto; rows: ImportRowDto[] }> {
+    const job = await this.requireJob(actorUserId, jobId)
+
+    if (job.batchId === null) throw new BadRequestException('导入任务缺少批次信息')
+    if (job.status !== 'PREVIEWED') {
+      throw new ConflictException(`导入任务当前状态 ${job.status} 不允许编辑`)
+    }
+
+    const headerByKey: Readonly<Record<string, string>> = {
+      studentNo: '学号',
+      realName: '姓名',
+      departmentCode: '学院编码',
+      majorCode: '专业编码',
+      classCode: '班级编码',
+    }
+    const rows = await this.jobs.listAllRows(jobId)
+    const seeds = applyImportRowEdits(rows, edits, {
+      allowedKeys: Object.keys(headerByKey),
+      headerByKey,
+      nullableKeys: ['realName', 'departmentCode', 'majorCode', 'classCode'],
+    })
+
+    await this.jobs.saveRowEdits(jobId, seeds)
+
+    const updatedRows = seeds.length > 0 ? await this.jobs.listAllRows(jobId) : rows
+    const parsedRows = updatedRows.map(toParsedRow)
+    const allowedClassIds = await this.resolveAllowedClassIds(
+      actorUserId,
+      PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
+    )
+    const context = await this.buildValidationContext(job.batchId, parsedRows, allowedClassIds)
+    const seen = new Set<string>()
+
+    const verdicts: ImportRowVerdictSeed[] = parsedRows.map((row, index) => {
+      const previous = updatedRows[index]
+
+      if (previous?.errorCode && PARSE_LEVEL_ERROR_CODES.has(previous.errorCode)) {
+        return {
+          rowNumber: row.rowNumber,
+          status: previous.status,
+          errorCode: previous.errorCode,
+          errorMessage: previous.errorMessage,
+          entityId: previous.studentProfileId,
+        }
+      }
+
+      const verdict = validateRosterRow(row, context, seen)
+
+      return {
+        rowNumber: row.rowNumber,
+        status: verdict.status,
+        errorCode: verdict.errorCode,
+        errorMessage: verdict.errorMessage,
+        entityId: verdict.studentProfileId,
+      }
+    })
+
+    await this.jobs.saveVerdicts(jobId, verdicts)
+
+    await this.audit.record({
+      actor: { type: 'USER', userId: actorUserId },
+      action: 'graduation.batch.student.import_rows_edited',
+      targetType: 'IMPORT_JOB',
+      targetId: jobId,
+      source: 'IMPORT',
+      after: { batchId: job.batchId, editedRows: seeds.length },
+    })
+
+    const updated = await this.jobs.findById(jobId)
+    const list = await this.jobs.listRows(jobId, {
+      page: 1,
+      pageSize: this.limits.maxPreviewRows,
+    })
+
+    return { job: toImportJobDto(updated ?? job), rows: list.list }
   }
 
   /** 确认导入：只接收 jobId，数据来自服务端保存的预览行 */

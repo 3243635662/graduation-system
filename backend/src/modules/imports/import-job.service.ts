@@ -49,6 +49,21 @@ export interface ImportRowSeed {
   studentProfileId: string | null
 }
 
+export interface ImportRowEditSeed {
+  rowNumber: number
+  raw: Record<string, string>
+  normalized: Record<string, unknown>
+}
+
+/** 整批重校验后的行结论，按物理行号回写 */
+export interface ImportRowVerdictSeed {
+  rowNumber: number
+  status: ImportRowStatus
+  errorCode: string | null
+  errorMessage: string | null
+  entityId: string | null
+}
+
 /**
  * 通用导入任务持久化。
  *
@@ -108,6 +123,57 @@ export class ImportJobService {
       }
 
       return job
+    })
+  }
+
+  /** 保存行内编辑后的原始值；校验结论由后续整批重校验统一回写 */
+  async saveRowEdits(jobId: string, seeds: ImportRowEditSeed[]): Promise<void> {
+    if (seeds.length === 0) return
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const seed of seeds) {
+        await tx.importRow.update({
+          where: { jobId_rowNumber: { jobId, rowNumber: seed.rowNumber } },
+          data: {
+            rawData: seed.raw as unknown as Prisma.InputJsonValue,
+            normalizedData: seed.normalized as unknown as Prisma.InputJsonValue,
+          },
+        })
+      }
+    })
+  }
+
+  /** 整批回写重校验结论，并重算任务聚合计数 */
+  async saveVerdicts(jobId: string, verdicts: ImportRowVerdictSeed[]): Promise<ImportJobModel> {
+    const counts = { valid: 0, existing: 0, invalid: 0 }
+
+    for (const verdict of verdicts) {
+      if (verdict.status === 'VALID') counts.valid += 1
+      else if (verdict.status === 'EXISTING') counts.existing += 1
+      else counts.invalid += 1
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      for (const verdict of verdicts) {
+        await tx.importRow.update({
+          where: { jobId_rowNumber: { jobId, rowNumber: verdict.rowNumber } },
+          data: {
+            status: verdict.status,
+            errorCode: verdict.errorCode,
+            errorMessage: verdict.errorMessage,
+            studentProfileId: verdict.entityId,
+          },
+        })
+      }
+
+      return tx.importJob.update({
+        where: { id: jobId },
+        data: {
+          validRows: counts.valid,
+          existingRows: counts.existing,
+          invalidRows: counts.invalid,
+        },
+      })
     })
   }
 

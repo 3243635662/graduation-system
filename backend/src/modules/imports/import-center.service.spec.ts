@@ -66,6 +66,8 @@ function harness(handler: ImportHandler) {
     markFailed: vi.fn(async () => undefined),
     markCancelled: vi.fn(async () => ({ id: 'job-1' })),
     findDetail: vi.fn(async () => ({ id: 'job-1' })),
+    saveRowEdits: vi.fn(async () => undefined),
+    saveVerdicts: vi.fn(async () => ({ id: 'job-1' })),
   }
   const audit = { record: vi.fn(async () => ({})) }
   const scope = { assertOrgUnitAccess: vi.fn(async () => undefined) }
@@ -131,6 +133,47 @@ describe('ImportCenterService', () => {
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'import.center.confirm' }),
     )
+  })
+
+  it('编辑预览行时保存改动并整批重校验', async () => {
+    const handler = handlerFixture({
+      status: 'VALID',
+      errorCode: null,
+      errorMessage: null,
+      entityId: null,
+    })
+    const { service, jobs } = harness(handler)
+
+    jobs.listAllRows.mockResolvedValue([
+      {
+        rowNumber: 2,
+        sheetName: null,
+        rawData: { 工号: 'T001' },
+        normalizedData: { employeeNo: 'T001' },
+        status: 'VALID',
+        errorCode: null,
+        errorMessage: null,
+        studentProfileId: null,
+      },
+    ] as Awaited<ReturnType<ImportJobService['listAllRows']>>)
+
+    await service.editRows({
+      jobId: 'job-1',
+      actorUserId: 'actor-1',
+      edits: [{ rowNumber: 2, values: { employeeNo: 'T002' } }],
+    })
+
+    expect(jobs.saveRowEdits).toHaveBeenCalledWith(
+      'job-1',
+      expect.arrayContaining([
+        expect.objectContaining({
+          rowNumber: 2,
+          normalized: expect.objectContaining({ employeeNo: 'T002' }),
+        }),
+      ]),
+    )
+    expect(handler.validatePreview).toHaveBeenCalledTimes(1)
+    expect(jobs.saveVerdicts).toHaveBeenCalledTimes(1)
   })
 
   it('未注册的业务类型被拒绝', async () => {

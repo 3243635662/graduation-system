@@ -36,6 +36,7 @@ declare module 'vue' {
     DataTable: typeof import('./../components/data-table/data-table.vue')['default']
     DataTablePagination: typeof import('./../components/data-table/data-table-pagination.vue')['default']
     DateTimeField: typeof import('./../components/date-time-field.vue')['default']
+    EditableCell: typeof import('./../components/editable-cell.vue')['default']
     GlobalLayoutBasicHeader: typeof import('./../components/global-layout/basic-header.vue')['default']
     GlobalLayoutBasicPage: typeof import('./../components/global-layout/basic-page.vue')['default']
     GlobalLayoutTwoCol: typeof import('./../components/global-layout/two-col.vue')['default']

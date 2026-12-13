@@ -3,6 +3,7 @@ import { getAccessToken } from '@/lib/access-token'
 import { apiRequest } from '@/lib/api-client'
 import { ApiError, unwrapApiResponse } from '@/lib/api-response'
 import { toQueryParams } from '@/lib/query'
+import type { ImportRowEdit } from '@/services/api/import-center.api'
 import type { ApiResponse, ApiValidationIssue } from '@/services/types/response.type'
 import type { PaginatedData } from '@graduation/shared'
 import axios, { isAxiosError, isCancel } from 'axios'
@@ -154,6 +155,17 @@ export function listStudentImportRows(
   return apiRequest<PaginatedData<StudentImportRowItem>>(`/student-batch-imports/${jobId}/rows`, {
     method: 'GET',
     query: toQueryParams(query),
+  })
+}
+
+/** 保存名单预览行的单元格改动并整批重校验 */
+export function updateStudentImportRows(
+  jobId: string,
+  edits: ImportRowEdit[],
+): Promise<{ job: StudentImportJobDetail; rows: StudentImportRowItem[] }> {
+  return apiRequest(`/student-batch-imports/${jobId}/rows`, {
+    method: 'PATCH',
+    body: { edits },
   })
 }
 

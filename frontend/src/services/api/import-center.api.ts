@@ -17,6 +17,12 @@ export interface ImportJobItem {
   errorMessage: string | null
 }
 
+/** 预览阶段的单元格改动 */
+export interface ImportRowEdit {
+  rowNumber: number
+  values: Record<string, string>
+}
+
 export interface ImportRowItem {
   id: string
   rowNumber: number
@@ -69,6 +75,17 @@ export function listImportRows(
   return apiRequest(`${API}/jobs/${jobId}/rows`, {
     method: 'GET',
     query: toQueryParams(query),
+  })
+}
+
+/** 保存单元格改动并整批重校验（含文件内去重） */
+export function updateImportRows(
+  jobId: string,
+  edits: ImportRowEdit[],
+): Promise<{ job: ImportJobItem; rows: { list: ImportRowItem[]; total: number } }> {
+  return apiRequest(`${API}/jobs/${jobId}/rows`, {
+    method: 'PATCH',
+    body: { edits },
   })
 }
 

@@ -33,7 +33,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { StatusTone } from '@/constants/rbac-labels'
 import { orPlaceholder } from '@/lib/format'
 import * as importCenterApi from '@/services/api/import-center.api'
-import type { ImportJobItem, ImportRowItem } from '@/services/api/import-center.api'
+import type { ImportJobItem, ImportRowEdit, ImportRowItem } from '@/services/api/import-center.api'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -183,8 +183,11 @@ const rows = ref<ImportRowItem[]>([])
 const rowsTotal = ref(0)
 const rowsPage = ref(1)
 const rowsLoading = ref(false)
+const revalidating = ref(false)
 const activeRowTab = ref<RowTab>('ALL')
 const confirmResult = ref<{ insertedRows: number; skippedRows: number } | null>(null)
+/** 未提交的单元格改动：rowId -> { rowNumber, values } */
+const edits = ref<Map<string, { rowNumber: number; values: Record<string, string> }>>(new Map())
 
 let progressTimer: ReturnType<typeof setInterval> | undefined
 
@@ -279,6 +282,51 @@ async function loadRows(targetPage = 1): Promise<void> {
   }
 }
 
+function cellValue(row: ImportRowItem, key: string): string {
+  const value = edits.value.get(row.id)?.values[key]
+
+  if (value !== undefined) return value
+
+  const original = row.data[key]
+
+  return original === null || original === undefined ? '' : String(original)
+}
+
+function isEdited(row: ImportRowItem, key: string): boolean {
+  return edits.value.get(row.id)?.values[key] !== undefined
+}
+
+function setCellEdit(row: ImportRowItem, key: string, value: string): void {
+  const existing = edits.value.get(row.id) ?? { rowNumber: row.rowNumber, values: {} }
+
+  existing.values[key] = value
+  edits.value.set(row.id, existing)
+}
+
+async function handleRevalidate(): Promise<void> {
+  if (!job.value || revalidating.value || edits.value.size === 0) return
+
+  revalidating.value = true
+
+  const payload: ImportRowEdit[] = [...edits.value.values()].map((item) => ({
+    rowNumber: item.rowNumber,
+    values: item.values,
+  }))
+
+  try {
+    const result = await importCenterApi.updateImportRows(job.value.id, payload)
+
+    job.value = result.job
+    edits.value.clear()
+    await loadRows(rowsPage.value)
+    toast.success(`已保存 ${payload.length} 行改动并重新校验`)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '保存改动失败')
+  } finally {
+    revalidating.value = false
+  }
+}
+
 async function handleStartPreview(): Promise<void> {
   if (!selectedFile.value || uploading.value) return
 
@@ -329,6 +377,7 @@ function resetWizard(): void {
   uploadProgress.value = 0
   confirming.value = false
   job.value = null
+  edits.value.clear()
   rows.value = []
   rowsTotal.value = 0
   rowsPage.value = 1
@@ -367,6 +416,10 @@ async function handleDownloadErrorReport(): Promise<void> {
 
 async function handleConfirm(): Promise<void> {
   if (!job.value || confirming.value || job.value.validRows === 0) return
+  if (edits.value.size > 0) {
+    toast.error('请先保存改动并重新校验，再确认导入')
+    return
+  }
 
   confirming.value = true
 
@@ -386,14 +439,6 @@ async function handleConfirm(): Promise<void> {
   } finally {
     confirming.value = false
   }
-}
-
-function formatCellValue(data: Record<string, unknown>, key: string): string {
-  const val = data[key]
-
-  if (val === null || val === undefined || val === '') return '—'
-
-  return String(val)
 }
 
 function formatFileSize(bytes: number): string {
@@ -642,6 +687,16 @@ function formatFileSize(bytes: number): string {
               <Button
                 variant="outline"
                 size="sm"
+                :disabled="revalidating || edits.size === 0"
+                @click="handleRevalidate"
+              >
+                <Spinner v-if="revalidating" class="size-3.5" />
+                <RefreshCwIcon v-else class="size-3.5" />
+                保存改动并重新校验{{ edits.size > 0 ? ` (${edits.size})` : '' }}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
                 :disabled="rowsLoading"
                 @click="loadRows(rowsPage)"
               >
@@ -704,9 +759,14 @@ function formatFileSize(bytes: number): string {
                     <TableCell
                       v-for="col in preset.columns"
                       :key="col.key"
-                      class="max-w-[180px] truncate text-sm"
+                      class="max-w-[180px] p-1 text-sm"
+                      :class="isEdited(row, col.key) ? 'bg-amber-50 dark:bg-amber-950/30' : ''"
                     >
-                      {{ formatCellValue(row.data, col.key) }}
+                      <EditableCell
+                        :model-value="cellValue(row, col.key)"
+                        :placeholder="orPlaceholder(null)"
+                        @update:model-value="setCellEdit(row, col.key, $event)"
+                      />
                     </TableCell>
                     <TableCell class="max-w-[280px] text-xs">
                       <span

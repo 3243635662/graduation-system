@@ -8,8 +8,17 @@ import { OrganizationScopeService } from '../rbac/authorization/organization-sco
 import { parseGenericSpreadsheet } from './generic-parser.js'
 import { buildGenericTemplateCsv, buildGenericTemplateXlsx } from './generic-template.js'
 import type { ImportHandler, ImportRowVerdict } from './import-handler.js'
-import { ImportJobService, type ImportRowSeed } from './import-job.service.js'
+import {
+  ImportJobService,
+  type ImportRowSeed,
+  type ImportRowVerdictSeed,
+} from './import-job.service.js'
 import { toImportJobDto } from './import-job.types.js'
+import {
+  applyImportRowEdits,
+  PARSE_LEVEL_ERROR_CODES,
+  type ImportRowEdit,
+} from './import-row-edits.js'
 import { loadRosterImportLimits, ROSTER_IMPORT_ERROR } from './import.constants.js'
 
 export interface PreviewImportInput {
@@ -26,6 +35,12 @@ export interface PreviewImportInput {
 export interface ConfirmImportInput {
   jobId: string
   actorUserId: string
+}
+
+export interface EditImportRowsInput {
+  jobId: string
+  actorUserId: string
+  edits: ImportRowEdit[]
 }
 
 /**
@@ -171,6 +186,89 @@ export class ImportCenterService {
     }
   }
 
+  private toGenericRows(rows: Awaited<ReturnType<ImportJobService['listAllRows']>>) {
+    return rows.map((row) => ({
+      rowNumber: row.rowNumber,
+      sheetName: row.sheetName,
+      raw: (row.rawData ?? {}) as Record<string, string>,
+      normalized: (row.normalizedData ?? {}) as Record<string, unknown>,
+      parseError: null,
+    }))
+  }
+
+  /** 按 handler 当前规则整批重算结论并回写任务计数 */
+  private async revalidateRows(
+    jobId: string,
+    batchId: string | null,
+    actorUserId: string,
+    rows: Awaited<ReturnType<ImportJobService['listAllRows']>>,
+    handler: ImportHandler,
+  ): Promise<void> {
+    const genericRows = this.toGenericRows(rows)
+    const verdicts = await handler.validatePreview(genericRows, { actorUserId, batchId })
+
+    const seeds: ImportRowVerdictSeed[] = genericRows.map((row, index) => {
+      const previous = rows[index]
+      const next = verdicts[index]
+
+      // 解析期错误无法靠单元格编辑修复，沿用原结论
+      if (previous?.errorCode && PARSE_LEVEL_ERROR_CODES.has(previous.errorCode)) {
+        return {
+          rowNumber: row.rowNumber,
+          status: previous.status,
+          errorCode: previous.errorCode,
+          errorMessage: previous.errorMessage,
+          entityId: previous.studentProfileId,
+        }
+      }
+
+      return {
+        rowNumber: row.rowNumber,
+        status: next?.status ?? 'INVALID',
+        errorCode: next?.errorCode ?? null,
+        errorMessage: next?.errorMessage ?? null,
+        entityId: next?.entityId ?? null,
+      }
+    })
+
+    await this.jobs.saveVerdicts(jobId, seeds)
+  }
+
+  /** 保存预览阶段的单元格改动，并整批重跑校验（含文件内去重） */
+  async editRows(input: EditImportRowsInput) {
+    const job = await this.jobs.findById(input.jobId)
+
+    if (!job) throw new NotFoundException('导入任务不存在')
+    if (job.status !== 'PREVIEWED') {
+      throw new BadRequestException('只有已预览的任务可以编辑')
+    }
+
+    const handler = this.handlerFor(job.type)
+    const rows = await this.jobs.listAllRows(job.id)
+    const seeds = applyImportRowEdits(rows, input.edits, {
+      allowedKeys: handler.columns.map((column) => column.key),
+      headerByKey: Object.fromEntries(handler.columns.map((column) => [column.key, column.header])),
+    })
+
+    await this.jobs.saveRowEdits(job.id, seeds)
+
+    const updatedRows = seeds.length > 0 ? await this.jobs.listAllRows(job.id) : rows
+    await this.revalidateRows(job.id, job.batchId, input.actorUserId, updatedRows, handler)
+
+    await this.audit.record({
+      actor: { type: 'USER', userId: input.actorUserId },
+      action: 'import.center.rows_edited',
+      targetType: 'IMPORT_JOB',
+      targetId: job.id,
+      after: { type: job.type, editedRows: seeds.length },
+    })
+
+    return {
+      job: await this.jobs.findDetail(job.id),
+      rows: await this.jobs.listRows(job.id, { page: 1, pageSize: this.limits.maxPreviewRows }),
+    }
+  }
+
   private async getSchoolRootId(): Promise<string> {
     const school = await this.prisma.organizationUnit.findFirst({
       where: { type: 'SCHOOL', status: 'ACTIVE' },
@@ -191,6 +289,10 @@ export class ImportCenterService {
     }
 
     const handler = this.handlerFor(job.type)
+
+    // 确认前按当前数据整批重跑业务逻辑（含文件内去重），不信任预览时的旧结论
+    const previewRows = await this.jobs.listAllRows(job.id)
+    await this.revalidateRows(job.id, job.batchId, input.actorUserId, previewRows, handler)
 
     if (!(await this.jobs.claimForConfirm(job.id))) {
       throw new BadRequestException('该任务正在处理或已被确认')

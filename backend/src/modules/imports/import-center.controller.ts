@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -46,6 +47,18 @@ const previewBodySchema = z.object({
 })
 
 const jobIdParamSchema = z.object({ jobId: z.uuid() })
+
+const editRowsBodySchema = z.object({
+  edits: z
+    .array(
+      z.object({
+        rowNumber: z.number().int().min(2),
+        values: z.record(z.string(), z.string()),
+      }),
+    )
+    .max(1000)
+    .default([]),
+})
 
 const rowsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -119,6 +132,21 @@ export class ImportCenterController {
     @Query({ schema: rowsQuerySchema }) query: z.infer<typeof rowsQuerySchema>,
   ) {
     return this.service.rows(params.jobId, query)
+  }
+
+  @Patch('jobs/:jobId/rows')
+  @RequirePermissions(PermissionCode.USER_CREATE)
+  @ApiOperation({ summary: '保存预览行的单元格改动并整批重校验' })
+  async editRows(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+    @Body({ schema: editRowsBodySchema }) body: z.infer<typeof editRowsBodySchema>,
+  ) {
+    return this.service.editRows({
+      jobId: params.jobId,
+      actorUserId: authUser.userId,
+      edits: body.edits,
+    })
   }
 
   @Post('jobs/:jobId/confirm')
