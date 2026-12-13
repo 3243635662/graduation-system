@@ -1,7 +1,7 @@
 import { API_BASE_URL, API_TIMEOUT } from '@/constants/app-config'
 import { getAccessToken } from '@/lib/access-token'
 import { apiRequest } from '@/lib/api-client'
-import { ApiError, unwrapApiResponse } from '@/lib/api-response'
+import { ApiError, toApiError, unwrapApiResponse } from '@/lib/api-response'
 import { toQueryParams } from '@/lib/query'
 import type { ImportRowEdit } from '@/services/api/import-center.api'
 import type { ApiResponse, ApiValidationIssue } from '@/services/types/response.type'
@@ -357,24 +357,16 @@ function toApiErrorFromBody(body: Partial<ApiResponse<unknown>>, status?: number
   return new ApiError(body.code as number, body.message as string, issues, status)
 }
 
-/** axios JSON 请求失败时把后端错误体转成 ApiError */
-function toApiErrorFromAxios(error: unknown): unknown {
-  if (isAxiosError(error) && error.response?.data) {
-    const body = error.response.data as unknown
-
-    if (isApiErrorBody(body)) {
-      return toApiErrorFromBody(body, error.response.status)
-    }
-  }
-
-  return error
+/** axios JSON 请求失败时统一转换为 ApiError */
+function toApiErrorFromAxios(error: unknown): Error {
+  return toApiError(error)
 }
 
 /**
  * blob 请求失败时，错误体同样是 Blob，需要先读成文本再尝试解析 JSON。
  */
-async function toApiErrorFromBlobResponse(error: unknown): Promise<unknown> {
-  if (!isAxiosError(error) || !error.response) return error
+async function toApiErrorFromBlobResponse(error: unknown): Promise<Error> {
+  if (!isAxiosError(error) || !error.response) return toApiError(error)
 
   const data: unknown = error.response.data
 
@@ -387,15 +379,15 @@ async function toApiErrorFromBlobResponse(error: unknown): Promise<unknown> {
         return toApiErrorFromBody(parsed, error.response.status)
       }
     } catch {
-      // 非 JSON 错误体：保持原始错误，避免吞掉真实原因
+      // 非 JSON 错误体：转换为统一的友好错误，避免把原始报文展示给用户
     }
 
-    return error
+    return toApiError(error)
   }
 
   if (isApiErrorBody(data)) {
     return toApiErrorFromBody(data, error.response.status)
   }
 
-  return error
+  return toApiError(error)
 }

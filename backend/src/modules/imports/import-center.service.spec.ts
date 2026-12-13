@@ -59,7 +59,9 @@ function harness(handler: ImportHandler) {
       batchId: null,
     })),
     listRows: vi.fn(async () => ({ list: [], total: 0, page: 1, pageSize: 50, pageCount: 0 })),
-    listAllRows: vi.fn(async () => []),
+    listAllRows: vi.fn(
+      async (): Promise<Awaited<ReturnType<ImportJobService['listAllRows']>>> => [],
+    ),
     listRowsByStatus: vi.fn(async () => []),
     claimForConfirm: vi.fn(async () => true),
     markSucceeded: vi.fn(async () => undefined),
@@ -146,16 +148,19 @@ describe('ImportCenterService', () => {
 
     jobs.listAllRows.mockResolvedValue([
       {
+        id: 'row-1',
+        jobId: 'job-1',
         rowNumber: 2,
         sheetName: null,
         rawData: { 工号: 'T001' },
         normalizedData: { employeeNo: 'T001' },
-        status: 'VALID',
+        status: 'VALID' as const,
         errorCode: null,
         errorMessage: null,
         studentProfileId: null,
+        createdAt: new Date(),
       },
-    ] as Awaited<ReturnType<ImportJobService['listAllRows']>>)
+    ])
 
     await service.editRows({
       jobId: 'job-1',

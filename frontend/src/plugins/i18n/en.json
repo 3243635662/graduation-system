@@ -248,6 +248,7 @@
     "noAccount": "Don't have an account?",
     "signUp": "Sign Up",
     "failed": "Sign-in failed, please check your account and password",
+    "serviceUnavailable": "Sign-in service is temporarily unavailable, please try again later",
     "forgotUnavailable": "Password recovery is not available yet. Please contact your administrator to reset your password"
   },
   "envError": "Env error: you should check your .env file",

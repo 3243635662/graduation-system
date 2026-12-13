@@ -173,7 +173,7 @@ export class ImportCenterService {
 
     return {
       job: toImportJobDto(job),
-      rows: this.jobs.listRows(job.id, { page: 1, pageSize: this.limits.maxPreviewRows }),
+      rows: await this.jobs.listRows(job.id, { page: 1, pageSize: this.limits.maxPreviewRows }),
     }
   }
 

@@ -1,11 +1,11 @@
 import { API_BASE_URL, API_TIMEOUT } from '@/constants/app-config'
 import { getAccessToken } from '@/lib/access-token'
 import { apiRequest } from '@/lib/api-client'
-import { ApiError, unwrapApiResponse } from '@/lib/api-response'
+import { toApiError, unwrapApiResponse } from '@/lib/api-response'
 import { toQueryParams } from '@/lib/query'
-import type { ApiResponse, ApiValidationIssue } from '@/services/types/response.type'
+import type { ApiResponse } from '@/services/types/response.type'
 import type { AuthUser, PaginatedData, UpdateMyProfileInput, UserStatus } from '@graduation/shared'
-import axios, { isAxiosError, isCancel } from 'axios'
+import axios, { isCancel } from 'axios'
 
 import type { UserAccountItem, UserListQuery } from '../types/rbac.type'
 
@@ -87,14 +87,6 @@ export async function uploadMyAvatar(
       throw error
     }
 
-    if (isAxiosError(error) && error.response?.data) {
-      const body = error.response.data as Partial<ApiResponse<unknown>>
-      if (typeof body.code === 'number' && typeof body.message === 'string') {
-        const issues = Array.isArray(body.data) ? (body.data as ApiValidationIssue[]) : []
-        throw new ApiError(body.code, body.message, issues, error.response.status)
-      }
-    }
-
-    throw error
+    throw toApiError(error)
   }
 }

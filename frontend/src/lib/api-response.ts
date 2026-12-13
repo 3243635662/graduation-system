@@ -4,11 +4,43 @@ import {
   type ApiValidationIssue,
 } from '@/services/types/response.type'
 
+/** 前端本地错误码：无后端业务码时的网络 / HTTP 错误 */
+const LOCAL_API_ERROR_CODE = -1
+
+const HTTP_FRIENDLY_MESSAGES: Readonly<Record<number, string>> = {
+  400: '请求参数有误，请检查后重试',
+  401: '登录状态已失效，请重新登录',
+  403: '没有权限执行此操作',
+  404: '请求的数据不存在或已被删除',
+  408: '请求超时，请稍后重试',
+  409: '当前状态冲突，请刷新页面后重试',
+  413: '内容过大，请压缩后重试',
+  415: '文件类型不受支持',
+  429: '操作过于频繁，请稍后再试',
+  500: '服务器暂时繁忙，请稍后重试',
+  502: '服务暂时不可用，请稍后重试',
+  503: '服务正在维护，请稍后重试',
+  504: '请求超时，请稍后重试',
+}
+
+const NETWORK_ERROR_PATTERN =
+  /fetch failed|failed to fetch|networkerror|network error|econnrefused|err_network|err_connection|etimedout|timeout|aborted|502 bad gateway|503 service unavailable|504 gateway timeout/i
+
+function friendlyMessageForHttpStatus(status: number | undefined): string | null {
+  if (status === undefined) return null
+
+  return HTTP_FRIENDLY_MESSAGES[status] ?? null
+}
+
+function friendlyMessageForError(error: Error): string | null {
+  return NETWORK_ERROR_PATTERN.test(error.message) ? '网络连接异常，请检查网络后重试' : null
+}
+
 /**
  * 统一 API 错误
  *
- * 业务码非 0，或 HTTP 异常携带后端错误体时抛出，
- * 让业务层只需处理一种错误对象。
+ * 业务码非 0、HTTP 异常或网络异常时抛出，
+ * 让业务层只需处理一种错误对象，且不会把底层报文直接展示给用户。
  */
 export class ApiError extends Error {
   constructor(
@@ -63,9 +95,9 @@ export function toApiError(error: unknown): Error {
     const fetchError = error as {
       status?: number
       data?: unknown
-      response?: { status?: number } & Record<string, unknown>
+      response?: { status?: number; data?: unknown; _data?: unknown } & Record<string, unknown>
     }
-    const body = fetchError.data ?? fetchError.response?.['_data']
+    const body = fetchError.data ?? fetchError.response?.['_data'] ?? fetchError.response?.['data']
 
     if (isApiErrorBody(body)) {
       const issues = Array.isArray(body.data) ? (body.data as ApiValidationIssue[]) : []
@@ -77,7 +109,18 @@ export function toApiError(error: unknown): Error {
         fetchError.status ?? fetchError.response?.status,
       )
     }
+
+    const status = fetchError.status ?? fetchError.response?.status
+    const httpMessage = friendlyMessageForHttpStatus(status)
+
+    if (httpMessage) return new ApiError(LOCAL_API_ERROR_CODE, httpMessage, [], status)
   }
 
-  return error instanceof Error ? error : new Error(String(error))
+  if (error instanceof Error) {
+    const networkMessage = friendlyMessageForError(error)
+
+    if (networkMessage) return new ApiError(LOCAL_API_ERROR_CODE, networkMessage)
+  }
+
+  return new ApiError(LOCAL_API_ERROR_CODE, '请求失败，请稍后重试')
 }

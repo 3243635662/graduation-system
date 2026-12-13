@@ -66,8 +66,27 @@ describe('api-response', () => {
     expect((result as ApiError).message).toBe('请求参数校验失败')
   })
 
-  it('非后端格式的错误保持原样', () => {
-    const error = new Error('network error')
-    expect(toApiError(error)).toBe(error)
+  it('把网关错误转换为友好提示', () => {
+    const fetchError = Object.assign(new Error('[POST] "/api/auth/login": 502 Bad Gateway'), {
+      status: 502,
+      data: '<html>Bad Gateway</html>',
+    })
+
+    const result = toApiError(fetchError)
+    expect(result).toBeInstanceOf(ApiError)
+    expect((result as ApiError).message).toBe('服务暂时不可用，请稍后重试')
+    expect((result as ApiError).status).toBe(502)
+  })
+
+  it('把网络异常转换为友好提示', () => {
+    const result = toApiError(new Error('fetch failed'))
+    expect(result).toBeInstanceOf(ApiError)
+    expect((result as ApiError).message).toBe('网络连接异常，请检查网络后重试')
+  })
+
+  it('未知错误也给出可展示的提示', () => {
+    const result = toApiError(new Error('unexpected'))
+    expect(result).toBeInstanceOf(ApiError)
+    expect((result as ApiError).message).toBe('请求失败，请稍后重试')
   })
 })

@@ -221,6 +221,7 @@
     "noAccount": "还没有账号？",
     "signUp": "立即注册",
     "failed": "登录失败，请核对账号与密码",
+    "serviceUnavailable": "登录服务暂时不可用，请稍后再试",
     "forgotUnavailable": "找回密码功能暂未开放，请联系管理员重置密码"
   },
   "envError": "环境变量错误：请检查您的 .env 配置文件",

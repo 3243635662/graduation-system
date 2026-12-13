@@ -29,11 +29,13 @@ const rememberMe = ref(false)
 const submitError = ref('')
 
 function resolveErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof ApiError && error.issues.length > 0) {
-    return error.issues.map((issue) => issue.message).join('；')
+  if (!(error instanceof ApiError)) return fallback
+  if (error.issues.length > 0) return error.issues.map((issue) => issue.message).join('；')
+  if (error.status !== undefined && [502, 503, 504].includes(error.status)) {
+    return t('loginForm.serviceUnavailable')
   }
 
-  return error instanceof Error && error.message ? error.message : fallback
+  return error.message
 }
 
 /** 字段级惰性校验：只在用户改动过、失焦后才提示 */
