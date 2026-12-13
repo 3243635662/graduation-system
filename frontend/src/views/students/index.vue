@@ -59,7 +59,6 @@ import {
   USER_STATUS_TONE,
 } from '@/constants/rbac-labels'
 import { formatDateTime, orPlaceholder } from '@/lib/format'
-import * as importCenterApi from '@/services/api/import-center.api'
 import * as studentsApi from '@/services/api/students.api'
 import type {
   EnrollmentStatus,
@@ -77,7 +76,6 @@ import {
   toYearOrNull,
 } from '@/validators/rbac.schema'
 import {
-  DownloadIcon,
   MoreHorizontalIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -86,8 +84,10 @@ import {
   XIcon,
 } from '@lucide/vue'
 import { computed, ref, shallowRef } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import ImportWorkbench from '../_shared/import-workbench.vue'
 import UserPicker from '../_shared/user-picker.vue'
 
 type StudentFilters = Omit<StudentListQuery, 'page' | 'pageSize'>
@@ -284,58 +284,26 @@ async function handleResetBindingCode(row: StudentProfileItem): Promise<void> {
 }
 
 // ——————————————————————————————————————————————
-// 花名册导入
+// 花名册页面级导入（?view=import）
 // ——————————————————————————————————————————————
 
-const importOpen = ref(false)
-const importFile = ref<File | null>(null)
-const importResult = ref<{ total: number; sent: number; failed: number } | null>(null)
+const route = useRoute()
+const router = useRouter()
+const isImportView = computed(() => route.query.view === 'import')
 
-async function downloadRosterTemplate(): Promise<void> {
-  try {
-    const blob = await importCenterApi.downloadImportTemplate('STUDENT_ROSTER', 'xlsx')
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-
-    link.href = url
-    link.download = 'student-roster.xlsx'
-    link.click()
-    URL.revokeObjectURL(url)
-  } catch {
-    toast.error('模板下载失败')
-  }
+function openImportView(): void {
+  void router.push({ query: { ...route.query, view: 'import' } })
 }
 
-async function submitImport(): Promise<void> {
-  if (!importFile.value) {
-    toast.error('请选择文件')
-
-    return
-  }
-
-  try {
-    const preview = await importCenterApi.previewImport({
-      type: 'STUDENT_ROSTER',
-      file: importFile.value,
-    })
-    const job = preview.job
-    const result = await importCenterApi.confirmImport(job.id)
-
-    importResult.value = {
-      total: job.totalRows,
-      sent: result.insertedRows,
-      failed: job.invalidRows,
-    }
-    toast.success(`导入完成：新增 ${result.insertedRows} 条`)
-    void reload()
-  } catch (error) {
-    toast.error(error instanceof Error ? error.message : '导入失败')
-  }
+function exitImportView(): void {
+  const nextQuery = { ...route.query }
+  delete nextQuery.view
+  void router.push({ query: nextQuery })
 }
 
-async function sendImportedActivations(): Promise<void> {
-  await handleSendActivations()
-  importOpen.value = false
+function sendImportedActivations(): void {
+  exitImportView()
+  openActivationDialog()
 }
 
 // ——————————————————————————————————————————————
@@ -529,7 +497,19 @@ async function submitStatus(): Promise<void> {
 </script>
 
 <template>
+  <ImportWorkbench
+    v-if="isImportView"
+    type="STUDENT_ROSTER"
+    @back="exitImportView"
+    @completed="reload"
+  >
+    <template #result-actions>
+      <Button variant="secondary" @click="sendImportedActivations">批量发送激活码</Button>
+    </template>
+  </ImportWorkbench>
+
   <BasicPage
+    v-else
     title="学生档案"
     description="维护学生学号、班级归属与学籍状态，分班与转班均保留历史。"
   >
@@ -538,7 +518,7 @@ async function submitStatus(): Promise<void> {
         <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
       </Button>
-      <Button variant="outline" :disabled="loading" @click="importOpen = true">
+      <Button variant="outline" :disabled="loading" @click="openImportView">
         <UploadIcon />
         导入花名册
       </Button>
@@ -793,40 +773,6 @@ async function submitStatus(): Promise<void> {
         <DialogFooter>
           <Button variant="outline" :disabled="submitting" @click="createOpen = false">取消</Button>
           <Button :disabled="submitting" @click="submitCreate">创建</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <!-- 花名册导入 -->
-    <Dialog v-model:open="importOpen">
-      <DialogContent class="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>导入学生花名册</DialogTitle>
-          <DialogDescription>
-            学校管理员可导入全部学院，学院管理员仅能导入本学院学生。邮箱必填，注册时须与档案一致。
-          </DialogDescription>
-        </DialogHeader>
-        <div class="flex flex-col gap-3">
-          <Button variant="outline" size="sm" @click="downloadRosterTemplate">
-            <DownloadIcon />
-            下载模板
-          </Button>
-          <Input
-            type="file"
-            accept=".xlsx,.csv"
-            @change="(e: Event) => (importFile = (e.target as HTMLInputElement).files?.[0] ?? null)"
-          />
-          <div v-if="importResult" class="text-xs text-muted-foreground">
-            共 {{ importResult.total }} 行，新增 {{ importResult.sent }} 条，无效
-            {{ importResult.failed }} 行
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" @click="importOpen = false">取消</Button>
-          <Button :disabled="!importFile" @click="submitImport">导入</Button>
-          <Button v-if="importResult" variant="secondary" @click="sendImportedActivations">
-            发送激活码
-          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

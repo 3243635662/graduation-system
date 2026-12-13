@@ -43,6 +43,7 @@ import { formatDisableBlockedReason, formatDisableWarnings } from '@/lib/organiz
 import { formatGradeYear, type OrganizationFlatNode } from '@/lib/organization-tree'
 import { createOrganization, updateOrganization } from '@/services/api/organizations.api'
 import type { OrganizationDisableWarning, OrganizationType } from '@/services/types/rbac.type'
+import { useAuthStore } from '@/stores/auth'
 import { firstIssueMessage, organizationUpdateSchema, toYearOrNull } from '@/validators/rbac.schema'
 import {
   Building2Icon,
@@ -51,10 +52,32 @@ import {
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
+  UploadIcon,
   XIcon,
 } from '@lucide/vue'
 import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
+
+import ImportWorkbench from '../_shared/import-workbench.vue'
+
+const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
+const canImportOrganization = computed(
+  () => authStore.user?.permissions.includes('organization:unit:create') ?? false,
+)
+const isImportView = computed(() => route.query.view === 'import')
+
+function openImportView(): void {
+  void router.push({ query: { ...route.query, view: 'import' } })
+}
+
+function exitImportView(): void {
+  const nextQuery = { ...route.query }
+  delete nextQuery.view
+  void router.push({ query: nextQuery })
+}
 
 const { tree, loading, refreshing, error, reload, refresh } = useOrganizationOptions()
 const { submitting, submit } = useSubmitAction()
@@ -402,7 +425,15 @@ function handleView(node: OrganizationFlatNode): void {
 </script>
 
 <template>
+  <ImportWorkbench
+    v-if="isImportView"
+    type="ORGANIZATION_UNIT"
+    @back="exitImportView"
+    @completed="reload"
+  />
+
   <BasicPage
+    v-else
     title="组织架构"
     description="统一维护学校、院系、专业与班级；搜索与筛选仅作用于当前账号可见的节点。"
   >
@@ -410,6 +441,15 @@ function handleView(node: OrganizationFlatNode): void {
       <Button variant="outline" :disabled="loading" @click="refresh">
         <RefreshCwIcon :class="refreshing && 'animate-spin'" />
         刷新
+      </Button>
+      <Button
+        v-if="canImportOrganization"
+        variant="outline"
+        :disabled="loading"
+        @click="openImportView"
+      >
+        <UploadIcon />
+        批量导入
       </Button>
       <Button :disabled="!canCreateChild" @click="handleTopCreate">
         <PlusIcon />

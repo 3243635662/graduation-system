@@ -1,4 +1,4 @@
-import { apiRequest } from '@/lib/api-client'
+import { apiFetch, apiRequest } from '@/lib/api-client'
 import { toQueryParams } from '@/lib/query'
 import type { ImportCenterType } from '@graduation/shared'
 
@@ -10,8 +10,10 @@ export interface ImportJobItem {
   fileName: string
   totalRows: number
   validRows: number
+  existingRows: number
   invalidRows: number
   insertedRows: number
+  skippedRows: number
   errorMessage: string | null
 }
 
@@ -27,18 +29,16 @@ export interface ImportRowItem {
 
 const API = '/import-center'
 
-/** 下载模板：返回 Blob，由调用方触发浏览器下载 */
+/** 下载模板：使用 apiFetch 自动携带 API_BASE_URL 与 AccessToken，返回 Blob */
 export async function downloadImportTemplate(
   type: ImportCenterType,
   format: 'xlsx' | 'csv' = 'xlsx',
 ): Promise<Blob> {
-  const response = await fetch(`${API}/template?${toQueryParams({ type, format }).toString()}`, {
-    credentials: 'include',
+  return apiFetch<Blob, 'blob'>(`${API}/template`, {
+    method: 'GET',
+    query: { type, format },
+    responseType: 'blob',
   })
-
-  if (!response.ok) throw new Error('模板下载失败')
-
-  return response.blob()
 }
 
 /** 上传预览：multipart，服务端保存预览数据但不写业务表 */
@@ -72,7 +72,9 @@ export function listImportRows(
   })
 }
 
-export function confirmImport(jobId: string): Promise<ImportJobItem> {
+export function confirmImport(
+  jobId: string,
+): Promise<{ job: ImportJobItem; insertedRows: number; skippedRows: number }> {
   return apiRequest(`${API}/jobs/${jobId}/confirm`, { method: 'POST' })
 }
 
@@ -80,7 +82,10 @@ export function cancelImport(jobId: string): Promise<ImportJobItem> {
   return apiRequest(`${API}/jobs/${jobId}/cancel`, { method: 'POST' })
 }
 
-/** 错误报告下载 URL（后端返回带 BOM 的 CSV） */
-export function errorReportUrl(jobId: string): string {
-  return `${API}/jobs/${jobId}/error-report`
+/** 下载错误报告（CSV）：携带 AccessToken */
+export function downloadImportErrorReport(jobId: string): Promise<Blob> {
+  return apiFetch<Blob, 'blob'>(`${API}/jobs/${jobId}/error-report`, {
+    method: 'GET',
+    responseType: 'blob',
+  })
 }

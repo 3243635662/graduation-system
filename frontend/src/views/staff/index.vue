@@ -78,11 +78,34 @@ import {
   teacherEditSchema,
   toOptionalText,
 } from '@/validators/rbac.schema'
-import { MoreHorizontalIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from '@lucide/vue'
+import {
+  MoreHorizontalIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  UploadIcon,
+  XIcon,
+} from '@lucide/vue'
 import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import ImportWorkbench from '../_shared/import-workbench.vue'
 import UserPicker from '../_shared/user-picker.vue'
+
+const route = useRoute()
+const router = useRouter()
+const isImportView = computed(() => route.query.view === 'import')
+
+function openImportView(): void {
+  void router.push({ query: { ...route.query, view: 'import' } })
+}
+
+function exitImportView(): void {
+  const nextQuery = { ...route.query }
+  delete nextQuery.view
+  void router.push({ query: nextQuery })
+}
 
 type PersonnelFilters = Omit<PersonnelListQuery, 'page' | 'pageSize'>
 type TeacherFilters = Omit<TeacherListQuery, 'page' | 'pageSize'>
@@ -478,7 +501,20 @@ async function submitTeacherEdit(): Promise<void> {
 </script>
 
 <template>
+  <ImportWorkbench
+    v-if="isImportView"
+    type="PERSONNEL_ROSTER"
+    @back="exitImportView"
+    @completed="
+      () => {
+        void personnelList.reload()
+        void teacherList.reload()
+      }
+    "
+  />
+
   <BasicPage
+    v-else
     title="教职工档案"
     description="维护工作人员的工号、岗位与组织归属，并为在职人员创建教师身份。"
   >
@@ -495,6 +531,15 @@ async function submitTeacherEdit(): Promise<void> {
       >
         <RefreshCwIcon />
         刷新
+      </Button>
+      <Button
+        v-if="canCreatePersonnel || canCreateTeacher"
+        variant="outline"
+        :disabled="personnelLoading || teacherLoading"
+        @click="openImportView"
+      >
+        <UploadIcon />
+        批量导入
       </Button>
       <Button v-if="activeTab === 'all' && canCreatePersonnel" @click="openPersonnelCreate">
         <PlusIcon />

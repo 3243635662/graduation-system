@@ -10,7 +10,14 @@ export async function buildGenericTemplateXlsx(
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet(sheetName)
-  const textColumns = new Set(['employeeNo', 'teacherNo', 'studentNo', 'targetEmployeeNo'])
+  const textColumns = new Set([
+    'employeeNo',
+    'teacherNo',
+    'studentNo',
+    'targetEmployeeNo',
+    'code',
+    'parentCode',
+  ])
 
   sheet.addRow(columns.map((column) => column.header))
 

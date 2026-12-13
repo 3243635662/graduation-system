@@ -6,7 +6,9 @@ import { AuthModule } from '../auth/auth.module.js'
 import { ProfilesModule } from '../profiles/profiles.module.js'
 import { RoleAssignmentsModule } from '../rbac/assignments/role-assignments.module.js'
 import { AuthorizationModule } from '../rbac/authorization/authorization.module.js'
+import { OrganizationModule } from '../rbac/organizations/organization.module.js'
 import { CounselorClassAssignmentHandler } from './handlers/counselor-class-assignment.handler.js'
+import { OrganizationUnitHandler } from './handlers/organization-unit.handler.js'
 import { PersonnelRosterHandler } from './handlers/personnel-roster.handler.js'
 import { RoleAssignmentHandler } from './handlers/role-assignment.handler.js'
 import { StudentRosterHandler } from './handlers/student-roster.handler.js'
@@ -28,6 +30,7 @@ import { ImportJobService } from './import-job.service.js'
     AuditModule,
     AuthModule,
     AuthorizationModule,
+    OrganizationModule,
     RoleAssignmentsModule,
     ProfilesModule,
   ],
@@ -35,6 +38,7 @@ import { ImportJobService } from './import-job.service.js'
   providers: [
     ImportJobService,
     ImportCenterService,
+    OrganizationUnitHandler,
     PersonnelRosterHandler,
     StudentRosterHandler,
     SupervisionAssignmentHandler,
@@ -43,13 +47,22 @@ import { ImportJobService } from './import-job.service.js'
     {
       provide: 'IMPORT_HANDLERS',
       useFactory: (
+        organizations: OrganizationUnitHandler,
         personnel: PersonnelRosterHandler,
         students: StudentRosterHandler,
         supervision: SupervisionAssignmentHandler,
         counselorClasses: CounselorClassAssignmentHandler,
         roleAssignments: RoleAssignmentHandler,
-      ): ImportHandler[] => [personnel, students, supervision, counselorClasses, roleAssignments],
+      ): ImportHandler[] => [
+        organizations,
+        personnel,
+        students,
+        supervision,
+        counselorClasses,
+        roleAssignments,
+      ],
       inject: [
+        OrganizationUnitHandler,
         PersonnelRosterHandler,
         StudentRosterHandler,
         SupervisionAssignmentHandler,

@@ -42,6 +42,7 @@ export interface ReassignSupervisionInput {
 }
 
 export type ImportCenterType =
+  | 'ORGANIZATION_UNIT'
   | 'STUDENT_ROSTER'
   | 'PERSONNEL_ROSTER'
   | 'SUPERVISION_ASSIGNMENT'

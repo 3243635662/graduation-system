@@ -1,0 +1,799 @@
+<script setup lang="ts">
+/**
+ * 统一页面级数据导入工作台（?view=import）
+ *
+ * 四步闭环：1. 上传文件 → 2. 解析校验 → 3. 数据预览 → 4. 确认导入。
+ * 对齐 graduation-batches 的页面级向导体验，预留全宽表格与后续行内编辑 / AI 审核扩展空间。
+ */
+import { BasicPage } from '@/components/global-layout'
+import StatusBadge from '@/components/status-badge.vue'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
+import { Spinner } from '@/components/ui/spinner'
+import {
+  Stepper,
+  StepperIndicator,
+  StepperItem,
+  StepperSeparator,
+  StepperTitle,
+  StepperTrigger,
+} from '@/components/ui/stepper'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import type { StatusTone } from '@/constants/rbac-labels'
+import { orPlaceholder } from '@/lib/format'
+import * as importCenterApi from '@/services/api/import-center.api'
+import type { ImportJobItem, ImportRowItem } from '@/services/api/import-center.api'
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckCircle2Icon,
+  DownloadIcon,
+  FileSpreadsheetIcon,
+  RefreshCwIcon,
+  TriangleAlertIcon,
+  UploadIcon,
+  XIcon,
+} from '@lucide/vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { toast } from 'vue-sonner'
+
+export type WorkbenchImportType = 'ORGANIZATION_UNIT' | 'PERSONNEL_ROSTER' | 'STUDENT_ROSTER'
+
+interface PreviewColumn {
+  key: string
+  label: string
+}
+
+interface ImportTypePreset {
+  pageTitle: string
+  pageDescription: string
+  backLabel: string
+  templateFilename: string
+  tips: readonly string[]
+  columns: readonly PreviewColumn[]
+}
+
+const PRESETS: Record<WorkbenchImportType, ImportTypePreset> = {
+  ORGANIZATION_UNIT: {
+    pageTitle: '批量导入学校与院系',
+    pageDescription:
+      '支持通过 Excel 或 CSV 批量导入学校、院系、专业与班级，同文件内按层级自动挂载。',
+    backLabel: '返回组织架构',
+    templateFilename: 'organization-unit-template',
+    tips: [
+      '“组织类型”填写：学校 / 院系 / 专业 / 班级（支持对应英文枚举）。',
+      '院系若留空“上级编码”，默认挂载到当前启用的学校根节点；专业须填院系编码，班级须填专业编码。',
+      '同文件内可混合导入多级节点，系统按 SCHOOL → DEPARTMENT → MAJOR → CLASS 顺序自动创建，已存在编码会自动跳过。',
+    ],
+    columns: [
+      { key: 'code', label: '组织编码' },
+      { key: 'name', label: '组织名称' },
+      { key: 'type', label: '组织类型' },
+      { key: 'parentCode', label: '上级编码' },
+      { key: 'gradeYear', label: '入学年份' },
+      { key: 'sortOrder', label: '排序' },
+    ],
+  },
+  PERSONNEL_ROSTER: {
+    pageTitle: '批量导入教师与工作人员',
+    pageDescription:
+      '统一导入教师、辅导员与工作人员档案并自动创建登录账号；仅教师授予 TEACHER 角色。',
+    backLabel: '返回教职工档案',
+    templateFilename: 'personnel-roster-template',
+    tips: [
+      '“人员类型”必填：教师 / 辅导员 / 工作人员；仅“教师”会授予 TEACHER 角色并建立教师档案。',
+      '“组织编码”须填写启用状态的学校、院系或专业编码（不能填写班级编码）。',
+      '已存在工号会在预览阶段标记为“已存在”并自动跳过，不会重复创建。',
+    ],
+    columns: [
+      { key: 'employeeNo', label: '工号' },
+      { key: 'name', label: '姓名' },
+      { key: 'kind', label: '人员类型' },
+      { key: 'organizationCode', label: '组织编码' },
+      { key: 'positionName', label: '岗位' },
+      { key: 'teacherNo', label: '教师工号' },
+      { key: 'title', label: '职称' },
+    ],
+  },
+  STUDENT_ROSTER: {
+    pageTitle: '批量导入学生花名册',
+    pageDescription:
+      '批量建立学生档案并生成激活码，学校管理员可导入全部学院，学院管理员仅可导入本学院学生。',
+    backLabel: '返回学生档案',
+    templateFilename: 'student-roster-template',
+    tips: [
+      '邮箱必填：学生注册账号时必须使用与档案完全一致的邮箱。',
+      '激活码留空时由系统自动生成，导入完成后可在学生档案页批量发送激活码邮件。',
+      '班级编码可留空，学生支持先建档后分班；已存在学号会自动标记跳过。',
+    ],
+    columns: [
+      { key: 'studentNo', label: '学号' },
+      { key: 'name', label: '姓名' },
+      { key: 'email', label: '邮箱' },
+      { key: 'classCode', label: '班级编码' },
+      { key: 'organizationCode', label: '学院编码' },
+      { key: 'enrollmentYear', label: '入学年份' },
+    ],
+  },
+}
+
+const ROW_STATUS_LABEL: Record<ImportRowItem['status'], string> = {
+  VALID: '可导入',
+  EXISTING: '已存在',
+  INVALID: '异常',
+}
+
+const ROW_STATUS_TONE: Record<ImportRowItem['status'], StatusTone> = {
+  VALID: 'success',
+  EXISTING: 'info',
+  INVALID: 'danger',
+}
+
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
+const ACCEPTED_EXTENSIONS = ['.xlsx', '.csv']
+const PAGE_SIZE = 20
+
+type WizardStep = 1 | 2 | 3 | 4
+type RowTab = 'ALL' | ImportRowItem['status']
+
+const steps: Array<{ step: WizardStep; title: string }> = [
+  { step: 1, title: '上传文件' },
+  { step: 2, title: '解析校验' },
+  { step: 3, title: '数据预览' },
+  { step: 4, title: '确认导入' },
+]
+
+const props = defineProps<{
+  type: WorkbenchImportType
+  organizationUnitId?: string
+}>()
+
+const emit = defineEmits<{
+  back: []
+  completed: [result: { insertedRows: number; skippedRows: number }]
+}>()
+
+const preset = computed(() => PRESETS[props.type])
+
+const currentStep = ref<WizardStep>(1)
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const selectedFile = ref<File | null>(null)
+const dragActive = ref(false)
+
+const uploading = ref(false)
+const uploadProgress = ref(0)
+const confirming = ref(false)
+const cancelling = ref(false)
+const downloadingTemplate = ref<'xlsx' | 'csv' | null>(null)
+const downloadingReport = ref(false)
+
+const job = ref<ImportJobItem | null>(null)
+const rows = ref<ImportRowItem[]>([])
+const rowsTotal = ref(0)
+const rowsPage = ref(1)
+const rowsLoading = ref(false)
+const activeRowTab = ref<RowTab>('ALL')
+const confirmResult = ref<{ insertedRows: number; skippedRows: number } | null>(null)
+
+let progressTimer: ReturnType<typeof setInterval> | undefined
+
+function stopProgressTimer(): void {
+  if (progressTimer !== undefined) {
+    clearInterval(progressTimer)
+    progressTimer = undefined
+  }
+}
+
+onBeforeUnmount(stopProgressTimer)
+
+const fileSizeWarning = computed(() =>
+  selectedFile.value ? selectedFile.value.size > MAX_FILE_SIZE_BYTES : false,
+)
+
+const totalPages = computed(() => Math.max(1, Math.ceil(rowsTotal.value / PAGE_SIZE)))
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function handleDownloadTemplate(format: 'xlsx' | 'csv'): Promise<void> {
+  if (downloadingTemplate.value) return
+
+  downloadingTemplate.value = format
+
+  try {
+    const blob = await importCenterApi.downloadImportTemplate(props.type, format)
+
+    triggerBlobDownload(blob, `${preset.value.templateFilename}.${format}`)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '模板下载失败')
+  } finally {
+    downloadingTemplate.value = null
+  }
+}
+
+function isAcceptedFile(file: File): boolean {
+  const name = file.name.toLowerCase()
+
+  return ACCEPTED_EXTENSIONS.some((ext) => name.endsWith(ext))
+}
+
+function pickFile(file: File | null | undefined): void {
+  if (!file) return
+
+  if (!isAcceptedFile(file)) {
+    toast.error('仅支持 .xlsx 或 .csv 格式的文件')
+    return
+  }
+
+  selectedFile.value = file
+}
+
+function handleFileInputChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+
+  pickFile(input.files?.[0])
+}
+
+function handleDrop(event: DragEvent): void {
+  dragActive.value = false
+  pickFile(event.dataTransfer?.files?.[0])
+}
+
+async function loadRows(targetPage = 1): Promise<void> {
+  if (!job.value) return
+
+  rowsLoading.value = true
+
+  try {
+    const result = await importCenterApi.listImportRows(job.value.id, {
+      page: targetPage,
+      pageSize: PAGE_SIZE,
+      status: activeRowTab.value === 'ALL' ? undefined : activeRowTab.value,
+    })
+
+    rows.value = result.list
+    rowsTotal.value = result.total
+    rowsPage.value = result.page
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '加载预览明细失败')
+  } finally {
+    rowsLoading.value = false
+  }
+}
+
+async function handleStartPreview(): Promise<void> {
+  if (!selectedFile.value || uploading.value) return
+
+  uploading.value = true
+  uploadProgress.value = 15
+  currentStep.value = 2
+
+  stopProgressTimer()
+  progressTimer = setInterval(() => {
+    if (uploadProgress.value < 88) {
+      uploadProgress.value = Math.min(88, uploadProgress.value + 12)
+    }
+  }, 180)
+
+  try {
+    const res = await importCenterApi.previewImport({
+      type: props.type,
+      organizationUnitId: props.organizationUnitId,
+      file: selectedFile.value,
+    })
+
+    stopProgressTimer()
+    uploadProgress.value = 100
+    job.value = res.job
+    activeRowTab.value = 'ALL'
+    currentStep.value = 3
+    await loadRows(1)
+  } catch (error) {
+    stopProgressTimer()
+    currentStep.value = 1
+    toast.error(error instanceof Error ? error.message : '文件解析校验失败')
+  } finally {
+    uploading.value = false
+  }
+}
+
+function handleTabChange(tab: string | number): void {
+  activeRowTab.value = String(tab) as RowTab
+  void loadRows(1)
+}
+
+function resetWizard(): void {
+  stopProgressTimer()
+  currentStep.value = 1
+  selectedFile.value = null
+  dragActive.value = false
+  uploading.value = false
+  uploadProgress.value = 0
+  confirming.value = false
+  job.value = null
+  rows.value = []
+  rowsTotal.value = 0
+  rowsPage.value = 1
+  activeRowTab.value = 'ALL'
+  confirmResult.value = null
+  if (fileInputRef.value) fileInputRef.value.value = ''
+}
+
+async function handleCancelAndReset(): Promise<void> {
+  if (cancelling.value) return
+
+  if (job.value && job.value.status === 'PREVIEWED') {
+    cancelling.value = true
+    await importCenterApi.cancelImport(job.value.id).catch(() => undefined)
+    cancelling.value = false
+  }
+
+  resetWizard()
+}
+
+async function handleDownloadErrorReport(): Promise<void> {
+  if (!job.value || downloadingReport.value) return
+
+  downloadingReport.value = true
+
+  try {
+    const blob = await importCenterApi.downloadImportErrorReport(job.value.id)
+
+    triggerBlobDownload(blob, `import-errors-${job.value.id}.csv`)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '错误报告下载失败')
+  } finally {
+    downloadingReport.value = false
+  }
+}
+
+async function handleConfirm(): Promise<void> {
+  if (!job.value || confirming.value || job.value.validRows === 0) return
+
+  confirming.value = true
+
+  try {
+    const res = await importCenterApi.confirmImport(job.value.id)
+
+    job.value = res.job
+    confirmResult.value = {
+      insertedRows: res.insertedRows,
+      skippedRows: res.skippedRows,
+    }
+    currentStep.value = 4
+    toast.success(`导入完成：成功写入 ${res.insertedRows} 条`)
+    emit('completed', confirmResult.value)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '确认导入失败')
+  } finally {
+    confirming.value = false
+  }
+}
+
+function formatCellValue(data: Record<string, unknown>, key: string): string {
+  const val = data[key]
+
+  if (val === null || val === undefined || val === '') return '—'
+
+  return String(val)
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+</script>
+
+<template>
+  <BasicPage :title="preset.pageTitle" :description="preset.pageDescription">
+    <template #actions>
+      <Button variant="outline" @click="emit('back')">
+        <ArrowLeftIcon />
+        {{ preset.backLabel }}
+      </Button>
+    </template>
+
+    <div class="flex flex-col gap-6">
+      <!-- 步骤条 -->
+      <Card>
+        <CardContent class="py-5">
+          <Stepper :model-value="currentStep" class="w-full">
+            <StepperItem
+              v-for="(item, idx) in steps"
+              :key="item.step"
+              :step="item.step"
+              class="relative flex w-full flex-col items-center justify-center"
+            >
+              <StepperTrigger disabled class="flex flex-col items-center gap-1.5">
+                <StepperIndicator>{{ item.step }}</StepperIndicator>
+                <StepperTitle class="text-xs font-medium sm:text-sm">{{ item.title }}</StepperTitle>
+              </StepperTrigger>
+              <StepperSeparator
+                v-if="idx < steps.length - 1"
+                class="absolute top-4 right-[calc(-50%+18px)] left-[calc(50%+18px)]"
+              />
+            </StepperItem>
+          </Stepper>
+        </CardContent>
+      </Card>
+
+      <!-- Step 1: 上传文件 -->
+      <Card v-if="currentStep === 1">
+        <CardHeader>
+          <CardTitle>上传导入文件</CardTitle>
+          <CardDescription>请先下载标准模板并按规范填写，确认无误后上传校验。</CardDescription>
+        </CardHeader>
+        <CardContent class="flex flex-col gap-5">
+          <div
+            class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-4"
+          >
+            <div>
+              <p class="text-sm font-medium">标准导入模板</p>
+              <p class="text-xs text-muted-foreground">
+                请保留第一行表头名称，建议优先使用 Excel 模板（含填写说明页）。
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="downloadingTemplate !== null"
+                @click="handleDownloadTemplate('xlsx')"
+              >
+                <Spinner v-if="downloadingTemplate === 'xlsx'" class="size-3.5" />
+                <DownloadIcon v-else class="size-3.5" />
+                Excel 模板 (.xlsx)
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="downloadingTemplate !== null"
+                @click="handleDownloadTemplate('csv')"
+              >
+                <Spinner v-if="downloadingTemplate === 'csv'" class="size-3.5" />
+                <DownloadIcon v-else class="size-3.5" />
+                CSV 模板 (.csv)
+              </Button>
+            </div>
+          </div>
+
+          <Alert>
+            <TriangleAlertIcon class="size-4" />
+            <AlertTitle class="text-sm">填写规范与校验规则</AlertTitle>
+            <AlertDescription>
+              <ul class="mt-1.5 list-disc space-y-1 pl-4 text-xs">
+                <li v-for="(tip, idx) in preset.tips" :key="idx">{{ tip }}</li>
+              </ul>
+            </AlertDescription>
+          </Alert>
+
+          <div
+            class="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-10 text-center transition-colors"
+            :class="
+              dragActive
+                ? 'border-primary bg-primary/5'
+                : 'border-muted-foreground/25 hover:border-primary/50 hover:bg-muted/30'
+            "
+            @click="fileInputRef?.click()"
+            @dragover.prevent="dragActive = true"
+            @dragleave.prevent="dragActive = false"
+            @drop.prevent="handleDrop"
+          >
+            <input
+              ref="fileInputRef"
+              type="file"
+              accept=".xlsx,.csv"
+              class="hidden"
+              @change="handleFileInputChange"
+            />
+            <div class="flex size-12 items-center justify-center rounded-full bg-muted">
+              <UploadIcon class="size-6 text-muted-foreground" />
+            </div>
+            <div>
+              <p class="text-sm font-medium">点击选择或拖拽文件到此处上传</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                支持 .xlsx、.csv 格式，单文件不超过 5 MB
+              </p>
+            </div>
+          </div>
+
+          <div
+            v-if="selectedFile"
+            class="flex items-center justify-between rounded-lg border bg-card p-3.5 text-sm"
+          >
+            <div class="flex items-center gap-3 overflow-hidden">
+              <FileSpreadsheetIcon class="size-5 shrink-0 text-emerald-600" />
+              <div class="min-w-0">
+                <p class="truncate font-medium">{{ selectedFile.name }}</p>
+                <p class="text-xs text-muted-foreground">{{ formatFileSize(selectedFile.size) }}</p>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="移除文件"
+              @click="
+                () => {
+                  selectedFile = null
+                  if (fileInputRef) fileInputRef.value = ''
+                }
+              "
+            >
+              <XIcon class="size-4" />
+            </Button>
+          </div>
+
+          <Alert v-if="fileSizeWarning" variant="destructive">
+            <TriangleAlertIcon class="size-4" />
+            <AlertDescription class="text-xs">
+              文件体积超过 5 MB 限制，上传后可能会被服务端拒绝。
+            </AlertDescription>
+          </Alert>
+
+          <Separator />
+
+          <div class="flex items-center justify-end gap-3">
+            <Button variant="outline" @click="emit('back')">取消</Button>
+            <Button :disabled="!selectedFile || uploading" @click="handleStartPreview">
+              下一步：解析校验
+              <ArrowRightIcon class="size-4" />
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <!-- Step 2: 解析校验中 -->
+      <Card v-else-if="currentStep === 2">
+        <CardContent class="flex flex-col items-center justify-center gap-4 py-14">
+          <Spinner class="size-8 text-primary" />
+          <div class="text-center">
+            <p class="text-base font-medium">正在解析并校验数据...</p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              系统正在逐行核对字段格式、关联编码与重复记录，不会写入正式业务表。
+            </p>
+          </div>
+          <Progress :model-value="uploadProgress" class="w-full max-w-md" />
+        </CardContent>
+      </Card>
+
+      <!-- Step 3: 全宽数据预览 -->
+      <template v-else-if="currentStep === 3 && job">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Card>
+            <CardContent class="pt-5">
+              <p class="text-xs text-muted-foreground">总数据行</p>
+              <p class="mt-1 text-2xl font-semibold tabular-nums">{{ job.totalRows }}</p>
+            </CardContent>
+          </Card>
+          <Card class="border-emerald-500/20 bg-emerald-500/5">
+            <CardContent class="pt-5">
+              <p class="text-xs text-emerald-700 dark:text-emerald-400">可导入</p>
+              <p
+                class="mt-1 text-2xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
+              >
+                {{ job.validRows }}
+              </p>
+            </CardContent>
+          </Card>
+          <Card class="border-sky-500/20 bg-sky-500/5">
+            <CardContent class="pt-5">
+              <p class="text-xs text-sky-700 dark:text-sky-400">已存在（跳过）</p>
+              <p class="mt-1 text-2xl font-semibold text-sky-700 tabular-nums dark:text-sky-400">
+                {{ job.existingRows }}
+              </p>
+            </CardContent>
+          </Card>
+          <Card class="border-destructive/20 bg-destructive/5">
+            <CardContent class="pt-5">
+              <p class="text-xs text-destructive">异常行</p>
+              <p class="mt-1 text-2xl font-semibold text-destructive tabular-nums">
+                {{ job.invalidRows }}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Alert v-if="job.status === 'FAILED' && job.errorMessage" variant="destructive">
+          <TriangleAlertIcon class="size-4" />
+          <AlertTitle class="text-sm">文件解析失败</AlertTitle>
+          <AlertDescription class="text-xs">{{ job.errorMessage }}</AlertDescription>
+        </Alert>
+
+        <Card>
+          <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>数据预览与校验明细</CardTitle>
+              <CardDescription
+                >文件：{{ job.fileName }}，仅“可导入”行会在确认后写入系统。</CardDescription
+              >
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                v-if="job.invalidRows > 0"
+                variant="outline"
+                size="sm"
+                :disabled="downloadingReport"
+                @click="handleDownloadErrorReport"
+              >
+                <Spinner v-if="downloadingReport" class="size-3.5" />
+                <DownloadIcon v-else class="size-3.5" />
+                下载错误报告 (.csv)
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="rowsLoading"
+                @click="loadRows(rowsPage)"
+              >
+                <RefreshCwIcon class="size-3.5" />
+                刷新预览
+              </Button>
+            </div>
+          </CardHeader>
+
+          <CardContent class="flex flex-col gap-4">
+            <Tabs :model-value="activeRowTab" @update:model-value="handleTabChange">
+              <TabsList>
+                <TabsTrigger value="ALL">全部 ({{ job.totalRows }})</TabsTrigger>
+                <TabsTrigger value="VALID">可导入 ({{ job.validRows }})</TabsTrigger>
+                <TabsTrigger value="EXISTING">已存在 ({{ job.existingRows }})</TabsTrigger>
+                <TabsTrigger value="INVALID">异常 ({{ job.invalidRows }})</TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            <div class="rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead class="w-16">行号</TableHead>
+                    <TableHead class="w-24">状态</TableHead>
+                    <TableHead v-for="col in preset.columns" :key="col.key">
+                      {{ col.label }}
+                    </TableHead>
+                    <TableHead>校验说明</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow v-if="rowsLoading">
+                    <TableCell
+                      :colspan="preset.columns.length + 3"
+                      class="h-28 text-center text-muted-foreground"
+                    >
+                      正在加载预览数据...
+                    </TableCell>
+                  </TableRow>
+                  <TableRow v-else-if="rows.length === 0">
+                    <TableCell
+                      :colspan="preset.columns.length + 3"
+                      class="h-28 text-center text-muted-foreground"
+                    >
+                      当前筛选条件下没有数据
+                    </TableCell>
+                  </TableRow>
+                  <TableRow v-for="row in rows" v-else :key="row.id">
+                    <TableCell class="font-mono text-xs text-muted-foreground">
+                      {{ row.rowNumber }}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        :label="ROW_STATUS_LABEL[row.status]"
+                        :tone="ROW_STATUS_TONE[row.status]"
+                        size="sm"
+                      />
+                    </TableCell>
+                    <TableCell
+                      v-for="col in preset.columns"
+                      :key="col.key"
+                      class="max-w-[180px] truncate text-sm"
+                    >
+                      {{ formatCellValue(row.data, col.key) }}
+                    </TableCell>
+                    <TableCell class="max-w-[280px] text-xs">
+                      <span
+                        v-if="row.errorMessage"
+                        :class="
+                          row.status === 'INVALID' ? 'text-destructive' : 'text-muted-foreground'
+                        "
+                      >
+                        {{ row.errorMessage }}
+                      </span>
+                      <span v-else class="text-muted-foreground">{{ orPlaceholder(null) }}</span>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+
+            <div
+              v-if="rowsTotal > PAGE_SIZE"
+              class="flex items-center justify-between text-xs text-muted-foreground"
+            >
+              <span>共 {{ rowsTotal }} 条，第 {{ rowsPage }} / {{ totalPages }} 页</span>
+              <div class="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="rowsPage <= 1 || rowsLoading"
+                  @click="loadRows(rowsPage - 1)"
+                >
+                  上一页
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="rowsPage >= totalPages || rowsLoading"
+                  @click="loadRows(rowsPage + 1)"
+                >
+                  下一页
+                </Button>
+              </div>
+            </div>
+
+            <Separator />
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <Button
+                variant="outline"
+                :disabled="confirming || cancelling"
+                @click="handleCancelAndReset"
+              >
+                重新上传
+              </Button>
+              <Button
+                :disabled="confirming || job.status !== 'PREVIEWED' || job.validRows === 0"
+                @click="handleConfirm"
+              >
+                <Spinner v-if="confirming" class="size-4" />
+                {{ confirming ? '正在写入...' : `确认导入 (${job.validRows} 条)` }}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </template>
+
+      <!-- Step 4: 确认导入结果 -->
+      <Card v-else-if="currentStep === 4 && confirmResult">
+        <CardContent class="flex flex-col items-center justify-center gap-4 py-14 text-center">
+          <div
+            class="flex size-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600"
+          >
+            <CheckCircle2Icon class="size-8" />
+          </div>
+          <div>
+            <h3 class="text-xl font-semibold">导入完成</h3>
+            <p class="mt-1.5 text-sm text-muted-foreground">
+              成功写入
+              <strong class="text-foreground">{{ confirmResult.insertedRows }}</strong> 条记录，
+              跳过 <strong class="text-foreground">{{ confirmResult.skippedRows }}</strong> 条记录。
+            </p>
+          </div>
+          <div class="mt-2 flex flex-wrap items-center justify-center gap-3">
+            <Button variant="outline" @click="resetWizard">继续导入</Button>
+            <slot name="result-actions" />
+            <Button @click="emit('back')">{{ preset.backLabel }}</Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  </BasicPage>
+</template>

@@ -85,6 +85,8 @@ export class ImportCenterService {
     }
 
     const permissionByType: Partial<Record<ImportType, string>> = {
+      ORGANIZATION_UNIT: PermissionCode.ORGANIZATION_CREATE,
+      PERSONNEL_ROSTER: PermissionCode.PERSONNEL_PROFILE_CREATE,
       STUDENT_ROSTER: PermissionCode.STUDENT_PROFILE_CREATE,
       COUNSELOR_CLASS_ASSIGNMENT: PermissionCode.COUNSELOR_ASSIGN,
       ROLE_ASSIGNMENT: PermissionCode.ROLE_ASSIGNMENT_ASSIGN,

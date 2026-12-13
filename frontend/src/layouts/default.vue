@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBreadcrumb from '@/components/app-breadcrumb.vue'
 import AppSidebar from '@/components/app-sidebar/index.vue'
 import CommandMenuPanel from '@/components/command-menu-panel/index.vue'
 import ThemePopover from '@/components/custom-theme/theme-popover.vue'
@@ -27,10 +28,11 @@ const { contentLayout } = storeToRefs(themeStore)
         class="flex items-center gap-3 sm:gap-4 h-14 p-4 shrink-0 transition-[width,height] ease-linear border-b sticky top-0 z-40 bg-background"
       >
         <SidebarTrigger class="-ml-1" />
-        <Separator orientation="vertical" />
-        <CommandMenuPanel />
+        <Separator orientation="vertical" class="h-4" />
+        <AppBreadcrumb />
         <div class="flex-1" />
         <div class="ml-auto flex items-center space-x-2">
+          <CommandMenuPanel />
           <LanguageChange />
           <ToggleMode />
           <ThemePopover />

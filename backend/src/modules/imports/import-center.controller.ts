@@ -26,6 +26,7 @@ import { RequirePermissions } from '../rbac/authorization/require-permissions.de
 import { ImportCenterService } from './import-center.service.js'
 
 const importTypeSchema = z.enum([
+  'ORGANIZATION_UNIT',
   'STUDENT_ROSTER',
   'PERSONNEL_ROSTER',
   'SUPERVISION_ASSIGNMENT',

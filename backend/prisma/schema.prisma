@@ -148,6 +148,7 @@ enum BatchStudentStatus {
 
 /// 导入任务类型；统一导入中心共用同一份任务/行基础设施，新增场景只加枚举值
 enum ImportType {
+  ORGANIZATION_UNIT
   STUDENT_BATCH_ROSTER
   STUDENT_ROSTER
   PERSONNEL_ROSTER
