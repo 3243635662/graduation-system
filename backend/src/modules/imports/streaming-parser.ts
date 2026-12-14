@@ -134,6 +134,14 @@ function buildRosterRow(
 // 跨 chunk 的 RFC 4180 增量状态机
 // ---------------------------------------------------------------------------
 
+/** fatal TextDecoder 解码失败时抛出，由调用方转换成 ENCODING_INVALID */
+class CsvEncodingError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CsvEncodingError'
+  }
+}
+
 /**
  * 逐 chunk 解码并解析 CSV。
  *
