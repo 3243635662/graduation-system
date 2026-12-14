@@ -554,8 +554,11 @@ function handleView(node: OrganizationFlatNode): void {
         "
       >
         <!-- 树视图 -->
-        <Card v-if="viewMode === 'tree'" class="h-fit">
-          <CardHeader class="pb-3">
+        <Card
+          v-if="viewMode === 'tree'"
+          class="flex h-fit min-h-0 flex-col lg:max-h-[calc(100vh-11rem)]"
+        >
+          <CardHeader class="shrink-0 pb-3">
             <div class="flex items-center justify-between gap-2">
               <div>
                 <CardTitle class="text-base">组织架构</CardTitle>
@@ -580,7 +583,7 @@ function handleView(node: OrganizationFlatNode): void {
             </div>
           </CardHeader>
 
-          <CardContent class="p-0">
+          <CardContent class="min-h-0 flex-1 p-0">
             <div v-if="showTreeSkeleton" class="flex flex-col gap-2 px-4 pb-4">
               <Skeleton v-for="index in 6" :key="index" class="h-9 w-full" />
             </div>
@@ -605,7 +608,7 @@ function handleView(node: OrganizationFlatNode): void {
               </EmptyHeader>
             </Empty>
 
-            <ScrollArea v-else class="max-h-[64vh]">
+            <ScrollArea v-else class="h-[calc(100vh-21rem)]">
               <ul class="pb-2">
                 <OrganizationTreeNode
                   v-for="item in filteredTree"
@@ -620,69 +623,77 @@ function handleView(node: OrganizationFlatNode): void {
         </Card>
 
         <!-- 表格视图 -->
-        <DataTable
-          v-else
-          :columns="columns"
-          :rows="tableRows"
-          :loading="loading"
-          :error="error"
-          :total="pagination.total"
-          :page="pagination.page"
-          :page-size="pageSize"
-          clickable
-          empty-title="没有匹配的组织节点"
-          :empty-description="
-            hasActiveFilters ? '调整搜索或筛选条件后重试。' : '当前账号没有可查看的组织节点。'
-          "
-          @update:page="page = $event"
-          @update:page-size="handlePageSize"
-          @row-click="handleRowClick"
-        >
-          <template #cell-name="{ row }">
-            <HighlightText :text="row.name" :keyword="keyword" class="font-medium" />
-          </template>
+        <div v-else class="min-h-0 lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto">
+          <DataTable
+            :columns="columns"
+            :rows="tableRows"
+            :loading="loading"
+            :error="error"
+            :total="pagination.total"
+            :page="pagination.page"
+            :page-size="pageSize"
+            clickable
+            empty-title="没有匹配的组织节点"
+            :empty-description="
+              hasActiveFilters ? '调整搜索或筛选条件后重试。' : '当前账号没有可查看的组织节点。'
+            "
+            @update:page="page = $event"
+            @update:page-size="handlePageSize"
+            @row-click="handleRowClick"
+          >
+            <template #cell-name="{ row }">
+              <HighlightText :text="row.name" :keyword="keyword" class="font-medium" />
+            </template>
 
-          <template #cell-code="{ row }">
-            <HighlightText :text="row.code" :keyword="keyword" class="font-mono text-xs" />
-          </template>
+            <template #cell-code="{ row }">
+              <HighlightText :text="row.code" :keyword="keyword" class="font-mono text-xs" />
+            </template>
 
-          <template #cell-type="{ row }">
-            <OrganizationTypeBadge :type="row.type" />
-          </template>
+            <template #cell-type="{ row }">
+              <OrganizationTypeBadge :type="row.type" />
+            </template>
 
-          <template #cell-gradeYear="{ row }">
-            <span
-              class="tabular-nums"
-              :class="row.type === 'CLASS' && row.gradeYear !== null ? '' : 'text-muted-foreground'"
-            >
-              {{ formatGradeYear(row) }}
-            </span>
-          </template>
+            <template #cell-gradeYear="{ row }">
+              <span
+                class="tabular-nums"
+                :class="
+                  row.type === 'CLASS' && row.gradeYear !== null ? '' : 'text-muted-foreground'
+                "
+              >
+                {{ formatGradeYear(row) }}
+              </span>
+            </template>
 
-          <template #cell-path="{ row }">
-            <span class="text-xs text-muted-foreground">{{ row.path }}</span>
-          </template>
+            <template #cell-path="{ row }">
+              <span class="text-xs text-muted-foreground">{{ row.path }}</span>
+            </template>
 
-          <template #cell-status="{ row }">
-            <OrganizationStatusBadge :status="row.status" />
-          </template>
+            <template #cell-status="{ row }">
+              <OrganizationStatusBadge :status="row.status" />
+            </template>
 
-          <template #cell-actions="{ row }">
-            <div class="flex justify-end" @click.stop>
-              <OrganizationActionsMenu
-                :node="row"
-                :can-create-child="canCreateChildOf(row)"
-                @view="handleView"
-                @edit="editNode"
-                @create="createChildOf"
-                @toggle-status="handleToggleStatus"
-              />
-            </div>
-          </template>
-        </DataTable>
+            <template #cell-actions="{ row }">
+              <div class="flex justify-end" @click.stop>
+                <OrganizationActionsMenu
+                  :node="row"
+                  :can-create-child="canCreateChildOf(row)"
+                  @view="handleView"
+                  @edit="editNode"
+                  @create="createChildOf"
+                  @toggle-status="handleToggleStatus"
+                />
+              </div>
+            </template>
+          </DataTable>
+        </div>
 
         <!-- 详情 / 编辑 -->
         <OrganizationDetailPanel
+          :class="
+            viewMode === 'tree'
+              ? 'lg:sticky lg:top-4 lg:max-h-[calc(100vh-11rem)] lg:self-start lg:overflow-y-auto'
+              : 'xl:sticky xl:top-4 xl:max-h-[calc(100vh-11rem)] xl:self-start xl:overflow-y-auto'
+          "
           :node="selectedNode"
           :path-nodes="selectedPathNodes"
           :parent-name="parentName"

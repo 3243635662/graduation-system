@@ -1,7 +1,5 @@
 import type { Readable } from 'node:stream'
 
-import ExcelJS, { type Row } from 'exceljs'
-
 import type {
   GenericParsedFile,
   GenericParsedRow,
@@ -25,18 +23,10 @@ interface RosterCellText {
   isFormula: boolean
 }
 
-interface StreamWorksheet extends AsyncIterable<Row> {
-  readonly name: string
-}
-
 type CsvRowSink = (cells: string[], physicalRowNumber: number) => 'stop' | void
 
 function fileIssue(code: string, message: string, rowNumber: number | null = null): ParseIssue {
   return { code, message, rowNumber }
-}
-
-function worksheetName(sheet: ExcelJS.stream.xlsx.WorksheetReader): string {
-  return (sheet as unknown as StreamWorksheet).name ?? ''
 }
 
 // ---------------------------------------------------------------------------
@@ -51,59 +41,6 @@ function emptyNormalized(): ParsedRosterRow['normalized'] {
     majorCode: null,
     classCode: null,
   }
-}
-
-/**
- * 与 spreadsheet.parser.ts 的 readCell 等价。
- *
- * 公式只识别不执行，并且优先于 result：只要 value 对象带有
- * `formula` / `sharedFormula` 键，立即判定为公式单元格。
- */
-function readRosterValue(value: unknown): RosterCellText {
-  if (value === null || value === undefined) {
-    return { text: '', isNumber: false, isFormula: false }
-  }
-  if (typeof value === 'string') return { text: value, isNumber: false, isFormula: false }
-  if (typeof value === 'number') return { text: String(value), isNumber: true, isFormula: false }
-  if (typeof value === 'boolean') return { text: String(value), isNumber: false, isFormula: false }
-  if (value instanceof Date) return { text: value.toISOString(), isNumber: false, isFormula: false }
-
-  if (typeof value === 'object') {
-    const record = value as Record<string, unknown>
-
-    if ('formula' in record || 'sharedFormula' in record) {
-      return { text: '', isNumber: false, isFormula: true }
-    }
-
-    if (Array.isArray(record['richText'])) {
-      const parts = (record['richText'] as Array<{ text?: unknown }>).map((part) =>
-        typeof part.text === 'string' ? part.text : '',
-      )
-      return { text: parts.join(''), isNumber: false, isFormula: false }
-    }
-
-    if (typeof record['text'] === 'string') {
-      return { text: record['text'], isNumber: false, isFormula: false }
-    }
-
-    if (typeof record['result'] === 'string' || typeof record['result'] === 'number') {
-      return { text: String(record['result']), isNumber: false, isFormula: false }
-    }
-  }
-
-  return { text: '', isNumber: false, isFormula: false }
-}
-
-/** 读取流式 row 的单元格；只读取到 maxColumns + 1，足以判断列数超限 */
-function readRosterRow(row: Row, maxColumns: number): RosterCellText[] {
-  const count = Math.min(row.cellCount, maxColumns + 1)
-  const cells: RosterCellText[] = []
-
-  for (let column = 1; column <= count; column += 1) {
-    cells.push(readRosterValue(row.getCell(column).value))
-  }
-
-  return cells
 }
 
 function resolveRosterHeaderMap(headerCells: RosterCellText[]): {
@@ -192,12 +129,6 @@ function buildRosterRow(
 
   return { rowNumber, sheetName, raw, normalized, parseError }
 }
-
-function isEmptyRosterRow(cells: RosterCellText[]): boolean {
-  return cells.every((cell) => cell.text.trim() === '')
-}
-
-class CsvEncodingError extends Error {}
 
 // ---------------------------------------------------------------------------
 // 跨 chunk 的 RFC 4180 增量状态机
@@ -440,144 +371,17 @@ async function parseRosterCsvStream(
   return { sheetNames: [], rows, issues }
 }
 
-async function parseRosterXlsxStream(
-  stream: Readable,
-  limits: RosterImportLimits,
-): Promise<ParsedRoster> {
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(stream, {})
-
-  let sheetNames: string[] = []
-  let headerIssue: ParseIssue | null = null
-  let columnIssue: ParseIssue | null = null
-  let rowLimitReported = false
-  const rows: ParsedRosterRow[] = []
-  const issues: ParseIssue[] = []
-
-  try {
-    for await (const sheet of reader) {
-      const name = worksheetName(sheet)
-      sheetNames.push(name)
-
-      if (sheetNames.length !== 1) {
-        // 非首个工作表只需 drain；旧实现同样只解析第一个工作表的数据
-        for await (const row of sheet) void row
-        continue
-      }
-
-      let headerResolved = false
-      let headerMap = new Map<number, RosterColumnKey>()
-
-      for await (const row of sheet) {
-        if (row.cellCount > limits.maxColumns && columnIssue === null) {
-          columnIssue = fileIssue(
-            ROSTER_IMPORT_ERROR.COLUMN_LIMIT_EXCEEDED,
-            `列数超过上限 ${limits.maxColumns}`,
-            1,
-          )
-        }
-
-        const cells = readRosterRow(row, limits.maxColumns)
-
-        if (!headerResolved) {
-          headerResolved = true
-
-          if (row.number !== 1) {
-            const resolved = resolveRosterHeaderMap([])
-            if (resolved.issue !== null) headerIssue = resolved.issue
-            continue
-          }
-
-          if (cells.length > limits.maxColumns && columnIssue === null) {
-            columnIssue = fileIssue(
-              ROSTER_IMPORT_ERROR.COLUMN_LIMIT_EXCEEDED,
-              `列数超过上限 ${limits.maxColumns}`,
-              1,
-            )
-          }
-
-          const resolved = resolveRosterHeaderMap(cells)
-          headerMap = resolved.map
-          if (resolved.issue !== null) headerIssue = resolved.issue
-          continue
-        }
-
-        if (headerIssue !== null) continue
-        if (isEmptyRosterRow(cells)) continue
-
-        if (rows.length >= limits.maxRows) {
-          if (!rowLimitReported) {
-            issues.push(
-              fileIssue(
-                ROSTER_IMPORT_ERROR.ROW_LIMIT_EXCEEDED,
-                `数据行数超过上限 ${limits.maxRows}`,
-                row.number,
-              ),
-            )
-            rowLimitReported = true
-          }
-          continue
-        }
-
-        rows.push(buildRosterRow(cells, headerMap, row.number, name))
-      }
-
-      if (!headerResolved) {
-        const resolved = resolveRosterHeaderMap([])
-        if (resolved.issue !== null) headerIssue = resolved.issue
-      }
-    }
-  } catch {
-    return {
-      sheetNames: [],
-      rows: [],
-      issues: [fileIssue(ROSTER_IMPORT_ERROR.FILE_FORMAT_INVALID, '无法解析 xlsx 文件')],
-    }
-  }
-
-  if (sheetNames.length === 0) {
-    return {
-      sheetNames,
-      rows: [],
-      issues: [fileIssue(ROSTER_IMPORT_ERROR.FILE_FORMAT_INVALID, 'xlsx 不包含任何工作表')],
-    }
-  }
-
-  if (sheetNames.length > limits.maxSheets) {
-    return {
-      sheetNames,
-      rows: [],
-      issues: [
-        fileIssue(
-          ROSTER_IMPORT_ERROR.SHEET_COUNT_EXCEEDED,
-          `工作表数量超过上限 ${limits.maxSheets}`,
-        ),
-      ],
-    }
-  }
-
-  if (columnIssue !== null) return { sheetNames, rows: [], issues: [columnIssue] }
-  if (headerIssue !== null) return { sheetNames, rows: [], issues: [headerIssue] }
-
-  return { sheetNames, rows, issues }
-}
-
 export async function parseRosterSpreadsheetStream(
   stream: Readable,
   extension: string,
   limits: RosterImportLimits,
 ): Promise<ParsedRoster> {
   if (extension === 'csv') return parseRosterCsvStream(stream, limits)
-  if (extension === 'xlsx') return parseRosterXlsxStream(stream, limits)
 
   return {
     sheetNames: [],
     rows: [],
-    issues: [
-      fileIssue(
-        ROSTER_IMPORT_ERROR.FILE_FORMAT_INVALID,
-        `不支持的文件扩展名：${extension || '(无)'}`,
-      ),
-    ],
+    issues: [fileIssue(ROSTER_IMPORT_ERROR.FILE_FORMAT_INVALID, '流式解析仅支持 csv 文件')],
   }
 }
 
@@ -602,32 +406,6 @@ function buildGenericHeaderMap(
   }
 
   return headers.map((header) => map.get(normalizeGenericHeader(header)) ?? null)
-}
-
-function genericCellText(value: unknown): string {
-  if (value === null || value === undefined) return ''
-  if (typeof value === 'string') return value.trim()
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  if (value instanceof Date) return value.toISOString()
-
-  if (typeof value === 'object') {
-    const record = value as {
-      text?: unknown
-      result?: unknown
-      richText?: Array<{ text?: string }>
-    }
-
-    if (typeof record.text === 'string') return record.text.trim()
-    if (record.richText) {
-      return record.richText
-        .map((item) => item.text ?? '')
-        .join('')
-        .trim()
-    }
-    if ('result' in record) return genericCellText(record.result)
-  }
-
-  return ''
 }
 
 function buildGenericRow(
@@ -698,97 +476,6 @@ async function parseGenericCsvStream(
   return { sheetNames: [], rows, issues: recognized ? [] : [genericHeaderMismatch()] }
 }
 
-async function parseGenericXlsxStream(
-  stream: Readable,
-  columns: readonly ImportColumnDefinition[],
-  limits: RosterImportLimits,
-): Promise<GenericParsedFile> {
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(stream, {})
-  const sheetNames: string[] = []
-  const rows: GenericParsedRow[] = []
-  const maxDataRow = limits.maxRows + 1
-  let headerMismatch = false
-
-  for await (const sheet of reader) {
-    const name = worksheetName(sheet)
-    sheetNames.push(name)
-
-    if (sheetNames.length !== 1) {
-      for await (const row of sheet) void row
-      continue
-    }
-
-    let headerIndexes: Array<ImportColumnDefinition | null> = []
-    let headerSeen = false
-    let expectedRowNumber = 2
-    let lastRowNumber = 1
-
-    for await (const row of sheet) {
-      lastRowNumber = Math.max(lastRowNumber, row.number)
-
-      if (!headerSeen) {
-        headerSeen = true
-
-        if (row.number !== 1) {
-          headerIndexes = buildGenericHeaderMap([], columns)
-          headerMismatch = true
-          continue
-        }
-
-        const count = Math.min(row.cellCount, limits.maxColumns)
-        const headers: string[] = []
-        for (let column = 1; column <= count; column += 1) {
-          headers.push(genericCellText(row.getCell(column).value))
-        }
-
-        headerIndexes = buildGenericHeaderMap(headers, columns)
-        if (!headerIndexes.some((column) => column !== null)) headerMismatch = true
-        continue
-      }
-
-      if (row.number < 2) continue
-
-      while (expectedRowNumber < row.number && expectedRowNumber <= maxDataRow) {
-        rows.push(buildGenericRow(expectedRowNumber, name, [], headerIndexes, columns))
-        expectedRowNumber += 1
-      }
-
-      if (expectedRowNumber > maxDataRow) continue
-
-      const cells: string[] = []
-      for (let column = 1; column <= headerIndexes.length; column += 1) {
-        cells.push(genericCellText(row.getCell(column).value))
-      }
-
-      rows.push(buildGenericRow(row.number, name, cells, headerIndexes, columns))
-      expectedRowNumber = row.number + 1
-    }
-
-    if (!headerSeen) {
-      headerIndexes = buildGenericHeaderMap([], columns)
-      headerMismatch = true
-    }
-
-    const finalRow = Math.min(lastRowNumber, maxDataRow)
-    while (expectedRowNumber <= finalRow) {
-      rows.push(buildGenericRow(expectedRowNumber, name, [], headerIndexes, columns))
-      expectedRowNumber += 1
-    }
-  }
-
-  if (sheetNames.length === 0 || sheetNames[0] === undefined) {
-    return {
-      sheetNames: [],
-      rows: [],
-      issues: [fileIssue(ROSTER_IMPORT_ERROR.FILE_FORMAT_INVALID, '文件不包含任何工作表')],
-    }
-  }
-
-  if (headerMismatch) return { sheetNames, rows: [], issues: [genericHeaderMismatch()] }
-
-  return { sheetNames, rows, issues: [] }
-}
-
 export async function parseGenericSpreadsheetStream(
   stream: Readable,
   fileName: string,
@@ -798,11 +485,10 @@ export async function parseGenericSpreadsheetStream(
   const lower = fileName.toLowerCase()
 
   if (lower.endsWith('.csv')) return parseGenericCsvStream(stream, columns, limits)
-  if (lower.endsWith('.xlsx')) return parseGenericXlsxStream(stream, columns, limits)
 
   return {
     sheetNames: [],
     rows: [],
-    issues: [fileIssue(ROSTER_IMPORT_ERROR.FILE_FORMAT_INVALID, '仅支持 xlsx 或 csv 文件')],
+    issues: [fileIssue(ROSTER_IMPORT_ERROR.FILE_FORMAT_INVALID, '流式解析仅支持 csv 文件')],
   }
 }
