@@ -974,6 +974,8 @@ model ImportJob {
   id     String          @id @default(uuid()) @db.Char(36)
   type   ImportType
   status ImportJobStatus @default(PENDING)
+  /** 乐观锁版本：编辑预览行时 CAS 校验并递增 */
+  version Int @default(0)
 
   batchId String? @map("batch_id") @db.Char(36)
   fileId  String? @map("file_id") @db.Char(36)

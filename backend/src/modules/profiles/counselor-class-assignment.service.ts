@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
 
+import type { Prisma } from '../../../generated/prisma/client.js'
 import { effectiveRelationWhere } from '../../common/utils/effective-relation.util.js'
 import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
@@ -35,7 +36,7 @@ export class CounselorClassAssignmentService {
     private readonly actorPolicy: CoordinatorActorPolicy,
   ) {}
 
-  async assign(input: AssignCounselorInput, actorId: string) {
+  async assign(input: AssignCounselorInput, actorId: string, tx?: Prisma.TransactionClient) {
     const validFrom = input.validFrom ?? new Date()
     const validUntil = input.validUntil ?? null
 
@@ -51,13 +52,13 @@ export class CounselorClassAssignmentService {
       '只有学校或院系管理员可以维护辅导员分配',
     )
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      await lockClassRows(tx, [input.classId])
+    const writeAssignment = async (db: Prisma.TransactionClient) => {
+      await lockClassRows(db, [input.classId])
 
       // 新增资格前终止自然到期后残留的旧分配，避免之后被重新激活
-      await this.lifecycle.revokeIfIneligible(input.userId, input.classId, actorId, tx)
+      await this.lifecycle.revokeIfIneligible(input.userId, input.classId, actorId, db)
 
-      const existing = await tx.counselorClassAssignment.findMany({
+      const existing = await db.counselorClassAssignment.findMany({
         where: { userId: input.userId, classId: input.classId },
         select: { validFrom: true, validUntil: true, revokedAt: true },
       })
@@ -66,7 +67,7 @@ export class CounselorClassAssignmentService {
         throw new ConflictException('该时间段内已存在相同的辅导员分配')
       }
 
-      const assignment = await tx.counselorClassAssignment.create({
+      const assignment = await db.counselorClassAssignment.create({
         data: {
           userId: input.userId,
           classId: input.classId,
@@ -82,13 +83,17 @@ export class CounselorClassAssignmentService {
         input.classId,
         actorId,
         validFrom,
-        tx,
+        db,
       )
 
       return assignment
-    })
+    }
 
-    await this.lifecycle.invalidateMenus('coordinator.counselor.create')
+    const created = tx ? await writeAssignment(tx) : await this.prisma.$transaction(writeAssignment)
+
+    if (!tx) {
+      await this.lifecycle.invalidateMenus('coordinator.counselor.create')
+    }
 
     return created
   }

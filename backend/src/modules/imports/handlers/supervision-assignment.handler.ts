@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
 
-import type { ImportType } from '../../../../generated/prisma/client.js'
+import type { ImportType, Prisma } from '../../../../generated/prisma/client.js'
 import { PrismaService } from '../../../prisma/prisma.service.js'
 import { SupervisionService } from '../../profiles/supervision.service.js'
 import type { GenericParsedRow, ImportColumnDefinition } from '../generic-parser.js'
@@ -56,6 +56,11 @@ export class SupervisionAssignmentHandler implements ImportHandler {
     private readonly supervision: SupervisionService,
   ) {}
 
+  dedupeKey(row: GenericParsedRow): string | null {
+    const data = readRow(row)
+    return `${data.studentNo}:${data.teacherNo}`
+  }
+
   async validatePreview(
     rows: GenericParsedRow[],
     context: ImportPreviewContext,
@@ -76,16 +81,71 @@ export class SupervisionAssignmentHandler implements ImportHandler {
       entityId: null,
     })
 
+    // 整批预取：学生、教师档案，以及该批次内的参与记录与主指导关系
+    const parsedRows = rows.map(readRow)
+    const studentNos = [
+      ...new Set(parsedRows.map((item) => item.studentNo).filter((v): v is string => Boolean(v))),
+    ]
+    const teacherNos = [
+      ...new Set(parsedRows.map((item) => item.teacherNo).filter((v): v is string => Boolean(v))),
+    ]
+
+    const [students, teachers] = await Promise.all([
+      studentNos.length > 0
+        ? this.prisma.studentProfile.findMany({
+            where: { studentNo: { in: studentNos } },
+            select: { id: true, studentNo: true },
+          })
+        : Promise.resolve([]),
+      teacherNos.length > 0
+        ? this.prisma.teacherProfile.findMany({
+            where: { teacherNo: { in: teacherNos } },
+            select: { id: true, teacherNo: true },
+          })
+        : Promise.resolve([]),
+    ])
+
+    const studentIds = new Map(students.map((s) => [s.studentNo, s.id]))
+    const teacherIds = new Map(teachers.map((t) => [t.teacherNo, t.id]))
+    const involvedStudentIds = [...studentIds.values()]
+
+    const [batchStudents, primarySupervisions] = await Promise.all([
+      involvedStudentIds.length > 0
+        ? this.prisma.batchStudent.findMany({
+            where: {
+              batchId: context.batchId,
+              studentProfileId: { in: involvedStudentIds },
+            },
+            select: { studentProfileId: true },
+          })
+        : Promise.resolve([]),
+      involvedStudentIds.length > 0
+        ? this.prisma.supervisionAssignment.findMany({
+            where: {
+              batchId: context.batchId,
+              isPrimary: true,
+              studentProfileId: { in: involvedStudentIds },
+            },
+            select: { studentProfileId: true },
+          })
+        : Promise.resolve([]),
+    ])
+
+    const batchStudentIds = new Set(batchStudents.map((item) => item.studentProfileId))
+    const primaryStudentIds = new Set(primarySupervisions.map((item) => item.studentProfileId))
+
     const seen = new Set<string>()
     const verdicts: ImportRowVerdict[] = []
 
-    for (const row of rows) {
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]!
+
       if (row.parseError) {
         verdicts.push(invalid(row.parseError.code, row.parseError.message))
         continue
       }
 
-      const data = readRow(row)
+      const data = parsedRows[index]!
 
       if (!data.studentNo || !CODE.test(data.studentNo)) {
         verdicts.push(invalid('STUDENT_NO_INVALID', `第 ${row.rowNumber} 行学号格式非法`))
@@ -106,48 +166,26 @@ export class SupervisionAssignmentHandler implements ImportHandler {
 
       seen.add(key)
 
-      const student = await this.prisma.studentProfile.findUnique({
-        where: { studentNo: data.studentNo },
-        select: { id: true },
-      })
-      const teacher = await this.prisma.teacherProfile.findUnique({
-        where: { teacherNo: data.teacherNo },
-        select: { id: true },
-      })
+      const studentId = studentIds.get(data.studentNo)
 
-      if (!student) {
+      if (!studentId) {
         verdicts.push(invalid('STUDENT_NOT_FOUND', `第 ${row.rowNumber} 行学号未匹配到学生档案`))
         continue
       }
 
-      if (!teacher) {
+      if (!teacherIds.has(data.teacherNo)) {
         verdicts.push(
           invalid('TEACHER_NOT_FOUND', `第 ${row.rowNumber} 行教师工号未匹配到教师档案`),
         )
         continue
       }
 
-      const participation = await this.prisma.batchStudent.findUnique({
-        where: {
-          batchId_studentProfileId: {
-            batchId: context.batchId,
-            studentProfileId: student.id,
-          },
-        },
-        select: { id: true },
-      })
-
-      if (!participation) {
+      if (!batchStudentIds.has(studentId)) {
         verdicts.push(invalid('STUDENT_NOT_IN_BATCH', `第 ${row.rowNumber} 行学生未参与该批次`))
         continue
       }
 
-      const existing = await this.prisma.supervisionAssignment.findFirst({
-        where: { studentProfileId: student.id, batchId: context.batchId, isPrimary: true },
-        select: { id: true },
-      })
-
-      if (existing) {
+      if (primaryStudentIds.has(studentId)) {
         verdicts.push(
           invalid('PRIMARY_CONFLICT', `第 ${row.rowNumber} 行学生已有主指导教师，不会覆盖`),
         )
@@ -158,7 +196,7 @@ export class SupervisionAssignmentHandler implements ImportHandler {
         status: 'VALID',
         errorCode: null,
         errorMessage: null,
-        entityId: student.id,
+        entityId: studentId,
       })
     }
 
@@ -169,6 +207,7 @@ export class SupervisionAssignmentHandler implements ImportHandler {
     rows: GenericParsedRow[],
     verdicts: ImportRowVerdict[],
     context: ImportConfirmContext,
+    tx?: Prisma.TransactionClient,
   ): Promise<ImportConfirmResult> {
     if (!context.batchId) {
       return { insertedRows: 0, skippedRows: rows.length }
@@ -200,6 +239,7 @@ export class SupervisionAssignmentHandler implements ImportHandler {
           source: 'IMPORT',
         },
         context.actorUserId,
+        tx,
       )
 
       insertedRows += 1

@@ -56,6 +56,7 @@ function harness(handler: ImportHandler) {
       id: 'job-1',
       type: handler.type,
       status: 'PREVIEWED',
+      version: 0,
       batchId: null,
     })),
     listRows: vi.fn(async () => ({ list: [], total: 0, page: 1, pageSize: 50, pageCount: 0 })),
@@ -165,6 +166,7 @@ describe('ImportCenterService', () => {
     await service.editRows({
       jobId: 'job-1',
       actorUserId: 'actor-1',
+      version: 0,
       edits: [{ rowNumber: 2, values: { employeeNo: 'T002' } }],
     })
 

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
 
-import type { ImportType } from '../../../../generated/prisma/client.js'
+import type { ImportType, Prisma } from '../../../../generated/prisma/client.js'
 import { PrismaService } from '../../../prisma/prisma.service.js'
 import { CounselorClassAssignmentService } from '../../profiles/counselor-class-assignment.service.js'
 import type { GenericParsedRow, ImportColumnDefinition } from '../generic-parser.js'
@@ -76,6 +76,11 @@ export class CounselorClassAssignmentHandler implements ImportHandler {
     })
   }
 
+  dedupeKey(row: GenericParsedRow): string | null {
+    const data = readRow(row)
+    return `${data.employeeNo}:${data.classCode}`
+  }
+
   async validatePreview(rows: GenericParsedRow[]): Promise<ImportRowVerdict[]> {
     const invalid = (errorCode: string, errorMessage: string): ImportRowVerdict => ({
       status: 'INVALID',
@@ -84,16 +89,54 @@ export class CounselorClassAssignmentHandler implements ImportHandler {
       entityId: null,
     })
 
+    // 整批预取：辅导员账号、启用班级与有效负责关系各查一次
+    const parsedRows = rows.map(readRow)
+    const employeeNos = [
+      ...new Set(parsedRows.map((item) => item.employeeNo).filter((v): v is string => Boolean(v))),
+    ]
+    const now = new Date()
+
+    const [counselors, activeClasses, activeAssignments] = await Promise.all([
+      employeeNos.length > 0
+        ? this.prisma.personnelProfile.findMany({
+            where: { employeeNo: { in: employeeNos } },
+            select: { employeeNo: true, userId: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.organizationUnit.findMany({
+        where: { type: 'CLASS', status: 'ACTIVE' },
+        select: { id: true, code: true },
+      }),
+      this.prisma.counselorClassAssignment.findMany({
+        where: {
+          revokedAt: null,
+          OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+        },
+        select: { id: true, userId: true, classId: true },
+      }),
+    ])
+
+    const counselorUserIds = new Map(counselors.map((c) => [c.employeeNo, c.userId]))
+    activeClasses.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+    const matchClass = (classCode: string) =>
+      activeClasses.find((item) => item.code.startsWith(`${classCode}-`)) ?? null
+    const existingAssignmentIds = new Map(
+      activeAssignments.map((a) => [`${a.userId}:${a.classId}`, a.id]),
+    )
+    const activeAssignmentKeys = new Set(existingAssignmentIds.keys())
+
     const seen = new Set<string>()
     const verdicts: ImportRowVerdict[] = []
 
-    for (const row of rows) {
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]!
+
       if (row.parseError) {
         verdicts.push(invalid(row.parseError.code, row.parseError.message))
         continue
       }
 
-      const data = readRow(row)
+      const data = parsedRows[index]!
 
       if (!data.employeeNo || !EMPLOYEE_NO.test(data.employeeNo)) {
         verdicts.push(invalid('EMPLOYEE_NO_INVALID', `第 ${row.rowNumber} 行辅导员工号格式非法`))
@@ -112,35 +155,30 @@ export class CounselorClassAssignmentHandler implements ImportHandler {
       }
       seen.add(key)
 
-      const counselor = await this.resolveCounselor(data.employeeNo)
-      if (!counselor?.userId) {
+      const userId = counselorUserIds.get(data.employeeNo)
+      if (!userId) {
         verdicts.push(invalid('COUNSELOR_NOT_FOUND', `第 ${row.rowNumber} 行辅导员账号不存在`))
         continue
       }
 
-      const klass = await this.resolveClass(data.classCode)
+      const klass = matchClass(data.classCode)
       if (!klass) {
         verdicts.push(invalid('CLASS_NOT_FOUND', `第 ${row.rowNumber} 行班级编码未匹配到有效班级`))
         continue
       }
 
-      const existing = await this.prisma.counselorClassAssignment.findFirst({
-        where: {
-          userId: counselor.userId,
-          classId: klass.id,
-          revokedAt: null,
-          OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
-        },
-        select: { id: true },
-      })
+      const assignmentKey = `${userId}:${klass.id}`
+      const existingId = activeAssignmentKeys.has(assignmentKey)
+        ? (existingAssignmentIds.get(assignmentKey) ?? null)
+        : null
 
       verdicts.push(
-        existing
+        existingId
           ? {
               status: 'EXISTING',
               errorCode: null,
               errorMessage: '该辅导员已负责此班级，跳过',
-              entityId: existing.id,
+              entityId: existingId,
             }
           : { status: 'VALID', errorCode: null, errorMessage: null, entityId: null },
       )
@@ -153,6 +191,7 @@ export class CounselorClassAssignmentHandler implements ImportHandler {
     rows: GenericParsedRow[],
     verdicts: ImportRowVerdict[],
     context: ImportConfirmContext,
+    tx?: Prisma.TransactionClient,
   ): Promise<ImportConfirmResult> {
     let insertedRows = 0
     let skippedRows = 0
@@ -179,6 +218,7 @@ export class CounselorClassAssignmentHandler implements ImportHandler {
           validUntil: data.validUntil,
         },
         context.actorUserId,
+        tx,
       )
 
       insertedRows += 1

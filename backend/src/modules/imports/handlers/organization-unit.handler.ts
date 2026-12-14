@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
 
-import type { ImportType, OrganizationType } from '../../../../generated/prisma/client.js'
+import type { ImportType, OrganizationType, Prisma } from '../../../../generated/prisma/client.js'
 import { PrismaService } from '../../../prisma/prisma.service.js'
 import { OrganizationService } from '../../rbac/organizations/organization.service.js'
 import { ORGANIZATION_PARENT_TYPE } from '../../rbac/organizations/organization.types.js'
@@ -120,6 +120,10 @@ export class OrganizationUnitHandler implements ImportHandler {
     private readonly prisma: PrismaService,
     private readonly organizationService: OrganizationService,
   ) {}
+
+  dedupeKey(row: GenericParsedRow): string | null {
+    return readRow(row).code
+  }
 
   async validatePreview(
     rows: GenericParsedRow[],
@@ -344,6 +348,7 @@ export class OrganizationUnitHandler implements ImportHandler {
     rows: GenericParsedRow[],
     verdicts: ImportRowVerdict[],
     context: ImportConfirmContext,
+    tx?: Prisma.TransactionClient,
   ): Promise<ImportConfirmResult> {
     const existingUnits = await this.prisma.organizationUnit.findMany({
       select: { id: true, code: true, type: true, status: true },
@@ -387,6 +392,7 @@ export class OrganizationUnitHandler implements ImportHandler {
             gradeYear: level === 'CLASS' ? data.gradeYear : undefined,
           },
           context.actorUserId,
+          tx,
         )
 
         codeToId.set(created.code, created.id)

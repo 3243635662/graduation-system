@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
 
-import type { ImportType } from '../../../../generated/prisma/client.js'
+import type { ImportType, Prisma } from '../../../../generated/prisma/client.js'
 import { PrismaService } from '../../../prisma/prisma.service.js'
 import { StudentProfileService } from '../../profiles/student-profile.service.js'
 import type { GenericParsedRow, ImportColumnDefinition } from '../generic-parser.js'
@@ -82,6 +82,10 @@ export class StudentRosterHandler implements ImportHandler {
     })
   }
 
+  dedupeKey(row: GenericParsedRow): string | null {
+    return readRow(row).studentNo
+  }
+
   async validatePreview(rows: GenericParsedRow[]): Promise<ImportRowVerdict[]> {
     const invalid = (errorCode: string, errorMessage: string): ImportRowVerdict => ({
       status: 'INVALID',
@@ -90,16 +94,42 @@ export class StudentRosterHandler implements ImportHandler {
       entityId: null,
     })
 
+    // 整批预取：学号档案与启用班级各查一次，避免逐行 N+1
+    const parsedRows = rows.map(readRow)
+    const studentNos = [
+      ...new Set(parsedRows.map((item) => item.studentNo).filter((v): v is string => Boolean(v))),
+    ]
+
+    const [existingStudents, activeClasses] = await Promise.all([
+      studentNos.length > 0
+        ? this.prisma.studentProfile.findMany({
+            where: { studentNo: { in: studentNos } },
+            select: { id: true, studentNo: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.organizationUnit.findMany({
+        where: { type: 'CLASS', status: 'ACTIVE' },
+        select: { id: true, code: true },
+      }),
+    ])
+
+    const existingStudentIds = new Map(existingStudents.map((s) => [s.studentNo, s.id]))
+    activeClasses.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+    const matchClass = (classCode: string) =>
+      activeClasses.find((item) => item.code.startsWith(`${classCode}-`)) ?? null
+
     const seen = new Set<string>()
     const verdicts: ImportRowVerdict[] = []
 
-    for (const row of rows) {
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]!
+
       if (row.parseError) {
         verdicts.push(invalid(row.parseError.code, row.parseError.message))
         continue
       }
 
-      const data = readRow(row)
+      const data = parsedRows[index]!
 
       if (!data.studentNo || !STUDENT_NO.test(data.studentNo)) {
         verdicts.push(invalid('STUDENT_NO_INVALID', `第 ${row.rowNumber} 行学号格式非法`))
@@ -123,23 +153,20 @@ export class StudentRosterHandler implements ImportHandler {
 
       seen.add(data.studentNo)
 
-      const existing = await this.prisma.studentProfile.findUnique({
-        where: { studentNo: data.studentNo },
-        select: { id: true },
-      })
+      const existingId = existingStudentIds.get(data.studentNo)
 
-      if (existing) {
+      if (existingId) {
         verdicts.push({
           status: 'EXISTING',
           errorCode: null,
           errorMessage: '该学号已存在档案，跳过',
-          entityId: existing.id,
+          entityId: existingId,
         })
         continue
       }
 
       if (data.classCode) {
-        const klass = await this.resolveClass(data.classCode)
+        const klass = matchClass(data.classCode)
 
         if (!klass) {
           verdicts.push(
@@ -159,6 +186,7 @@ export class StudentRosterHandler implements ImportHandler {
     rows: GenericParsedRow[],
     verdicts: ImportRowVerdict[],
     context: ImportConfirmContext,
+    tx?: Prisma.TransactionClient,
   ): Promise<ImportConfirmResult> {
     let insertedRows = 0
     let skippedRows = 0
@@ -186,6 +214,7 @@ export class StudentRosterHandler implements ImportHandler {
           bindingCode: data.bindingCode,
         },
         context.actorUserId,
+        tx,
       )
 
       insertedRows += 1

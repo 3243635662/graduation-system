@@ -49,6 +49,7 @@ const previewBodySchema = z.object({
 const jobIdParamSchema = z.object({ jobId: z.uuid() })
 
 const editRowsBodySchema = z.object({
+  version: z.number().int().nonnegative(),
   edits: z
     .array(
       z.object({
@@ -146,6 +147,7 @@ export class ImportCenterController {
       jobId: params.jobId,
       actorUserId: authUser.userId,
       edits: body.edits,
+      version: body.version,
     })
   }
 
@@ -177,8 +179,13 @@ export class ImportCenterController {
   ) {
     const buffer = await this.service.errorReport(params.jobId)
 
-    response.setHeader('Content-Disposition', `attachment; filename="errors-${params.jobId}.csv"`)
-    response.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    const fileName = `import-error-report-${params.jobId}.xlsx`
+
+    response.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+    response.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
     response.send(buffer)
   }
 }

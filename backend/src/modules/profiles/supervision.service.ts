@@ -119,8 +119,9 @@ export class SupervisionService {
     }
   }
 
-  async assign(input: AssignSupervisionBody, actorId: string) {
-    await this.assertAssignable(input)
+  async assign(input: AssignSupervisionBody, actorId: string, tx?: Prisma.TransactionClient) {
+    const client = tx ?? this.prisma
+    await this.assertAssignable(input, client)
 
     const validUntil = input.validUntil ? new Date(input.validUntil) : null
 
@@ -128,45 +129,47 @@ export class SupervisionService {
       throw new BadRequestException('指导关系有效期格式不正确')
     }
 
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        const created = await tx.supervisionAssignment.create({
-          data: {
+    const createAssignment = async (db: Prisma.TransactionClient) => {
+      const created = await db.supervisionAssignment.create({
+        data: {
+          studentProfileId: input.studentProfileId,
+          teacherProfileId: input.teacherProfileId,
+          batchId: input.batchId,
+          isPrimary: input.isPrimary,
+          source: input.source as SupervisionSource,
+          validUntil,
+          assignedById: actorId,
+          createdById: actorId,
+        },
+        include: {
+          studentProfile: { select: { studentNo: true, name: true } },
+          teacherProfile: { select: { teacherNo: true } },
+        },
+      })
+
+      await this.audit.record(
+        {
+          actor: { type: 'USER', userId: actorId },
+          action: 'supervision.assignment.create',
+          targetType: 'SUPERVISION_ASSIGNMENT',
+          targetId: created.id,
+          scopeOrgUnitId: input.batchId,
+          after: {
             studentProfileId: input.studentProfileId,
             teacherProfileId: input.teacherProfileId,
             batchId: input.batchId,
+            source: input.source,
             isPrimary: input.isPrimary,
-            source: input.source as SupervisionSource,
-            validUntil,
-            assignedById: actorId,
-            createdById: actorId,
           },
-          include: {
-            studentProfile: { select: { studentNo: true, name: true } },
-            teacherProfile: { select: { teacherNo: true } },
-          },
-        })
+        },
+        db,
+      )
 
-        await this.audit.record(
-          {
-            actor: { type: 'USER', userId: actorId },
-            action: 'supervision.assignment.create',
-            targetType: 'SUPERVISION_ASSIGNMENT',
-            targetId: created.id,
-            scopeOrgUnitId: input.batchId,
-            after: {
-              studentProfileId: input.studentProfileId,
-              teacherProfileId: input.teacherProfileId,
-              batchId: input.batchId,
-              source: input.source,
-              isPrimary: input.isPrimary,
-            },
-          },
-          tx,
-        )
+      return created
+    }
 
-        return created
-      })
+    try {
+      return tx ? await createAssignment(tx) : await this.prisma.$transaction(createAssignment)
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new ConflictException('该学生在此批次已存在同类型指导关系')

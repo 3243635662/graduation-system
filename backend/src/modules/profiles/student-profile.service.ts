@@ -87,11 +87,13 @@ export class StudentProfileService {
    * 未指定绑定码时由服务端自动生成；明文只在本次响应中返回一次，
    * 之后数据库里只有哈希，管理员也无法读回，只能重置。
    */
-  async create(input: CreateStudentProfileInput, actorId: string) {
+  async create(input: CreateStudentProfileInput, actorId: string, tx?: Prisma.TransactionClient) {
+    const client = tx ?? this.prisma
+
     if (input.userId) {
       await assertUsableUser(this.prisma, input.userId, '绑定用户')
 
-      const bound = await this.prisma.studentProfile.findUnique({
+      const bound = await client.studentProfile.findUnique({
         where: { userId: input.userId },
         select: { id: true },
       })
@@ -106,7 +108,7 @@ export class StudentProfileService {
     const bindingCode = input.bindingCode?.trim() || generateBindingCode()
 
     try {
-      const profile = await this.prisma.studentProfile.create({
+      const profile = await client.studentProfile.create({
         data: {
           userId: input.userId ?? null,
           studentNo: input.studentNo.trim(),

@@ -314,7 +314,7 @@ async function handleRevalidate(): Promise<void> {
   }))
 
   try {
-    const result = await importCenterApi.updateImportRows(job.value.id, payload)
+    const result = await importCenterApi.updateImportRows(job.value.id, job.value.version, payload)
 
     job.value = result.job
     edits.value.clear()
@@ -406,7 +406,7 @@ async function handleDownloadErrorReport(): Promise<void> {
   try {
     const blob = await importCenterApi.downloadImportErrorReport(job.value.id)
 
-    triggerBlobDownload(blob, `import-errors-${job.value.id}.csv`)
+    triggerBlobDownload(blob, `import-errors-${job.value.id}.xlsx`)
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '错误报告下载失败')
   } finally {

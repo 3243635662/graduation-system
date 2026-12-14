@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common'
 import * as argon2 from 'argon2'
 
+import type { Prisma } from '../../../generated/prisma/client.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
 import { MenuCacheInvalidatorService } from '../menus/menu-cache-invalidator.service.js'
@@ -47,8 +48,9 @@ export class StaffAccountService {
     private readonly audit: AuditService,
   ) {}
 
-  async create(input: CreateStaffAccountInput, actorId: string) {
+  async create(input: CreateStaffAccountInput, actorId: string, tx?: Prisma.TransactionClient) {
     const employeeNo = input.employeeNo.trim()
+    const client = tx ?? this.prisma
 
     const unit = await this.organizationService.findById(input.primaryOrganizationUnitId)
 
@@ -56,7 +58,7 @@ export class StaffAccountService {
       throw new BadRequestException('正式组织归属必须是启用的学校 / 院系 / 专业节点')
     }
 
-    const existing = await this.prisma.personnelProfile.findUnique({
+    const existing = await client.personnelProfile.findUnique({
       where: { employeeNo },
       select: { id: true },
     })
@@ -66,7 +68,7 @@ export class StaffAccountService {
     const teacherNo = input.kind === 'TEACHER' ? input.teacherNo?.trim() || employeeNo : null
 
     if (teacherNo) {
-      const duplicatedTeacher = await this.prisma.teacherProfile.findUnique({
+      const duplicatedTeacher = await client.teacherProfile.findUnique({
         where: { teacherNo },
         select: { id: true },
       })
@@ -76,7 +78,7 @@ export class StaffAccountService {
 
     const teacherRole =
       input.kind === 'TEACHER'
-        ? await this.prisma.role.findUnique({
+        ? await client.role.findUnique({
             where: { code: RoleCode.TEACHER },
             select: { id: true, status: true },
           })
@@ -89,74 +91,79 @@ export class StaffAccountService {
     const temporaryPassword = randomBytes(18).toString('base64url')
     const passwordHash = await argon2.hash(temporaryPassword)
 
-    const created = await this.menuCacheInvalidator.commitThenInvalidate(
-      'staff-account.create',
-      () =>
-        this.prisma.$transaction(async (tx) => {
-          const user = await tx.user.create({
-            data: {
-              email: null,
-              realName: input.name.trim(),
-              passwordHash,
-              status: 'ACTIVE',
-              createdById: actorId,
-            },
-            select: { id: true, realName: true },
-          })
+    const createAccount = async (db: Prisma.TransactionClient) => {
+      const user = await db.user.create({
+        data: {
+          email: null,
+          realName: input.name.trim(),
+          passwordHash,
+          status: 'ACTIVE',
+          createdById: actorId,
+        },
+        select: { id: true, realName: true },
+      })
 
-          if (teacherRole) {
-            await tx.userRole.create({
-              data: {
-                userId: user.id,
-                roleId: teacherRole.id,
-                scopeKey: 'GLOBAL',
-                assignedById: actorId,
-                createdById: actorId,
-              },
-            })
-          }
+      if (teacherRole) {
+        await db.userRole.create({
+          data: {
+            userId: user.id,
+            roleId: teacherRole.id,
+            scopeKey: 'GLOBAL',
+            assignedById: actorId,
+            createdById: actorId,
+          },
+        })
+      }
 
-          const personnelProfile = await tx.personnelProfile.create({
+      const personnelProfile = await db.personnelProfile.create({
+        data: {
+          userId: user.id,
+          employeeNo,
+          primaryOrganizationUnitId: input.primaryOrganizationUnitId,
+          positionName: input.positionName?.trim() || null,
+          createdById: actorId,
+          updatedById: actorId,
+        },
+        select: { id: true, userId: true, employeeNo: true },
+      })
+
+      const teacherProfile = teacherRole
+        ? await db.teacherProfile.create({
             data: {
-              userId: user.id,
-              employeeNo,
-              primaryOrganizationUnitId: input.primaryOrganizationUnitId,
-              positionName: input.positionName?.trim() || null,
+              personnelProfileId: personnelProfile.id,
+              teacherNo: teacherNo!,
+              title: input.title?.trim() || null,
               createdById: actorId,
               updatedById: actorId,
             },
-            select: { id: true, userId: true, employeeNo: true },
+            select: { id: true, teacherNo: true },
           })
+        : null
 
-          const teacherProfile = teacherRole
-            ? await tx.teacherProfile.create({
-                data: {
-                  personnelProfileId: personnelProfile.id,
-                  teacherNo: teacherNo!,
-                  title: input.title?.trim() || null,
-                  createdById: actorId,
-                  updatedById: actorId,
-                },
-                select: { id: true, teacherNo: true },
-              })
-            : null
+      return { user, personnelProfile, teacherProfile }
+    }
 
-          return { user, personnelProfile, teacherProfile }
-        }),
-    )
+    const created = tx
+      ? await createAccount(tx)
+      : await this.menuCacheInvalidator.commitThenInvalidate('staff-account.create', () =>
+          this.prisma.$transaction(createAccount),
+        )
 
-    await this.audit.record({
-      actor: { type: 'USER', userId: actorId },
-      action: 'personnel.account.create',
-      targetType: 'USER',
-      targetId: created.user.id,
-      scopeOrgUnitId: input.primaryOrganizationUnitId,
-      after: {
-        employeeNo,
-        kind: input.kind,
-        roleCode: teacherRole ? RoleCode.TEACHER : null,
+    await this.audit.record(
+      {
+        actor: { type: 'USER', userId: actorId },
+        action: 'personnel.account.create',
+        targetType: 'USER',
+        targetId: created.user.id,
+        scopeOrgUnitId: input.primaryOrganizationUnitId,
+        after: {
+          employeeNo,
+          kind: input.kind,
+          roleCode: teacherRole ? RoleCode.TEACHER : null,
+        },
       },
-    })
+      tx,
+    )
 
     // 临时密码只在此处返回一次，服务端不保存明文
     return { ...created, temporaryPassword }

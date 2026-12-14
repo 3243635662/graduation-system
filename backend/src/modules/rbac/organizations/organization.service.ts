@@ -269,7 +269,11 @@ export class OrganizationService {
    * 停用先成功 → 本请求拿到锁后读到 DISABLED 而失败；
    * 创建先成功 → 停用事务在拿到链锁后再读子树，能看到新节点并据此判断。
    */
-  async create(input: CreateOrganizationInput, actorId: string): Promise<OrganizationTreeNode> {
+  async create(
+    input: CreateOrganizationInput,
+    actorId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<OrganizationTreeNode> {
     const name = input.name.trim()
     const code = input.code.trim()
 
@@ -293,60 +297,64 @@ export class OrganizationService {
       )
     }
 
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        if (parentId) {
-          const chainIds = await this.resolveAncestorChain(tx, parentId)
+    const createInTx = async (db: Prisma.TransactionClient) => {
+      if (parentId) {
+        const chainIds = await this.resolveAncestorChain(db, parentId)
 
-          await lockOrganizationRows(tx, chainIds)
-          await this.assertChainAllActive(tx, chainIds, input.type, 'create')
-        } else {
-          const existingSchool = await tx.organizationUnit.findFirst({
-            where: { type: 'SCHOOL' },
-            select: { id: true },
-          })
-
-          if (existingSchool) {
-            throw new ConflictException('系统只允许存在一个学校根节点')
-          }
-        }
-
-        await this.assertNameAvailable(tx, parentId, name)
-        await this.assertCodeAvailable(tx, code)
-
-        const created = await tx.organizationUnit.create({
-          data: {
-            name,
-            code,
-            type: input.type,
-            parentId,
-            sortOrder: input.sortOrder ?? 0,
-            // 未填写时保持 NULL，不做任何编码/名称推断
-            gradeYear: input.gradeYear ?? null,
-            createdById: actorId,
-          },
-          select: ORGANIZATION_SELECT,
+        await lockOrganizationRows(db, chainIds)
+        await this.assertChainAllActive(db, chainIds, input.type, 'create')
+      } else {
+        const existingSchool = await db.organizationUnit.findFirst({
+          where: { type: 'SCHOOL' },
+          select: { id: true },
         })
 
-        await this.audit.record(
-          {
-            actor: { type: 'USER', userId: actorId },
-            action: 'organization.unit.create',
-            targetType: 'ORGANIZATION_UNIT',
-            targetId: created.id,
-            scopeOrgUnitId: created.id,
-            source: 'WEB',
-            after: this.toAuditUnit(created),
-          },
-          tx,
-        )
-
-        return {
-          ...created,
-          gradeYear: normalizeGradeYear(created.type, created.gradeYear),
-          children: [],
+        if (existingSchool) {
+          throw new ConflictException('系统只允许存在一个学校根节点')
         }
-      }, ORGANIZATION_WRITE_TX)
+      }
+
+      await this.assertNameAvailable(db, parentId, name)
+      await this.assertCodeAvailable(db, code)
+
+      const created = await db.organizationUnit.create({
+        data: {
+          name,
+          code,
+          type: input.type,
+          parentId,
+          sortOrder: input.sortOrder ?? 0,
+          // 未填写时保持 NULL，不做任何编码/名称推断
+          gradeYear: input.gradeYear ?? null,
+          createdById: actorId,
+        },
+        select: ORGANIZATION_SELECT,
+      })
+
+      await this.audit.record(
+        {
+          actor: { type: 'USER', userId: actorId },
+          action: 'organization.unit.create',
+          targetType: 'ORGANIZATION_UNIT',
+          targetId: created.id,
+          scopeOrgUnitId: created.id,
+          source: 'WEB',
+          after: this.toAuditUnit(created),
+        },
+        db,
+      )
+
+      return {
+        ...created,
+        gradeYear: normalizeGradeYear(created.type, created.gradeYear),
+        children: [],
+      }
+    }
+
+    try {
+      return tx
+        ? await createInTx(tx)
+        : await this.prisma.$transaction(createInTx, ORGANIZATION_WRITE_TX)
     } catch (error) {
       // 并发创建同名或同编码时由唯一索引兜底，统一转换为 409
       throw await this.toOrganizationConflict(error, { parentId, name, code })

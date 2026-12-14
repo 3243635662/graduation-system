@@ -1,5 +1,13 @@
+import { Readable } from 'node:stream'
+
 import { PermissionCode } from '@graduation/shared'
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common'
 
 import type { ImportType } from '../../../generated/prisma/client.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
@@ -7,19 +15,21 @@ import { AuditService } from '../audit/audit.service.js'
 import { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
 import { parseGenericSpreadsheet } from './generic-parser.js'
 import { buildGenericTemplateCsv, buildGenericTemplateXlsx } from './generic-template.js'
+import { buildImportErrorReportXlsx } from './import-error-report.js'
 import type { ImportHandler, ImportRowVerdict } from './import-handler.js'
 import {
   ImportJobService,
   type ImportRowSeed,
   type ImportRowVerdictSeed,
 } from './import-job.service.js'
-import { toImportJobDto } from './import-job.types.js'
+import { toImportJobDto, toImportRowDto } from './import-job.types.js'
 import {
   applyImportRowEdits,
   PARSE_LEVEL_ERROR_CODES,
   type ImportRowEdit,
 } from './import-row-edits.js'
 import { loadRosterImportLimits, ROSTER_IMPORT_ERROR } from './import.constants.js'
+import { parseGenericSpreadsheetStream } from './streaming-parser.js'
 
 export interface PreviewImportInput {
   type: ImportType
@@ -41,6 +51,7 @@ export interface EditImportRowsInput {
   jobId: string
   actorUserId: string
   edits: ImportRowEdit[]
+  version: number
 }
 
 /**
@@ -118,12 +129,14 @@ export class ImportCenterService {
       input.batchId ?? input.organizationUnitId ?? (await this.getSchoolRootId()),
     )
 
-    const parsed = await parseGenericSpreadsheet(
-      input.buffer,
-      input.fileName,
-      handler.columns,
-      this.limits,
-    )
+    const parsed = input.fileName.toLowerCase().endsWith('.csv')
+      ? await parseGenericSpreadsheetStream(
+          Readable.from(input.buffer),
+          input.fileName,
+          handler.columns,
+          this.limits,
+        )
+      : await parseGenericSpreadsheet(input.buffer, input.fileName, handler.columns, this.limits)
 
     const verdicts =
       parsed.issues.length > 0
@@ -196,16 +209,78 @@ export class ImportCenterService {
     }))
   }
 
-  /** 按 handler 当前规则整批重算结论并回写任务计数 */
+  /**
+   * 按 handler 当前规则重算结论并回写任务计数。
+   *
+   * 编辑场景只重算改动行及与其共享去重键的行，其余行沿用预览结论；
+   * 确认场景仍整批重算，保证最终写入以最新数据为准。
+   */
   private async revalidateRows(
     jobId: string,
     batchId: string | null,
     actorUserId: string,
     rows: Awaited<ReturnType<ImportJobService['listAllRows']>>,
     handler: ImportHandler,
+    changedRowNumbers?: Set<number>,
+    expectedVersion?: number,
   ): Promise<void> {
     const genericRows = this.toGenericRows(rows)
-    const verdicts = await handler.validatePreview(genericRows, { actorUserId, batchId })
+    let verdicts: ImportRowVerdict[]
+
+    const canIncrementallyRevalidate =
+      changedRowNumbers !== undefined &&
+      changedRowNumbers.size > 0 &&
+      handler.dedupeKey !== undefined
+
+    if (canIncrementallyRevalidate) {
+      const dedupeKey = (row: Parameters<NonNullable<ImportHandler['dedupeKey']>>[0]) =>
+        handler.dedupeKey!(row)
+      const changedKeys = new Set<string>()
+
+      for (const row of genericRows) {
+        if (!changedRowNumbers.has(row.rowNumber)) continue
+        const key = dedupeKey(row)
+        if (key !== null) changedKeys.add(key)
+      }
+
+      const affectedIndices = genericRows.flatMap((row, index) => {
+        const key = dedupeKey(row)
+        const affected =
+          changedRowNumbers.has(row.rowNumber) || (key !== null && changedKeys.has(key))
+
+        return affected ? [index] : []
+      })
+      const affectedVerdicts = await handler.validatePreview(
+        affectedIndices.map((index) => genericRows[index]!),
+        { actorUserId, batchId },
+      )
+
+      verdicts = genericRows.map((row, index) => {
+        const affectedPosition = affectedIndices.indexOf(index)
+
+        if (affectedPosition >= 0) {
+          return (
+            affectedVerdicts[affectedPosition] ?? {
+              status: 'INVALID',
+              errorCode: 'VALIDATION_FAILED',
+              errorMessage: '行校验失败',
+              entityId: null,
+            }
+          )
+        }
+
+        const previous = rows[index]!
+
+        return {
+          status: previous.status,
+          errorCode: previous.errorCode,
+          errorMessage: previous.errorMessage,
+          entityId: previous.studentProfileId,
+        }
+      })
+    } else {
+      verdicts = await handler.validatePreview(genericRows, { actorUserId, batchId })
+    }
 
     const seeds: ImportRowVerdictSeed[] = genericRows.map((row, index) => {
       const previous = rows[index]
@@ -231,7 +306,7 @@ export class ImportCenterService {
       }
     })
 
-    await this.jobs.saveVerdicts(jobId, seeds)
+    await this.jobs.saveVerdicts(jobId, seeds, expectedVersion)
   }
 
   /** 保存预览阶段的单元格改动，并整批重跑校验（含文件内去重） */
@@ -241,6 +316,9 @@ export class ImportCenterService {
     if (!job) throw new NotFoundException('导入任务不存在')
     if (job.status !== 'PREVIEWED') {
       throw new BadRequestException('只有已预览的任务可以编辑')
+    }
+    if (job.version !== input.version) {
+      throw new ConflictException('导入任务已被其他操作更新，请刷新后重试')
     }
 
     const handler = this.handlerFor(job.type)
@@ -253,7 +331,17 @@ export class ImportCenterService {
     await this.jobs.saveRowEdits(job.id, seeds)
 
     const updatedRows = seeds.length > 0 ? await this.jobs.listAllRows(job.id) : rows
-    await this.revalidateRows(job.id, job.batchId, input.actorUserId, updatedRows, handler)
+    const changedRowNumbers = new Set(seeds.map((seed) => seed.rowNumber))
+
+    await this.revalidateRows(
+      job.id,
+      job.batchId,
+      input.actorUserId,
+      updatedRows,
+      handler,
+      changedRowNumbers,
+      input.version,
+    )
 
     await this.audit.record({
       actor: { type: 'USER', userId: input.actorUserId },
@@ -372,21 +460,27 @@ export class ImportCenterService {
     return this.jobs.findDetail(jobId)
   }
 
-  async errorReport(jobId: string) {
+  async errorReport(jobId: string): Promise<Buffer> {
+    const job = await this.jobs.findById(jobId)
+
+    if (!job) throw new NotFoundException('导入任务不存在')
+
     const rows = await this.jobs.listRowsByStatus(jobId, 'INVALID')
+    const handler = this.handlerFor(job.type)
 
-    const lines = ['行号,错误码,错误说明']
+    return buildImportErrorReportXlsx({
+      job: { type: job.type, fileName: job.fileName },
+      rows: rows.map((row) => {
+        const dto = toImportRowDto(row)
 
-    for (const row of rows) {
-      lines.push(
-        [
-          row.rowNumber,
-          row.errorCode ?? '',
-          `"${(row.errorMessage ?? '').replace(/"/g, '""')}"`,
-        ].join(','),
-      )
-    }
-
-    return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(lines.join('\r\n'), 'utf8')])
+        return {
+          rowNumber: dto.rowNumber,
+          data: dto.data,
+          errorCode: dto.errorCode,
+          errorMessage: dto.errorMessage,
+        }
+      }),
+      columns: handler.columns.map((column) => ({ key: column.key, header: column.header })),
+    })
   }
 }

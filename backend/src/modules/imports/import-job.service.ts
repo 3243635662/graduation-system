@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { ConflictException, Injectable } from '@nestjs/common'
 
 import type {
   ImportJobStatus,
@@ -130,21 +130,33 @@ export class ImportJobService {
   async saveRowEdits(jobId: string, seeds: ImportRowEditSeed[]): Promise<void> {
     if (seeds.length === 0) return
 
-    await this.prisma.$transaction(async (tx) => {
-      for (const seed of seeds) {
-        await tx.importRow.update({
-          where: { jobId_rowNumber: { jobId, rowNumber: seed.rowNumber } },
-          data: {
-            rawData: seed.raw as unknown as Prisma.InputJsonValue,
-            normalizedData: seed.normalized as unknown as Prisma.InputJsonValue,
-          },
-        })
-      }
-    })
+    await this.prisma.$transaction(
+      async (tx) => {
+        await Promise.all(
+          seeds.map((seed) =>
+            tx.importRow.update({
+              where: { jobId_rowNumber: { jobId, rowNumber: seed.rowNumber } },
+              data: {
+                rawData: seed.raw as unknown as Prisma.InputJsonValue,
+                normalizedData: seed.normalized as unknown as Prisma.InputJsonValue,
+              },
+            }),
+          ),
+        )
+      },
+      { maxWait: 10_000, timeout: 60_000 },
+    )
   }
 
-  /** 整批回写重校验结论，并重算任务聚合计数 */
-  async saveVerdicts(jobId: string, verdicts: ImportRowVerdictSeed[]): Promise<ImportJobModel> {
+  /**
+   * 整批回写重校验结论，并重算任务聚合计数。
+   * expectedVersion 存在时用 CAS 校验乐观锁并递增版本。
+   */
+  async saveVerdicts(
+    jobId: string,
+    verdicts: ImportRowVerdictSeed[],
+    expectedVersion?: number,
+  ): Promise<ImportJobModel> {
     const counts = { valid: 0, existing: 0, invalid: 0 }
 
     for (const verdict of verdicts) {
@@ -153,28 +165,45 @@ export class ImportJobService {
       else counts.invalid += 1
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      for (const verdict of verdicts) {
-        await tx.importRow.update({
-          where: { jobId_rowNumber: { jobId, rowNumber: verdict.rowNumber } },
-          data: {
-            status: verdict.status,
-            errorCode: verdict.errorCode,
-            errorMessage: verdict.errorMessage,
-            studentProfileId: verdict.entityId,
-          },
-        })
-      }
+    return this.prisma.$transaction(
+      async (tx) => {
+        await Promise.all(
+          verdicts.map((verdict) =>
+            tx.importRow.update({
+              where: { jobId_rowNumber: { jobId, rowNumber: verdict.rowNumber } },
+              data: {
+                status: verdict.status,
+                errorCode: verdict.errorCode,
+                errorMessage: verdict.errorMessage,
+                studentProfileId: verdict.entityId,
+              },
+            }),
+          ),
+        )
 
-      return tx.importJob.update({
-        where: { id: jobId },
-        data: {
+        const data = {
           validRows: counts.valid,
           existingRows: counts.existing,
           invalidRows: counts.invalid,
-        },
-      })
-    })
+        }
+
+        if (expectedVersion === undefined) {
+          return tx.importJob.update({ where: { id: jobId }, data })
+        }
+
+        const claimed = await tx.importJob.updateMany({
+          where: { id: jobId, version: expectedVersion },
+          data: { ...data, version: { increment: 1 } },
+        })
+
+        if (claimed.count === 0) {
+          throw new ConflictException('导入任务已被其他操作更新，请刷新后重试')
+        }
+
+        return tx.importJob.findUniqueOrThrow({ where: { id: jobId } })
+      },
+      { maxWait: 10_000, timeout: 60_000 },
+    )
   }
 
   async findById(id: string): Promise<ImportJobModel | null> {

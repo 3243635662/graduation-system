@@ -10,6 +10,7 @@ import {
 import type {
   DataScope,
   OrganizationType,
+  Prisma,
   UserRoleRevocationReason,
 } from '../../../../generated/prisma/client.js'
 import { PrismaService } from '../../../prisma/prisma.service.js'
@@ -359,7 +360,12 @@ export class RoleAssignmentsService {
   }
 
   /** 分配角色：矩阵校验 + 组织范围校验 + 唯一键兜住重复分配 */
-  async assign(actorId: string, input: AssignRoleBody): Promise<RoleAssignmentItem> {
+  async assign(
+    actorId: string,
+    input: AssignRoleBody,
+    tx?: Prisma.TransactionClient,
+  ): Promise<RoleAssignmentItem> {
+    const client = tx ?? this.prisma
     const capability = await this.loadCapability(actorId, PermissionCode.ROLE_ASSIGNMENT_ASSIGN)
 
     // 模板角色 / 旧版超管 / 辅导员业务身份都不能通过分配接口授予
@@ -386,7 +392,7 @@ export class RoleAssignmentsService {
       }
     }
 
-    const target = await this.prisma.user.findUnique({
+    const target = await client.user.findUnique({
       where: { id: input.userId },
       select: { id: true, status: true, deletedAt: true },
     })
@@ -407,10 +413,12 @@ export class RoleAssignmentsService {
         throw new BadRequestException('班级协管员必须绑定班级组织节点')
       }
 
-      await this.coordinatorEligibility.assertEligible(input.userId, scopeOrgUnitId)
+      await (tx === undefined
+        ? this.coordinatorEligibility.assertEligible(input.userId, scopeOrgUnitId)
+        : this.coordinatorEligibility.assertEligible(input.userId, scopeOrgUnitId, tx))
     }
 
-    const role = await this.prisma.role.findUnique({
+    const role = await client.role.findUnique({
       where: { code: input.roleCode },
       select: { id: true, status: true },
     })
@@ -421,34 +429,35 @@ export class RoleAssignmentsService {
 
     // 单行写入本身是原子的，重复分配完全交给 uk_user_role_scope(userId, roleId, scopeKey) 判定，
     // 不再做「先查后写」，避免并发下两次查询都通过。
-    const created = await this.menuCacheInvalidator.commitThenInvalidate(
-      'user-role.assign',
-      async () => {
-        try {
-          return await this.prisma.userRole.create({
-            data: {
-              userId: input.userId,
-              roleId: role.id,
-              scopeOrgUnitId,
-              scopeKey: toScopeKey(scopeOrgUnitId),
-              assignedById: actorId,
-              createdById: actorId,
-              validFrom: new Date(),
-              validUntil,
-            },
-            select: ASSIGNMENT_SELECT,
-          })
-        } catch (error) {
-          if (isUniqueConstraintError(error)) {
-            throw new ConflictException(
-              '该用户在此范围内已存在该角色的授权，请先撤销原授权后再重新分配',
-            )
-          }
-
-          throw error
+    const writeAssignment = async () => {
+      try {
+        return await client.userRole.create({
+          data: {
+            userId: input.userId,
+            roleId: role.id,
+            scopeOrgUnitId,
+            scopeKey: toScopeKey(scopeOrgUnitId),
+            assignedById: actorId,
+            createdById: actorId,
+            validFrom: new Date(),
+            validUntil,
+          },
+          select: ASSIGNMENT_SELECT,
+        })
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          throw new ConflictException(
+            '该用户在此范围内已存在该角色的授权，请先撤销原授权后再重新分配',
+          )
         }
-      },
-    )
+
+        throw error
+      }
+    }
+
+    const created = tx
+      ? await writeAssignment()
+      : await this.menuCacheInvalidator.commitThenInvalidate('user-role.assign', writeAssignment)
 
     return toAssignmentItem(created)
   }

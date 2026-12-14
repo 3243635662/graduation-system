@@ -157,6 +157,7 @@ const jobIdParamSchema = z.object({ jobId: z.uuid() })
 type JobIdParam = z.infer<typeof jobIdParamSchema>
 
 const editRowsBodySchema = z.object({
+  version: z.number().int().nonnegative(),
   edits: z
     .array(
       z.object({
@@ -208,7 +209,7 @@ export class StudentBatchImportJobController {
     @Param({ schema: jobIdParamSchema }) params: JobIdParam,
     @Body({ schema: editRowsBodySchema }) body: z.infer<typeof editRowsBodySchema>,
   ) {
-    return this.service.editRows(authUser.userId, params.jobId, body.edits)
+    return this.service.editRows(authUser.userId, params.jobId, body.edits, body.version)
   }
 
   @Post(':jobId/confirm')
@@ -249,12 +250,15 @@ export class StudentBatchImportJobController {
     @Res() response: Response,
   ): Promise<void> {
     const body = await this.service.errorReport(authUser.userId, params.jobId)
-    const fileName = `导入错误报告-${params.jobId}.csv`
+    const fileName = `导入错误报告-${params.jobId}.xlsx`
 
-    response.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    response.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
     response.setHeader(
       'Content-Disposition',
-      `attachment; filename="import-error-report.csv"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      `attachment; filename="import-error-report.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
     )
     response.setHeader('Content-Length', String(body.length))
     response.end(body)

@@ -100,6 +100,7 @@ export interface StudentImportJobItem {
   id: string
   batchId: string | null
   status: StudentImportStatus
+  version: number
   fileName: string
   /** 后端 BigInt 序列化后的十进制字符串 */
   fileSizeBytes: string

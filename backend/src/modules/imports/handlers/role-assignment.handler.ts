@@ -1,7 +1,7 @@
 import { RoleCode } from '@graduation/shared'
 import { Injectable } from '@nestjs/common'
 
-import type { ImportType, OrganizationType } from '../../../../generated/prisma/client.js'
+import type { ImportType, OrganizationType, Prisma } from '../../../../generated/prisma/client.js'
 import { PrismaService } from '../../../prisma/prisma.service.js'
 import { RoleAssignmentsService } from '../../rbac/assignments/role-assignments.service.js'
 import type { GenericParsedRow, ImportColumnDefinition } from '../generic-parser.js'
@@ -102,6 +102,11 @@ export class RoleAssignmentHandler implements ImportHandler {
     })
   }
 
+  dedupeKey(row: GenericParsedRow): string | null {
+    const data = readRow(row)
+    return `${data.identifier}:${data.roleCode}:${data.organizationCode}`
+  }
+
   async validatePreview(rows: GenericParsedRow[]): Promise<ImportRowVerdict[]> {
     const invalid = (errorCode: string, errorMessage: string): ImportRowVerdict => ({
       status: 'INVALID',
@@ -110,16 +115,55 @@ export class RoleAssignmentHandler implements ImportHandler {
       entityId: null,
     })
 
+    // 整批预取：人员/学生账号与启用组织各查一次，组织按类型 + 编码前缀匹配
+    const parsedRows = rows.map(readRow)
+    const identifiers = [
+      ...new Set(parsedRows.map((item) => item.identifier).filter((v): v is string => Boolean(v))),
+    ]
+
+    const [personnel, students, activeOrgs] = await Promise.all([
+      identifiers.length > 0
+        ? this.prisma.personnelProfile.findMany({
+            where: { employeeNo: { in: identifiers } },
+            select: { employeeNo: true, userId: true },
+          })
+        : Promise.resolve([]),
+      identifiers.length > 0
+        ? this.prisma.studentProfile.findMany({
+            where: { studentNo: { in: identifiers } },
+            select: { studentNo: true, userId: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.organizationUnit.findMany({
+        where: {
+          status: 'ACTIVE',
+          type: { in: ['SCHOOL', 'DEPARTMENT', 'MAJOR', 'CLASS'] },
+        },
+        select: { id: true, code: true, type: true },
+      }),
+    ])
+
+    const personnelUserIds = new Map(personnel.map((p) => [p.employeeNo, p.userId]))
+    const studentUserIds = new Map(students.map((s) => [s.studentNo, s.userId]))
+    // 人员优先，未命中（或 userId 为空）时回退到学生档案
+    const findUserId = (identifier: string) =>
+      personnelUserIds.get(identifier) ?? studentUserIds.get(identifier) ?? null
+    activeOrgs.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+    const matchOrg = (code: string, type: OrganizationType) =>
+      activeOrgs.find((org) => org.type === type && org.code.startsWith(`${code}-`)) ?? null
+
     const seen = new Set<string>()
     const verdicts: ImportRowVerdict[] = []
 
-    for (const row of rows) {
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]!
+
       if (row.parseError) {
         verdicts.push(invalid(row.parseError.code, row.parseError.message))
         continue
       }
 
-      const data = readRow(row)
+      const data = parsedRows[index]!
 
       if (!data.identifier || !IDENTIFIER.test(data.identifier)) {
         verdicts.push(invalid('IDENTIFIER_INVALID', `第 ${row.rowNumber} 行工号或学号格式非法`))
@@ -145,13 +189,13 @@ export class RoleAssignmentHandler implements ImportHandler {
       }
       seen.add(key)
 
-      const userId = await this.resolveUserId(data.identifier)
+      const userId = findUserId(data.identifier)
       if (!userId) {
         verdicts.push(invalid('USER_NOT_FOUND', `第 ${row.rowNumber} 行账号不存在或未激活`))
         continue
       }
 
-      const org = await this.resolveOrganization(data.organizationCode, SCOPE_TYPE[data.roleCode]!)
+      const org = matchOrg(data.organizationCode, SCOPE_TYPE[data.roleCode]!)
       if (!org) {
         verdicts.push(invalid('ORG_NOT_FOUND', `第 ${row.rowNumber} 行组织编码未匹配到有效节点`))
         continue
@@ -167,6 +211,7 @@ export class RoleAssignmentHandler implements ImportHandler {
     rows: GenericParsedRow[],
     verdicts: ImportRowVerdict[],
     context: ImportConfirmContext,
+    tx?: Prisma.TransactionClient,
   ): Promise<ImportConfirmResult> {
     let insertedRows = 0
 
@@ -182,12 +227,16 @@ export class RoleAssignmentHandler implements ImportHandler {
 
       if (!userId || !org) continue
 
-      await this.roleAssignments.assign(context.actorUserId, {
-        userId,
-        roleCode: data.roleCode as (typeof RoleCode)[keyof typeof RoleCode],
-        scopeOrgUnitId: org.id,
-        validUntil: data.validUntil?.toISOString() ?? null,
-      })
+      await this.roleAssignments.assign(
+        context.actorUserId,
+        {
+          userId,
+          roleCode: data.roleCode as (typeof RoleCode)[keyof typeof RoleCode],
+          scopeOrgUnitId: org.id,
+          validUntil: data.validUntil?.toISOString() ?? null,
+        },
+        tx,
+      )
 
       insertedRows += 1
     }

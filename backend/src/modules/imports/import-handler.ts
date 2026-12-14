@@ -41,6 +41,8 @@ export interface ImportHandler {
   readonly guideLines: readonly string[]
   /** 是否必须指定毕业批次 */
   readonly requiresBatch: boolean
+  /** 返回用于文件内去重的规范化 key；返回 null 表示该行不参与去重 */
+  dedupeKey?(row: GenericParsedRow): string | null
   /** 预览阶段校验（只读，不写库） */
   validatePreview(
     rows: GenericParsedRow[],

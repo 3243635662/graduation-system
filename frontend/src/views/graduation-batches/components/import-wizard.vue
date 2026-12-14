@@ -304,7 +304,11 @@ async function handleRevalidate(): Promise<void> {
   }))
 
   try {
-    const result = await batchesApi.updateStudentImportRows(jobId.value, payload)
+    const result = await batchesApi.updateStudentImportRows(
+      jobId.value,
+      job.value?.version ?? 0,
+      payload,
+    )
 
     job.value = result.job
     edits.value.clear()

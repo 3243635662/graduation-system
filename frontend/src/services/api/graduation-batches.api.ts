@@ -161,11 +161,12 @@ export function listStudentImportRows(
 /** 保存名单预览行的单元格改动并整批重校验 */
 export function updateStudentImportRows(
   jobId: string,
+  version: number,
   edits: ImportRowEdit[],
 ): Promise<{ job: StudentImportJobDetail; rows: StudentImportRowItem[] }> {
   return apiRequest(`/student-batch-imports/${jobId}/rows`, {
     method: 'PATCH',
-    body: { edits },
+    body: { version, edits },
   })
 }
 
@@ -256,7 +257,7 @@ export async function downloadStudentImportErrorReport(jobId: string): Promise<v
   await downloadBinary(
     `/student-batch-imports/${jobId}/error-report`,
     {},
-    `student-import-${jobId}-errors.csv`,
+    `student-import-${jobId}-errors.xlsx`,
   )
 }
 

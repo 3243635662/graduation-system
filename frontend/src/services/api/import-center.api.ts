@@ -6,6 +6,7 @@ export interface ImportJobItem {
   id: string
   type: string
   status: string
+  version: number
   batchId: string | null
   fileName: string
   totalRows: number
@@ -81,11 +82,12 @@ export function listImportRows(
 /** 保存单元格改动并整批重校验（含文件内去重） */
 export function updateImportRows(
   jobId: string,
+  version: number,
   edits: ImportRowEdit[],
 ): Promise<{ job: ImportJobItem; rows: { list: ImportRowItem[]; total: number } }> {
   return apiRequest(`${API}/jobs/${jobId}/rows`, {
     method: 'PATCH',
-    body: { edits },
+    body: { version, edits },
   })
 }
 

@@ -13,6 +13,7 @@ export interface ImportJobDto {
   id: string
   type: ImportType
   status: ImportJobStatus
+  version: number
   batchId: string | null
   fileId: string | null
   fileName: string
@@ -66,6 +67,7 @@ export function toImportJobDto(job: ImportJobModel): ImportJobDto {
     id: job.id,
     type: job.type,
     status: job.status,
+    version: job.version,
     batchId: job.batchId,
     fileId: job.fileId,
     fileName: job.fileName,

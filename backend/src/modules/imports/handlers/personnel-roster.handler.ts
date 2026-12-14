@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
 
-import type { ImportType } from '../../../../generated/prisma/client.js'
+import type { ImportType, Prisma } from '../../../../generated/prisma/client.js'
 import { PrismaService } from '../../../prisma/prisma.service.js'
 import { StaffAccountService, type StaffKind } from '../../profiles/staff-account.service.js'
 import type { GenericParsedRow, ImportColumnDefinition } from '../generic-parser.js'
@@ -299,6 +299,7 @@ export class PersonnelRosterHandler implements ImportHandler {
     rows: GenericParsedRow[],
     verdicts: ImportRowVerdict[],
     context: ImportConfirmContext,
+    tx?: Prisma.TransactionClient,
   ): Promise<ImportConfirmResult> {
     let insertedRows = 0
 
@@ -322,6 +323,7 @@ export class PersonnelRosterHandler implements ImportHandler {
           title: data.title,
         },
         context.actorUserId,
+        ...(tx === undefined ? [] : [tx]),
       )
 
       insertedRows += 1

@@ -17,6 +17,7 @@ import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
 import { GraduationBatchService } from '../batches/graduation-batch.service.js'
 import { FilesService } from '../files/files.service.js'
+import { buildImportErrorReportXlsx } from '../imports/import-error-report.js'
 import {
   ImportJobService,
   type ImportRowSeed,
@@ -45,6 +46,7 @@ import {
   type StudentCandidate,
 } from '../imports/roster-validation.js'
 import { parseRosterSpreadsheet, type ParsedRosterRow } from '../imports/spreadsheet.parser.js'
+import { parseRosterSpreadsheetStream } from '../imports/streaming-parser.js'
 import { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
 
 const IMPORT_PURPOSE = 'STUDENT_BATCH_IMPORT_SOURCE' as const
@@ -110,8 +112,18 @@ export class StudentBatchImportService {
       userAgent: input.userAgent ?? null,
     })
 
-    const buffer = await this.readUploadedFile(uploaded.id, input.actorUserId)
-    const parsed = await parseRosterSpreadsheet(buffer, uploaded.extension, this.limits)
+    const parsed =
+      uploaded.extension === 'csv'
+        ? await parseRosterSpreadsheetStream(
+            await this.openUploadedFileStream(uploaded.id, input.actorUserId),
+            uploaded.extension,
+            this.limits,
+          )
+        : await parseRosterSpreadsheet(
+            await this.readUploadedFile(uploaded.id, input.actorUserId),
+            uploaded.extension,
+            this.limits,
+          )
 
     if (parsed.issues.length > 0) {
       const failed = await this.jobs.createWithRows(
@@ -196,12 +208,16 @@ export class StudentBatchImportService {
     actorUserId: string,
     jobId: string,
     edits: ImportRowEdit[],
+    version: number,
   ): Promise<{ job: ImportJobDto; rows: ImportRowDto[] }> {
     const job = await this.requireJob(actorUserId, jobId)
 
     if (job.batchId === null) throw new BadRequestException('导入任务缺少批次信息')
     if (job.status !== 'PREVIEWED') {
       throw new ConflictException(`导入任务当前状态 ${job.status} 不允许编辑`)
+    }
+    if (job.version !== version) {
+      throw new ConflictException('导入任务已被其他操作更新，请刷新后重试')
     }
 
     const headerByKey: Readonly<Record<string, string>> = {
@@ -227,7 +243,24 @@ export class StudentBatchImportService {
       PermissionCode.GRADUATION_BATCH_STUDENT_IMPORT,
     )
     const context = await this.buildValidationContext(job.batchId, parsedRows, allowedClassIds)
+    const changedRowNumbers = new Set(seeds.map((seed) => seed.rowNumber))
+    const changedStudentNos = new Set(
+      parsedRows
+        .filter((row) => changedRowNumbers.has(row.rowNumber))
+        .map((row) => row.normalized.studentNo),
+    )
+    const affectedIndices = parsedRows.flatMap((row, index) => {
+      const affected =
+        changedRowNumbers.has(row.rowNumber) || changedStudentNos.has(row.normalized.studentNo)
+
+      return affected ? [index] : []
+    })
     const seen = new Set<string>()
+    const affectedVerdicts = new Map<number, ReturnType<typeof validateRosterRow>>()
+
+    for (const index of affectedIndices) {
+      affectedVerdicts.set(index, validateRosterRow(parsedRows[index]!, context, seen))
+    }
 
     const verdicts: ImportRowVerdictSeed[] = parsedRows.map((row, index) => {
       const previous = updatedRows[index]
@@ -242,7 +275,17 @@ export class StudentBatchImportService {
         }
       }
 
-      const verdict = validateRosterRow(row, context, seen)
+      const verdict = affectedVerdicts.get(index)
+
+      if (verdict === undefined) {
+        return {
+          rowNumber: row.rowNumber,
+          status: previous?.status ?? 'INVALID',
+          errorCode: previous?.errorCode ?? null,
+          errorMessage: previous?.errorMessage ?? null,
+          entityId: previous?.studentProfileId ?? null,
+        }
+      }
 
       return {
         rowNumber: row.rowNumber,
@@ -253,7 +296,7 @@ export class StudentBatchImportService {
       }
     })
 
-    await this.jobs.saveVerdicts(jobId, verdicts)
+    await this.jobs.saveVerdicts(jobId, verdicts, version)
 
     await this.audit.record({
       actor: { type: 'USER', userId: actorUserId },
@@ -434,31 +477,31 @@ export class StudentBatchImportService {
     return this.jobs.listByBatch(batchId, query)
   }
 
-  /** 错误报告：只包含无效行，UTF-8 BOM 便于 Excel 直接打开 */
+  /** 错误报告：只包含无效行，导出带原始字段与错误说明的 xlsx */
   async errorReport(actorUserId: string, jobId: string): Promise<Buffer> {
-    await this.requireJob(actorUserId, jobId)
-
+    const job = await this.requireJob(actorUserId, jobId)
     const rows = await this.jobs.listRowsByStatus(jobId, 'INVALID')
-    const lines = ['行号,学号,姓名,错误码,错误原因']
 
-    for (const row of rows) {
-      const dto = toImportRowDto(row)
+    return buildImportErrorReportXlsx({
+      job: { type: job.type, fileName: job.fileName },
+      rows: rows.map((row) => {
+        const dto = toImportRowDto(row)
 
-      lines.push(
-        [
-          String(dto.rowNumber),
-          escapeCsv(dto.studentNo),
-          escapeCsv(dto.realName ?? ''),
-          escapeCsv(dto.errorCode ?? ''),
-          escapeCsv(dto.errorMessage ?? ''),
-        ].join(','),
-      )
-    }
-
-    return Buffer.concat([
-      Buffer.from([0xef, 0xbb, 0xbf]),
-      Buffer.from(`${lines.join('\r\n')}\r\n`, 'utf8'),
-    ])
+        return {
+          rowNumber: dto.rowNumber,
+          data: dto.data,
+          errorCode: dto.errorCode,
+          errorMessage: dto.errorMessage,
+        }
+      }),
+      columns: [
+        { key: 'studentNo', header: '学号' },
+        { key: 'realName', header: '姓名' },
+        { key: 'departmentCode', header: '学院编码' },
+        { key: 'majorCode', header: '专业编码' },
+        { key: 'classCode', header: '班级编码' },
+      ],
+    })
   }
 
   private async requireJob(actorUserId: string, jobId: string): Promise<ImportJobModel> {
@@ -529,6 +572,15 @@ export class StudentBatchImportService {
     }
 
     return scope.kind === 'ALL' ? null : new Set(scope.orgUnitIds)
+  }
+
+  private async openUploadedFileStream(fileId: string, actorUserId: string): Promise<Readable> {
+    const { result } = await this.files.openReadStream(fileId, {
+      authorize: async (file) =>
+        file.purpose === IMPORT_PURPOSE && file.uploadedById === actorUserId,
+    })
+
+    return result.stream
   }
 
   private async readUploadedFile(fileId: string, actorUserId: string): Promise<Buffer> {
@@ -679,12 +731,6 @@ function toParsedRow(row: {
     },
     parseError: null,
   }
-}
-
-function escapeCsv(value: string): string {
-  if (!/[",\r\n]/.test(value)) return value
-
-  return `"${value.replace(/"/g, '""')}"`
 }
 
 async function collectStream(stream: Readable, maxBytes: number): Promise<Buffer> {
