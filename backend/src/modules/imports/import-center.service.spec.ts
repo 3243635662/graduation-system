@@ -69,11 +69,28 @@ function harness(handler: ImportHandler) {
     markFailed: vi.fn(async () => undefined),
     markCancelled: vi.fn(async () => ({ id: 'job-1' })),
     findDetail: vi.fn(async () => ({ id: 'job-1' })),
+    listJobs: vi.fn(async () => ({
+      list: [],
+      total: 0,
+      page: 1,
+      pageSize: 50,
+      pageCount: 0,
+    })),
     saveRowEdits: vi.fn(async () => undefined),
     saveVerdicts: vi.fn(async () => ({ id: 'job-1' })),
   }
   const audit = { record: vi.fn(async () => ({})) }
-  const scope = { assertOrgUnitAccess: vi.fn(async () => undefined) }
+  const scope = {
+    assertOrgUnitAccess: vi.fn(async () => undefined),
+    resolve: vi.fn(
+      async (): Promise<
+        { kind: 'ALL' } | { kind: 'SUBTREE'; orgUnitIds: string[] } | { kind: 'NONE' }
+      > => ({
+        kind: 'ALL',
+      }),
+    ),
+    findPermissionAssignments: vi.fn(async () => []),
+  }
 
   const service = new ImportCenterService(
     prisma as unknown as PrismaService,
@@ -194,5 +211,65 @@ describe('ImportCenterService', () => {
     )
 
     expect(() => service.handlerFor('ROLE_ASSIGNMENT')).toThrow(BadRequestException)
+  })
+
+  it('非全校范围时不能读取他人创建的导入任务', async () => {
+    const handler = handlerFixture({
+      status: 'VALID',
+      errorCode: null,
+      errorMessage: null,
+      entityId: null,
+    })
+    const { service, jobs, scope } = harness(handler)
+
+    scope.resolve.mockResolvedValue({ kind: 'SUBTREE', orgUnitIds: ['org-1'] })
+    jobs.findById.mockResolvedValue({
+      id: 'job-1',
+      type: 'PERSONNEL_ROSTER',
+      status: 'PREVIEWED',
+      version: 0,
+      batchId: null,
+      createdById: 'someone-else',
+    } as never)
+
+    await expect(service.detail('actor-1', 'job-1')).rejects.toMatchObject({
+      response: { code: 40300 },
+    })
+    await expect(service.rows('actor-1', 'job-1', { page: 1, pageSize: 50 })).rejects.toMatchObject(
+      {
+        response: { code: 40300 },
+      },
+    )
+    await expect(service.errorReport('actor-1', 'job-1')).rejects.toMatchObject({
+      response: { code: 40300 },
+    })
+  })
+
+  it('历史列表：全校范围可看全部，非全校只看本人创建', async () => {
+    const handler = handlerFixture({
+      status: 'VALID',
+      errorCode: null,
+      errorMessage: null,
+      entityId: null,
+    })
+    const { service, jobs, scope } = harness(handler)
+    const listJobs = jobs.listJobs
+
+    await service.listJobs('admin', 'PERSONNEL_ROSTER', { page: 1, pageSize: 50 })
+    expect(listJobs).toHaveBeenCalledWith({
+      type: 'PERSONNEL_ROSTER',
+      createdById: undefined,
+      page: 1,
+      pageSize: 50,
+    })
+
+    scope.resolve.mockResolvedValue({ kind: 'SUBTREE', orgUnitIds: ['org-1'] })
+    await service.listJobs('manager', 'PERSONNEL_ROSTER', { page: 1, pageSize: 50 })
+    expect(listJobs).toHaveBeenLastCalledWith({
+      type: 'PERSONNEL_ROSTER',
+      createdById: 'manager',
+      page: 1,
+      pageSize: 50,
+    })
   })
 })

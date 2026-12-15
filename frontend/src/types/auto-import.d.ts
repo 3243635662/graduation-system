@@ -121,6 +121,7 @@ declare global {
   const useSidebarConfigStore: typeof import('../stores/sidebar-config').useSidebarConfigStore
   const useSidebarNavigation: typeof import('../composables/use-sidebar-navigation').useSidebarNavigation
   const useSlots: typeof import('vue').useSlots
+  const useStoragePreferenceStore: typeof import('../stores/storage-preference').useStoragePreferenceStore
   const useSubmitAction: typeof import('../composables/use-submit-action').useSubmitAction
   const useSystemConfig: typeof import('../composables/use-system-config').useSystemConfig
   const useSystemConfigQuery: typeof import('../composables/use-system-config-query').useSystemConfigQuery

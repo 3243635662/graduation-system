@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { Readable } from 'node:stream'
 
+import type { FileRecordItem, PaginatedData } from '@graduation/shared'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import type { Request } from 'express'
 
-import type { FilePurpose } from '../../../generated/prisma/client.js'
+import type { FilePurpose, FileStatus, Prisma } from '../../../generated/prisma/client.js'
 import type { FileObjectModel } from '../../../generated/prisma/models.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
@@ -23,7 +24,7 @@ import {
   FileReferencedError,
   FileUploadFailedError,
 } from './file.errors.js'
-import { toFileObjectDto, type FileObjectDto } from './file.types.js'
+import { toFileObjectDto, toFileRecordDto, type FileObjectDto } from './file.types.js'
 import { UploadStagingService, type StagedUpload } from './upload-staging/upload-staging.service.js'
 
 export interface UploadFileInput {
@@ -103,6 +104,43 @@ export class FilesService {
     if (file === null) throw new FileNotFoundError(fileId)
 
     return toFileObjectDto(file)
+  }
+
+  /** 管理端文件记录列表；不返回 objectKey / bucket / region */
+  async listFileRecords(query: {
+    page: number
+    pageSize: number
+    status?: FileStatus
+    purpose?: FilePurpose
+    keyword?: string
+  }): Promise<PaginatedData<FileRecordItem>> {
+    const where: Prisma.FileObjectWhereInput = {}
+
+    if (query.status !== undefined) where.status = query.status
+    if (query.purpose !== undefined) where.purpose = query.purpose
+    if (query.keyword !== undefined && query.keyword.trim() !== '') {
+      where.originalName = { contains: query.keyword.trim() }
+    }
+
+    const skip = (query.page - 1) * query.pageSize
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.fileObject.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: query.pageSize,
+        include: { uploadedBy: { select: { realName: true } } },
+      }),
+      this.prisma.fileObject.count({ where }),
+    ])
+
+    return {
+      list: rows.map(toFileRecordDto),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+      pageCount: total === 0 ? 0 : Math.ceil(total / query.pageSize),
+    }
   }
 
   /**
@@ -258,6 +296,18 @@ export class FilesService {
     }
 
     return this.deleteFile(fileId, { actor: { type: 'USER', userId: actorUserId } })
+  }
+
+  /** 管理端删除：先检查业务引用，再删物理对象；记录保留为 DELETED */
+  async deleteManagedFile(fileId: string, actorUserId: string): Promise<FileObjectDto> {
+    return this.deleteFile(fileId, {
+      actor: { type: 'USER', userId: actorUserId },
+      referenceCheck: async (file) => {
+        const referencedJobs = await this.prisma.importJob.count({ where: { fileId: file.id } })
+
+        return referencedJobs > 0
+      },
+    })
   }
 
   /**

@@ -16,7 +16,8 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "pnpm --filter frontend test:run && pnpm --filter backend test"
+    "test": "pnpm --filter frontend test:run && pnpm --filter backend test",
+    "reset:data": "pnpm --filter backend reset:data"
   },
   "devDependencies": {
     "oxfmt": "catalog:",

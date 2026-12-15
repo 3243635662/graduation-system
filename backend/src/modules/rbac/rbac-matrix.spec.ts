@@ -131,6 +131,8 @@ describe('角色菜单矩阵', () => {
       'ROLE_ASSIGNMENTS',
       'ORGANIZATION_TREE',
       'AUDIT_LOGS',
+      'STORAGE_SETTINGS',
+      'FILE_RECORDS',
       'MY_PROFILE',
     ])
 

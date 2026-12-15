@@ -1119,3 +1119,12 @@ model SupervisionAssignmentHistory {
   @@index([assignmentId])
   @@map("supervision_assignment_history")
 }
+
+/// 系统级设置：key -> value，由对应业务模块定义语义
+model SystemSetting {
+  key       String   @id @db.VarChar(100)
+  value     String   @db.VarChar(255)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@map("system_settings")
+}

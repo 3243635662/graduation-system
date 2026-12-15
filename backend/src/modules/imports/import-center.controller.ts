@@ -19,6 +19,9 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import type { Response } from 'express'
 import { z } from 'zod'
 
+import { ApiPaginatedSuccessResponse } from '../../common/decorators/api-paginated-success-response.decorator.js'
+import { PaginatedQuery } from '../../common/decorators/paginated-query.decorator.js'
+import { paginationSchema } from '../../common/schemas/pagination.schema.js'
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
 import { AccessTokenGuard } from '../auth/guards/access-token.guard.js'
 import type { AuthUserContext } from '../auth/types/auth-user.type.js'
@@ -66,6 +69,9 @@ const rowsQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
   status: z.enum(['VALID', 'EXISTING', 'INVALID']).optional(),
 })
+
+const importJobListQuerySchema = paginationSchema.extend({ type: importTypeSchema })
+type ImportJobListQuery = z.infer<typeof importJobListQuerySchema>
 
 /** 统一数据导入中心：入口统一、业务类型由 type 区分 */
 @ApiTags('统一导入中心')
@@ -116,10 +122,23 @@ export class ImportCenterController {
     })
   }
 
+  @Get('jobs')
+  @ApiOperation({ summary: '查询导入历史（按业务类型）' })
+  @ApiPaginatedSuccessResponse({ itemSchema: { type: 'object' } })
+  async listJobs(
+    @CurrentUser() authUser: AuthUserContext,
+    @PaginatedQuery(importJobListQuerySchema) query: ImportJobListQuery,
+  ) {
+    return this.service.listJobs(authUser.userId, query.type, query)
+  }
+
   @Get('jobs/:jobId')
   @ApiOperation({ summary: '导入任务详情' })
-  async detail(@Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>) {
-    const job = await this.service.detail(params.jobId)
+  async detail(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+  ) {
+    const job = await this.service.detail(authUser.userId, params.jobId)
 
     if (!job) throw new NotFoundException('导入任务不存在')
 
@@ -129,10 +148,11 @@ export class ImportCenterController {
   @Get('jobs/:jobId/rows')
   @ApiOperation({ summary: '导入行预览（含校验错误）' })
   async rows(
+    @CurrentUser() authUser: AuthUserContext,
     @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
     @Query({ schema: rowsQuerySchema }) query: z.infer<typeof rowsQuerySchema>,
   ) {
-    return this.service.rows(params.jobId, query)
+    return this.service.rows(authUser.userId, params.jobId, query)
   }
 
   @Patch('jobs/:jobId/rows')
@@ -174,10 +194,11 @@ export class ImportCenterController {
   @Get('jobs/:jobId/error-report')
   @ApiOperation({ summary: '下载错误行报告（CSV）' })
   async errorReport(
+    @CurrentUser() authUser: AuthUserContext,
     @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
     @Res() response: Response,
   ) {
-    const buffer = await this.service.errorReport(params.jobId)
+    const buffer = await this.service.errorReport(authUser.userId, params.jobId)
 
     const fileName = `import-error-report-${params.jobId}.xlsx`
 

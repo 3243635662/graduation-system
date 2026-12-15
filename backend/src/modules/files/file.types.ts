@@ -1,3 +1,5 @@
+import type { FileRecordItem } from '@graduation/shared'
+
 import type { FilePurpose, FileStatus, StorageProvider } from '../../../generated/prisma/client.js'
 import type { FileObjectModel } from '../../../generated/prisma/models.js'
 import { toSizeBytesString } from '../storage/storage-size.util.js'
@@ -31,5 +33,24 @@ export function toFileObjectDto(file: FileObjectModel): FileObjectDto {
     provider: file.provider,
     uploadedAt: file.uploadedAt?.toISOString() ?? null,
     createdAt: file.createdAt.toISOString(),
+  }
+}
+
+export function toFileRecordDto(
+  file: FileObjectModel & { uploadedBy?: { realName: string } | null },
+): FileRecordItem {
+  return {
+    id: file.id,
+    originalName: file.originalName,
+    purpose: file.purpose,
+    provider: file.provider,
+    status: file.status,
+    sizeBytes: toSizeBytesString(file.sizeBytes),
+    uploadedById: file.uploadedById,
+    uploadedByName: file.uploadedBy?.realName ?? '未知用户',
+    isTemporary: file.isTemporary,
+    createdAt: file.createdAt.toISOString(),
+    uploadedAt: file.uploadedAt?.toISOString() ?? null,
+    deletedAt: file.deletedAt?.toISOString() ?? null,
   }
 }

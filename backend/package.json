@@ -23,6 +23,7 @@
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "storage:verify-qiniu": "tsx scripts/verify-qiniu-storage.ts",
+    "reset:data": "tsx scripts/reset-data.ts --confirm",
     "reset:demo-data": "tsc && node dist/prisma/reset-and-seed.js"
   },
   "dependencies": {

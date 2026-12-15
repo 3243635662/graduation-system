@@ -4,15 +4,20 @@ import { PermissionCode } from '@graduation/shared'
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
 
 import type { ImportType } from '../../../generated/prisma/client.js'
+import type { ImportJobModel } from '../../../generated/prisma/models.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
-import { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
+import {
+  organizationForbidden,
+  OrganizationScopeService,
+} from '../rbac/authorization/organization-scope.service.js'
 import { parseGenericSpreadsheet } from './generic-parser.js'
 import { buildGenericTemplateCsv, buildGenericTemplateXlsx } from './generic-template.js'
 import { buildImportErrorReportXlsx } from './import-error-report.js'
@@ -64,6 +69,16 @@ export interface EditImportRowsInput {
 export class ImportCenterService {
   private readonly handlers = new Map<ImportType, ImportHandler>()
   private readonly limits = loadRosterImportLimits(process.env)
+
+  /** 各导入类型的读取权限：决定谁有资格查看该类型的导入记录 */
+  private static readonly READ_PERMISSION_BY_TYPE: Partial<Record<ImportType, string>> = {
+    ORGANIZATION_UNIT: PermissionCode.ORGANIZATION_READ,
+    PERSONNEL_ROSTER: PermissionCode.PERSONNEL_PROFILE_READ,
+    STUDENT_ROSTER: PermissionCode.STUDENT_PROFILE_READ,
+    SUPERVISION_ASSIGNMENT: PermissionCode.SUPERVISION_READ,
+    COUNSELOR_CLASS_ASSIGNMENT: PermissionCode.COUNSELOR_READ,
+    ROLE_ASSIGNMENT: PermissionCode.ROLE_ASSIGNMENT_READ,
+  }
 
   constructor(
     private readonly prisma: PrismaService,
@@ -311,9 +326,8 @@ export class ImportCenterService {
 
   /** 保存预览阶段的单元格改动，并整批重跑校验（含文件内去重） */
   async editRows(input: EditImportRowsInput) {
-    const job = await this.jobs.findById(input.jobId)
+    const job = await this.requireJob(input.actorUserId, input.jobId)
 
-    if (!job) throw new NotFoundException('导入任务不存在')
     if (job.status !== 'PREVIEWED') {
       throw new BadRequestException('只有已预览的任务可以编辑')
     }
@@ -369,9 +383,8 @@ export class ImportCenterService {
   }
 
   async confirm(input: ConfirmImportInput) {
-    const job = await this.jobs.findById(input.jobId)
+    const job = await this.requireJob(input.actorUserId, input.jobId)
 
-    if (!job) throw new NotFoundException('导入任务不存在')
     if (job.status !== 'PREVIEWED') {
       throw new BadRequestException('只有已预览的任务可以确认')
     }
@@ -433,18 +446,66 @@ export class ImportCenterService {
     }
   }
 
-  detail(jobId: string) {
+  /** 按业务类型分页列出导入历史，按读取权限裁剪可见范围 */
+  async listJobs(actorUserId: string, type: ImportType, query: { page: number; pageSize: number }) {
+    const permission =
+      ImportCenterService.READ_PERMISSION_BY_TYPE[type] ?? PermissionCode.USER_CREATE
+    const scope = await this.scopeService.resolve(actorUserId, permission)
+
+    if (scope.kind === 'NONE') throw organizationForbidden('没有可用的导入记录访问范围')
+
+    // 全校范围可看全部；其余范围只能看到本人创建的记录，避免越权浏览他人导入的学号等数据
+    const createdById = scope.kind === 'ALL' ? undefined : actorUserId
+
+    return this.jobs.listJobs({ type, createdById, ...query })
+  }
+
+  /**
+   * 取任务并校验当前用户是否有权访问。
+   *
+   * 与批次名单导入的 requireJob 保持一致：
+   * 全校范围可访问全部任务；其余范围只能访问本人创建的任务。
+   */
+  private async requireJob(actorUserId: string, jobId: string): Promise<ImportJobModel> {
+    const job = await this.jobs.findById(jobId)
+
+    if (!job) throw new NotFoundException('导入任务不存在')
+
+    const permission =
+      ImportCenterService.READ_PERMISSION_BY_TYPE[job.type] ?? PermissionCode.USER_CREATE
+    const scope = await this.scopeService.resolve(actorUserId, permission)
+
+    if (scope.kind === 'NONE') throw organizationForbidden('没有可用的导入记录访问范围')
+    if (scope.kind !== 'ALL' && job.createdById !== actorUserId) {
+      throw new ForbiddenException({
+        code: 40300,
+        data: null,
+        message: '只能查看本人创建的导入任务',
+      })
+    }
+
+    return job
+  }
+
+  async detail(actorUserId: string, jobId: string) {
+    await this.requireJob(actorUserId, jobId)
+
     return this.jobs.findDetail(jobId)
   }
 
-  rows(
+  async rows(
+    actorUserId: string,
     jobId: string,
     query: { page: number; pageSize: number; status?: 'VALID' | 'EXISTING' | 'INVALID' },
   ) {
+    await this.requireJob(actorUserId, jobId)
+
     return this.jobs.listRows(jobId, query)
   }
 
   async cancel(jobId: string, actorUserId: string) {
+    await this.requireJob(actorUserId, jobId)
+
     const cancelled = await this.jobs.markCancelled(jobId)
 
     if (!cancelled) throw new BadRequestException('该任务无法取消')
@@ -460,10 +521,8 @@ export class ImportCenterService {
     return this.jobs.findDetail(jobId)
   }
 
-  async errorReport(jobId: string): Promise<Buffer> {
-    const job = await this.jobs.findById(jobId)
-
-    if (!job) throw new NotFoundException('导入任务不存在')
+  async errorReport(actorUserId: string, jobId: string): Promise<Buffer> {
+    const job = await this.requireJob(actorUserId, jobId)
 
     const rows = await this.jobs.listRowsByStatus(jobId, 'INVALID')
     const handler = this.handlerFor(job.type)

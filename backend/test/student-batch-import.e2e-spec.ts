@@ -279,16 +279,37 @@ describe('批次学生名单导入 (e2e)', () => {
     // 全校范围：其它学院的学生同样允许导入
     expect(byRow.get(10)?.status).toBe('VALID')
 
-    // 错误报告：CSV + BOM，仅包含无效行
+    // 错误报告：xlsx，仅包含无效行
     const report = await request(app.getHttpServer())
       .get(`${api}/student-batch-imports/${job.id}/error-report`)
       .set({ Authorization: `Bearer ${schoolToken}` })
+      .buffer(true)
+      .parse((res, callback) => {
+        const chunks: Buffer[] = []
+        res.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)))
+        res.on('end', () => callback(null, Buffer.concat(chunks)))
+      })
       .expect(200)
 
-    expect(report.headers['content-type']).toContain('text/csv')
-    expect(report.text.startsWith('\ufeff')).toBe(true)
-    expect(report.text).toContain('NAME_MISMATCH')
-    expect(report.text).toContain('STUDENT_NOT_FOUND')
+    expect(report.headers['content-type']).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    const reportBytes = Buffer.from(new Uint8Array(report.body))
+    const reportWorkbook = new ExcelJS.Workbook()
+    // ExcelJS 4.4 的 d.ts 把入参声明为自定义的 `interface Buffer extends ArrayBuffer`，
+    // 与 Node 24 的 Buffer 泛型不兼容；运行时接受 Node Buffer，这里做一次类型桥接。
+    await reportWorkbook.xlsx.load(
+      reportBytes as unknown as Parameters<typeof reportWorkbook.xlsx.load>[0],
+    )
+    const reportCells: string[] = []
+    reportWorkbook.eachSheet((sheet) => {
+      sheet.eachRow((row) => {
+        row.eachCell((cell) => reportCells.push(JSON.stringify(cell.value ?? '')))
+      })
+    })
+    const reportText = reportCells.join('\n')
+    expect(reportText).toContain('NAME_MISMATCH')
+    expect(reportText).toContain('STUDENT_NOT_FOUND')
 
     // 取消任务并清理临时文件
     const cancelled = await request(app.getHttpServer())

@@ -12,6 +12,7 @@ import { ProfilesModule } from './modules/profiles/profiles.module.js'
 import { RoleAssignmentsModule } from './modules/rbac/assignments/role-assignments.module.js'
 import { OrganizationModule } from './modules/rbac/organizations/organization.module.js'
 import { RolesModule } from './modules/rbac/roles/roles.module.js'
+import { SettingsModule } from './modules/settings/settings.module.js'
 import { StorageModule } from './modules/storage/storage.module.js'
 import { StudentBatchImportModule } from './modules/student-batch-import/student-batch-import.module.js'
 import { UsersModule } from './modules/users/users.module.js'
@@ -31,6 +32,7 @@ import { PrismaModule } from './prisma/prisma.module.js'
     AuthModule,
     MenusModule,
     StorageModule,
+    SettingsModule,
     FilesModule,
     ImportsModule,
     BatchesModule,

@@ -126,6 +126,12 @@ export const PermissionCode = {
   SUPERVISION_ASSIGN: 'supervision:assignment:assign',
   SUPERVISION_REVOKE: 'supervision:assignment:revoke',
   SUPERVISION_REASSIGN: 'supervision:assignment:reassign',
+
+  // 系统设置
+  SYSTEM_SETTING_READ: 'system:setting:read',
+  SYSTEM_SETTING_UPDATE: 'system:setting:update',
+  SYSTEM_FILE_READ: 'system:file:read',
+  SYSTEM_FILE_DELETE: 'system:file:delete',
 } as const
 
 export type PermissionCode = (typeof PermissionCode)[keyof typeof PermissionCode]
@@ -491,6 +497,34 @@ export const PRESET_PERMISSIONS: readonly PermissionDefinition[] = [
     action: 'assignment:reassign',
     description: '显式撤销原关系后建立新关系，必须填写原因',
   },
+  {
+    code: PermissionCode.SYSTEM_SETTING_READ,
+    name: '查看系统设置',
+    moduleName: 'system',
+    action: 'setting:read',
+    description: '查看存储方式等系统级配置及可用性',
+  },
+  {
+    code: PermissionCode.SYSTEM_SETTING_UPDATE,
+    name: '修改系统设置',
+    moduleName: 'system',
+    action: 'setting:update',
+    description: '修改存储方式等系统级配置，操作必须审计留痕',
+  },
+  {
+    code: PermissionCode.SYSTEM_FILE_READ,
+    name: '查看文件记录',
+    moduleName: 'system',
+    action: 'file:read',
+    description: '查看文件对象的上传记录、存储位置与状态',
+  },
+  {
+    code: PermissionCode.SYSTEM_FILE_DELETE,
+    name: '删除文件记录',
+    moduleName: 'system',
+    action: 'file:delete',
+    description: '删除文件记录对应的物理对象，仍被业务引用时禁止删除',
+  },
 ] as const
 
 /**
@@ -505,6 +539,8 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'ROLE_ASSIGNMENTS',
     'ORGANIZATION_TREE',
     'AUDIT_LOGS',
+    'STORAGE_SETTINGS',
+    'FILE_RECORDS',
     'MY_PROFILE',
   ],
   SCHOOL_ADMIN: [
@@ -520,6 +556,8 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'COUNSELOR_ASSIGNMENTS',
     'COORDINATOR_ASSIGNMENTS',
     'AUDIT_LOGS',
+    'STORAGE_SETTINGS',
+    'FILE_RECORDS',
     'MY_PROFILE',
   ],
   DEPARTMENT_ADMIN: [
@@ -565,6 +603,10 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.USER_READ,
     PermissionCode.USER_UPDATE,
     PermissionCode.AUDIT_LOG_READ,
+    PermissionCode.SYSTEM_SETTING_READ,
+    PermissionCode.SYSTEM_SETTING_UPDATE,
+    PermissionCode.SYSTEM_FILE_READ,
+    PermissionCode.SYSTEM_FILE_DELETE,
   ],
   SCHOOL_ADMIN: [
     PermissionCode.RBAC_ROLE_READ,
@@ -609,6 +651,10 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
     PermissionCode.SUPERVISION_ASSIGN,
     PermissionCode.SUPERVISION_REVOKE,
     PermissionCode.SUPERVISION_REASSIGN,
+    PermissionCode.SYSTEM_SETTING_READ,
+    PermissionCode.SYSTEM_SETTING_UPDATE,
+    PermissionCode.SYSTEM_FILE_READ,
+    PermissionCode.SYSTEM_FILE_DELETE,
   ],
   DEPARTMENT_ADMIN: [
     PermissionCode.RBAC_ROLE_READ,

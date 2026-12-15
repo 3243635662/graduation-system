@@ -16,6 +16,8 @@ export interface ImportJobItem {
   insertedRows: number
   skippedRows: number
   errorMessage: string | null
+  createdAt: string
+  createdById: string
 }
 
 /** 预览阶段的单元格改动 */
@@ -67,6 +69,23 @@ export function previewImport(input: {
 
 export function getImportJob(jobId: string): Promise<ImportJobItem> {
   return apiRequest(`${API}/jobs/${jobId}`, { method: 'GET' })
+}
+
+/** 查询导入历史（按业务类型） */
+export function listImportJobs(
+  type: ImportCenterType,
+  query: { page: number; pageSize: number },
+): Promise<{
+  list: ImportJobItem[]
+  total: number
+  page: number
+  pageSize: number
+  pageCount: number
+}> {
+  return apiRequest(`${API}/jobs`, {
+    method: 'GET',
+    query: toQueryParams({ ...query, type }),
+  })
 }
 
 export function listImportRows(

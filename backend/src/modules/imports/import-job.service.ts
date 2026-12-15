@@ -216,9 +216,36 @@ export class ImportJobService {
     return job === null ? null : toImportJobDto(job)
   }
 
+  /** 按业务类型分页列出导入历史；createdById 存在时只列本人创建的记录 */
+  async listJobs(query: {
+    type: ImportType
+    createdById?: string
+    page: number
+    pageSize: number
+  }): Promise<{
+    list: ImportJobDto[]
+    total: number
+    page: number
+    pageSize: number
+    pageCount: number
+  }> {
+    const where = {
+      type: query.type,
+      ...(query.createdById === undefined ? {} : { createdById: query.createdById }),
+    }
+
+    const result = await paginate(
+      query,
+      (args) => this.prisma.importJob.findMany({ where, orderBy: { createdAt: 'desc' }, ...args }),
+      () => this.prisma.importJob.count({ where }),
+    )
+
+    return { ...result, list: result.list.map(toImportJobDto) }
+  }
+
   async listByBatch(
     batchId: string,
-    query: { page: number; pageSize: number },
+    query: { page: number; pageSize: number; createdById?: string },
   ): Promise<{
     list: ImportJobDto[]
     total: number
@@ -226,7 +253,10 @@ export class ImportJobService {
     pageSize: number
     pageCount: number
   }> {
-    const where = { batchId }
+    const where = {
+      batchId,
+      ...(query.createdById === undefined ? {} : { createdById: query.createdById }),
+    }
 
     const result = await paginate(
       query,

@@ -1,9 +1,12 @@
+import type { FileRecordItem, PaginatedData } from '@graduation/shared'
+import { PermissionCode } from '@graduation/shared'
 import {
   BadRequestException,
   ConflictException,
   Controller,
   Delete,
   ForbiddenException,
+  Get,
   HttpCode,
   InternalServerErrorException,
   NotFoundException,
@@ -25,6 +28,7 @@ import {
 } from '@nestjs/swagger'
 import type { SchemaObject } from '@nestjs/swagger'
 import type { Request } from 'express'
+import { z } from 'zod'
 
 import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
 import { ApiSuccessResponse } from '../../common/decorators/api-success-response.decorator.js'
@@ -93,6 +97,35 @@ const fileObjectSchema: SchemaObject = {
   },
 }
 
+const fileRecordsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  status: z
+    .enum([
+      'PENDING_UPLOAD',
+      'UPLOADING',
+      'VERIFYING',
+      'AVAILABLE',
+      'FAILED',
+      'DELETING',
+      'DELETE_FAILED',
+      'DELETED',
+    ])
+    .optional(),
+  purpose: z
+    .enum([
+      'ORGANIZATION_IMPORT_SOURCE',
+      'STUDENT_BATCH_IMPORT_SOURCE',
+      'THESIS_SUBMISSION',
+      'OPENING_REPORT',
+      'TASK_DOCUMENT',
+      'DEFENSE_MATERIAL',
+      'GENERAL_ATTACHMENT',
+    ])
+    .optional(),
+  keyword: z.string().trim().max(100).optional(),
+})
+
 /**
  * 通用文件接口。
  *
@@ -155,6 +188,31 @@ export class FilesController {
         ipAddress: getClientIp(req),
         userAgent: req.headers['user-agent'] ?? null,
       })
+    } catch (error) {
+      return this.toHttpError(error)
+    }
+  }
+
+  @Get('records')
+  @RequirePermissions(PermissionCode.SYSTEM_FILE_READ)
+  @ApiOperation({ summary: '分页查看文件上传记录' })
+  async listRecords(
+    @Query({ schema: fileRecordsQuerySchema })
+    query: z.infer<typeof fileRecordsQuerySchema>,
+  ): Promise<PaginatedData<FileRecordItem>> {
+    return this.filesService.listFileRecords(query)
+  }
+
+  @Delete('records/:id')
+  @RequirePermissions(PermissionCode.SYSTEM_FILE_DELETE)
+  @ApiParam({ name: 'id', description: '文件 ID（UUID）' })
+  @ApiOperation({ summary: '删除文件记录并删除物理对象' })
+  async removeRecord(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: idParamSchema }) params: IdParam,
+  ): Promise<FileObjectDto> {
+    try {
+      return await this.filesService.deleteManagedFile(params.id, authUser.userId)
     } catch (error) {
       return this.toHttpError(error)
     }

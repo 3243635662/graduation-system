@@ -10,8 +10,17 @@ import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Stepper,
@@ -31,7 +40,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { StatusTone } from '@/constants/rbac-labels'
-import { orPlaceholder } from '@/lib/format'
+import { formatDateTime, orPlaceholder } from '@/lib/format'
 import * as importCenterApi from '@/services/api/import-center.api'
 import type { ImportJobItem, ImportRowEdit, ImportRowItem } from '@/services/api/import-center.api'
 import {
@@ -40,6 +49,7 @@ import {
   CheckCircle2Icon,
   DownloadIcon,
   FileSpreadsheetIcon,
+  HistoryIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
   UploadIcon,
@@ -140,6 +150,26 @@ const ROW_STATUS_TONE: Record<ImportRowItem['status'], StatusTone> = {
   INVALID: 'danger',
 }
 
+const JOB_STATUS_LABEL: Record<string, string> = {
+  PENDING: '待处理',
+  VALIDATING: '校验中',
+  PREVIEWED: '待确认',
+  IMPORTING: '导入中',
+  SUCCEEDED: '导入成功',
+  FAILED: '导入失败',
+  CANCELLED: '已取消',
+}
+
+const JOB_STATUS_TONE: Record<string, StatusTone> = {
+  PENDING: 'info',
+  VALIDATING: 'info',
+  PREVIEWED: 'warning',
+  IMPORTING: 'info',
+  SUCCEEDED: 'success',
+  FAILED: 'danger',
+  CANCELLED: 'neutral',
+}
+
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
 const ACCEPTED_EXTENSIONS = ['.xlsx', '.csv']
 const PAGE_SIZE = 20
@@ -188,6 +218,77 @@ const activeRowTab = ref<RowTab>('ALL')
 const confirmResult = ref<{ insertedRows: number; skippedRows: number } | null>(null)
 /** 未提交的单元格改动：rowId -> { rowNumber, values } */
 const edits = ref<Map<string, { rowNumber: number; values: Record<string, string> }>>(new Map())
+
+// ——————————————————————————————————————————————
+// 导入历史弹窗：list 列表视图 ↔ detail 详情视图
+// ——————————————————————————————————————————————
+
+const historyOpen = ref(false)
+const dialogView = ref<'list' | 'detail'>('list')
+
+const history = ref<ImportJobItem[]>([])
+const historyLoading = ref(false)
+const detailJob = ref<ImportJobItem | null>(null)
+const detailRows = ref<ImportRowItem[]>([])
+const detailLoading = ref(false)
+
+const invalidRows = computed(() => detailRows.value.filter((row) => row.status === 'INVALID'))
+const detailStats = computed(() => {
+  const detail = detailJob.value
+  if (!detail) return []
+
+  return [
+    { label: '总行数', value: detail.totalRows },
+    { label: '成功', value: detail.insertedRows },
+    { label: '已存在', value: detail.existingRows },
+    { label: '异常', value: detail.invalidRows },
+  ]
+})
+
+async function loadHistory(): Promise<void> {
+  historyLoading.value = true
+  try {
+    const result = await importCenterApi.listImportJobs(props.type, { page: 1, pageSize: 20 })
+    history.value = result.list
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '加载导入历史失败')
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+function openHistory(): void {
+  dialogView.value = 'list'
+  historyOpen.value = true
+  void loadHistory()
+}
+
+function backToList(): void {
+  dialogView.value = 'list'
+  detailJob.value = null
+  detailRows.value = []
+  detailLoading.value = false
+}
+
+async function openDetail(jobId: string): Promise<void> {
+  dialogView.value = 'detail'
+  detailJob.value = null
+  detailRows.value = []
+  detailLoading.value = true
+  try {
+    const [jobResult, rowsResult] = await Promise.all([
+      importCenterApi.getImportJob(jobId),
+      importCenterApi.listImportRows(jobId, { page: 1, pageSize: 20 }),
+    ])
+    detailJob.value = jobResult
+    detailRows.value = rowsResult.list
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '加载导入记录详情失败')
+    backToList()
+  } finally {
+    detailLoading.value = false
+  }
+}
 
 let progressTimer: ReturnType<typeof setInterval> | undefined
 
@@ -452,6 +553,10 @@ function formatFileSize(bytes: number): string {
 <template>
   <BasicPage :title="preset.pageTitle" :description="preset.pageDescription">
     <template #actions>
+      <Button variant="outline" @click="openHistory">
+        <HistoryIcon />
+        导入历史
+      </Button>
       <Button variant="outline" @click="emit('back')">
         <ArrowLeftIcon />
         {{ preset.backLabel }}
@@ -855,5 +960,171 @@ function formatFileSize(bytes: number): string {
         </CardContent>
       </Card>
     </div>
+
+    <Dialog v-model:open="historyOpen">
+      <DialogContent class="sm:max-w-3xl">
+        <DialogHeader class="flex flex-row items-start justify-between gap-4">
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <DialogTitle class="flex items-center gap-1.5">
+              <Button
+                v-if="dialogView === 'detail'"
+                variant="ghost"
+                size="icon"
+                aria-label="返回历史列表"
+                @click="backToList"
+              >
+                <ArrowLeftIcon />
+              </Button>
+              {{ dialogView === 'detail' ? '导入记录详情' : '导入历史' }}
+              <StatusBadge
+                v-if="dialogView === 'detail' && detailJob"
+                :label="JOB_STATUS_LABEL[detailJob.status] ?? detailJob.status"
+                :tone="JOB_STATUS_TONE[detailJob.status] ?? 'neutral'"
+                size="sm"
+              />
+            </DialogTitle>
+            <DialogDescription v-if="dialogView === 'detail'" class="break-all">
+              {{
+                detailJob
+                  ? `${detailJob.fileName} · ${formatDateTime(detailJob.createdAt)}`
+                  : '正在加载导入记录...'
+              }}
+            </DialogDescription>
+            <DialogDescription v-else>
+              仅显示你有权限查看的记录，点击任意一行查看详情。
+            </DialogDescription>
+          </div>
+          <Button
+            v-if="dialogView === 'list'"
+            variant="ghost"
+            size="icon"
+            :disabled="historyLoading"
+            aria-label="刷新导入记录"
+            @click="loadHistory"
+          >
+            <RefreshCwIcon :class="historyLoading ? 'animate-spin' : ''" />
+          </Button>
+        </DialogHeader>
+
+        <!-- 列表视图 -->
+        <div v-if="dialogView === 'list'" class="max-h-[60vh] overflow-y-auto">
+          <div v-if="historyLoading" class="flex flex-col gap-2" aria-label="加载导入记录中">
+            <Skeleton v-for="n in 5" :key="n" class="h-10 w-full" />
+          </div>
+          <Empty v-else-if="history.length === 0" class="border border-dashed py-8">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FileSpreadsheetIcon />
+              </EmptyMedia>
+              <EmptyTitle class="text-sm">暂无导入记录</EmptyTitle>
+              <EmptyDescription class="text-xs">
+                上传文件完成首次导入后，记录会显示在这里。
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+          <Table v-else>
+            <TableHeader>
+              <TableRow>
+                <TableHead>文件</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead class="text-right">总行数</TableHead>
+                <TableHead class="text-right">成功 / 异常</TableHead>
+                <TableHead class="text-right">导入时间</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow
+                v-for="item in history"
+                :key="item.id"
+                class="cursor-pointer"
+                @click="openDetail(item.id)"
+              >
+                <TableCell>
+                  <div class="flex min-w-0 items-center gap-2">
+                    <FileSpreadsheetIcon class="size-4 shrink-0 text-muted-foreground" />
+                    <span class="max-w-48 truncate text-sm font-medium" :title="item.fileName">
+                      {{ item.fileName }}
+                    </span>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <StatusBadge
+                    :label="JOB_STATUS_LABEL[item.status] ?? item.status"
+                    :tone="JOB_STATUS_TONE[item.status] ?? 'neutral'"
+                    size="sm"
+                  />
+                </TableCell>
+                <TableCell class="text-right tabular-nums">{{ item.totalRows }}</TableCell>
+                <TableCell class="text-right tabular-nums">
+                  <span class="text-foreground">{{ item.insertedRows }}</span>
+                  <span class="text-muted-foreground"> / {{ item.invalidRows }}</span>
+                </TableCell>
+                <TableCell class="text-right text-muted-foreground">
+                  {{ formatDateTime(item.createdAt) }}
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+
+        <!-- 详情视图 -->
+        <div v-else class="max-h-[60vh] overflow-y-auto">
+          <div v-if="detailLoading" class="flex flex-col gap-3">
+            <Skeleton class="h-20 w-full" />
+            <Skeleton class="h-32 w-full" />
+          </div>
+          <div v-else-if="detailJob" class="flex flex-col gap-5">
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div
+                v-for="stat in detailStats"
+                :key="stat.label"
+                class="rounded-lg border bg-muted/30 p-3"
+              >
+                <p class="text-xs text-muted-foreground">{{ stat.label }}</p>
+                <p class="mt-1 text-2xl font-semibold tabular-nums">{{ stat.value }}</p>
+              </div>
+            </div>
+
+            <Alert v-if="detailJob.errorMessage" variant="destructive">
+              <TriangleAlertIcon />
+              <AlertTitle>任务错误</AlertTitle>
+              <AlertDescription>{{ detailJob.errorMessage }}</AlertDescription>
+            </Alert>
+
+            <div class="flex flex-col gap-2">
+              <p class="text-sm font-medium">异常明细</p>
+              <Empty v-if="invalidRows.length === 0" class="border border-dashed py-6">
+                <EmptyHeader>
+                  <EmptyTitle class="text-sm">没有异常行</EmptyTitle>
+                  <EmptyDescription class="text-xs"
+                    >该次导入未发现校验失败的记录。</EmptyDescription
+                  >
+                </EmptyHeader>
+              </Empty>
+              <ul v-else class="flex flex-col gap-2">
+                <li
+                  v-for="row in invalidRows"
+                  :key="row.id"
+                  class="rounded-md border p-2.5 text-xs"
+                >
+                  <div class="flex items-center gap-2">
+                    <span class="text-[11px] text-muted-foreground">第 {{ row.rowNumber }} 行</span>
+                    <StatusBadge
+                      :label="ROW_STATUS_LABEL[row.status]"
+                      :tone="ROW_STATUS_TONE[row.status]"
+                      size="sm"
+                    />
+                  </div>
+                  <p class="mt-1 text-sm">{{ row.errorMessage || '校验失败' }}</p>
+                </li>
+              </ul>
+              <p v-if="detailRows.length > 0" class="text-[11px] text-muted-foreground">
+                仅展示前 {{ detailRows.length }} 行预览数据。
+              </p>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   </BasicPage>
 </template>

@@ -472,9 +472,24 @@ export class StudentBatchImportService {
     query: { page: number; pageSize: number },
   ) {
     await this.batches.findById(batchId)
-    await this.assertScopeNotNone(actorUserId, PermissionCode.GRADUATION_BATCH_STUDENT_READ)
 
-    return this.jobs.listByBatch(batchId, query)
+    const scope = await this.scopeService.resolve(
+      actorUserId,
+      PermissionCode.GRADUATION_BATCH_STUDENT_READ,
+    )
+
+    if (scope.kind === 'NONE') {
+      throw new ForbiddenException({
+        code: 40300,
+        data: null,
+        message: '没有可用的导入任务访问范围',
+      })
+    }
+
+    // 与 requireJob 的访问控制保持一致：全校范围看全部，其余只看本人创建的任务
+    const createdById = scope.kind === 'ALL' ? undefined : actorUserId
+
+    return this.jobs.listByBatch(batchId, { ...query, createdById })
   }
 
   /** 错误报告：只包含无效行，导出带原始字段与错误说明的 xlsx */
