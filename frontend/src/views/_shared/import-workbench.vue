@@ -43,6 +43,7 @@ import type { StatusTone } from '@/constants/rbac-labels'
 import { formatDateTime, orPlaceholder } from '@/lib/format'
 import * as importCenterApi from '@/services/api/import-center.api'
 import type { ImportJobItem, ImportRowEdit, ImportRowItem } from '@/services/api/import-center.api'
+import { useAuthStore } from '@/stores/auth'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -51,6 +52,7 @@ import {
   FileSpreadsheetIcon,
   HistoryIcon,
   RefreshCwIcon,
+  Trash2Icon,
   TriangleAlertIcon,
   UploadIcon,
   XIcon,
@@ -230,9 +232,18 @@ const history = ref<ImportJobItem[]>([])
 const historyLoading = ref(false)
 const detailJob = ref<ImportJobItem | null>(null)
 const detailRows = ref<ImportRowItem[]>([])
+const invalidDetailRows = ref<ImportRowItem[]>([])
 const detailLoading = ref(false)
+const downloadingSource = ref(false)
+const authStore = useAuthStore()
+const deleteDialogOpen = ref(false)
+const pendingDelete = ref<ImportJobItem | null>(null)
+const deletingJobId = ref<string | null>(null)
 
-const invalidRows = computed(() => detailRows.value.filter((row) => row.status === 'INVALID'))
+/** 只有上传者本人可以删除，管理员查看他人记录时也不显示删除入口 */
+const canDeleteJob = (item: ImportJobItem): boolean => item.createdById === authStore.user?.id
+
+const invalidRows = computed(() => invalidDetailRows.value)
 const detailStats = computed(() => {
   const detail = detailJob.value
   if (!detail) return []
@@ -267,6 +278,7 @@ function backToList(): void {
   dialogView.value = 'list'
   detailJob.value = null
   detailRows.value = []
+  invalidDetailRows.value = []
   detailLoading.value = false
 }
 
@@ -274,14 +286,18 @@ async function openDetail(jobId: string): Promise<void> {
   dialogView.value = 'detail'
   detailJob.value = null
   detailRows.value = []
+  invalidDetailRows.value = []
   detailLoading.value = true
   try {
-    const [jobResult, rowsResult] = await Promise.all([
+    const [jobResult, rowsResult, invalidResult] = await Promise.all([
       importCenterApi.getImportJob(jobId),
       importCenterApi.listImportRows(jobId, { page: 1, pageSize: 20 }),
+      importCenterApi.listImportInvalidRows(jobId),
     ])
     detailJob.value = jobResult
     detailRows.value = rowsResult.list
+    // 异常行常常不在第一页预览里，必须按状态单独取全量才能正常呈现
+    invalidDetailRows.value = invalidResult
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '加载导入记录详情失败')
     backToList()
@@ -512,6 +528,48 @@ async function handleDownloadErrorReport(): Promise<void> {
     toast.error(error instanceof Error ? error.message : '错误报告下载失败')
   } finally {
     downloadingReport.value = false
+  }
+}
+
+function askDeleteJob(item: ImportJobItem): void {
+  if (!canDeleteJob(item)) return
+  pendingDelete.value = item
+  deleteDialogOpen.value = true
+}
+
+async function handleDeleteJob(): Promise<void> {
+  const target = pendingDelete.value
+  if (!target || deletingJobId.value !== null) return
+
+  deletingJobId.value = target.id
+
+  try {
+    await importCenterApi.deleteImportJob(target.id)
+    toast.success('导入记录及源文件已删除')
+    if (detailJob.value?.id === target.id) backToList()
+    await loadHistory()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '删除导入记录失败')
+  } finally {
+    deleteDialogOpen.value = false
+    pendingDelete.value = null
+    deletingJobId.value = null
+  }
+}
+
+/** 取回该次导入上传的原始文件，按文件记录里的 provider 读取真实存储位置 */
+async function handleDownloadSource(): Promise<void> {
+  if (!detailJob.value || downloadingSource.value) return
+
+  downloadingSource.value = true
+
+  try {
+    const blob = await importCenterApi.downloadImportSource(detailJob.value.id)
+    triggerBlobDownload(blob, detailJob.value.fileName)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '下载原始文件失败')
+  } finally {
+    downloadingSource.value = false
   }
 }
 
@@ -963,48 +1021,45 @@ function formatFileSize(bytes: number): string {
 
     <Dialog v-model:open="historyOpen">
       <DialogContent class="sm:max-w-3xl">
-        <DialogHeader class="flex flex-row items-start justify-between gap-4">
-          <div class="flex min-w-0 flex-col gap-1.5">
-            <DialogTitle class="flex items-center gap-1.5">
-              <Button
-                v-if="dialogView === 'detail'"
-                variant="ghost"
-                size="icon"
-                aria-label="返回历史列表"
-                @click="backToList"
-              >
-                <ArrowLeftIcon />
-              </Button>
-              {{ dialogView === 'detail' ? '导入记录详情' : '导入历史' }}
-              <StatusBadge
-                v-if="dialogView === 'detail' && detailJob"
-                :label="JOB_STATUS_LABEL[detailJob.status] ?? detailJob.status"
-                :tone="JOB_STATUS_TONE[detailJob.status] ?? 'neutral'"
-                size="sm"
-              />
-            </DialogTitle>
-            <DialogDescription v-if="dialogView === 'detail'" class="break-all">
-              {{
-                detailJob
-                  ? `${detailJob.fileName} · ${formatDateTime(detailJob.createdAt)}`
-                  : '正在加载导入记录...'
-              }}
-            </DialogDescription>
-            <DialogDescription v-else>
-              仅显示你有权限查看的记录，点击任意一行查看详情。
-            </DialogDescription>
-          </div>
-          <Button
-            v-if="dialogView === 'list'"
-            variant="ghost"
-            size="icon"
-            :disabled="historyLoading"
-            aria-label="刷新导入记录"
-            @click="loadHistory"
-          >
-            <RefreshCwIcon :class="historyLoading ? 'animate-spin' : ''" />
-          </Button>
+        <DialogHeader class="pr-8">
+          <DialogTitle class="flex items-center gap-1.5">
+            <Button
+              v-if="dialogView === 'detail'"
+              variant="ghost"
+              size="icon"
+              aria-label="返回历史列表"
+              @click="backToList"
+            >
+              <ArrowLeftIcon />
+            </Button>
+            {{ dialogView === 'detail' ? '导入记录详情' : '导入历史' }}
+            <StatusBadge
+              v-if="dialogView === 'detail' && detailJob"
+              :label="JOB_STATUS_LABEL[detailJob.status] ?? detailJob.status"
+              :tone="JOB_STATUS_TONE[detailJob.status] ?? 'neutral'"
+              size="sm"
+            />
+          </DialogTitle>
+          <DialogDescription v-if="dialogView === 'detail'" class="break-all">
+            {{
+              detailJob
+                ? `${detailJob.fileName} · ${formatDateTime(detailJob.createdAt)}`
+                : '正在加载导入记录...'
+            }}
+          </DialogDescription>
+          <DialogDescription v-else>
+            记录本业务模块历次批量导入的任务状态、成功/异常行数与错误明细；原始文件已按本地磁盘或七牛云存储保存，可下载取回。点击任意一行查看详情。
+          </DialogDescription>
         </DialogHeader>
+
+        <!-- 列表工具栏：与右上角关闭按钮分离，避免两个图标按钮挤在一起 -->
+        <div v-if="dialogView === 'list'" class="flex items-center justify-between gap-4">
+          <p class="text-xs text-muted-foreground">共 {{ history.length }} 条记录</p>
+          <Button variant="outline" size="sm" :disabled="historyLoading" @click="loadHistory">
+            <RefreshCwIcon :class="historyLoading ? 'animate-spin' : ''" class="size-3.5" />
+            刷新记录
+          </Button>
+        </div>
 
         <!-- 列表视图 -->
         <div v-if="dialogView === 'list'" class="max-h-[60vh] overflow-y-auto">
@@ -1030,6 +1085,7 @@ function formatFileSize(bytes: number): string {
                 <TableHead class="text-right">总行数</TableHead>
                 <TableHead class="text-right">成功 / 异常</TableHead>
                 <TableHead class="text-right">导入时间</TableHead>
+                <TableHead class="w-14 text-right">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1062,6 +1118,19 @@ function formatFileSize(bytes: number): string {
                 <TableCell class="text-right text-muted-foreground">
                   {{ formatDateTime(item.createdAt) }}
                 </TableCell>
+                <TableCell class="text-right" @click.stop>
+                  <Button
+                    v-if="canDeleteJob(item)"
+                    variant="ghost"
+                    size="icon-sm"
+                    :disabled="deletingJobId !== null"
+                    :aria-label="`删除导入记录 ${item.fileName}`"
+                    title="删除记录及源文件"
+                    @click="askDeleteJob(item)"
+                  >
+                    <Trash2Icon class="size-4 text-muted-foreground hover:text-destructive" />
+                  </Button>
+                </TableCell>
               </TableRow>
             </TableBody>
           </Table>
@@ -1083,6 +1152,30 @@ function formatFileSize(bytes: number): string {
                 <p class="text-xs text-muted-foreground">{{ stat.label }}</p>
                 <p class="mt-1 text-2xl font-semibold tabular-nums">{{ stat.value }}</p>
               </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+              <div class="min-w-0">
+                <p class="truncate text-sm font-medium">{{ detailJob.fileName }}</p>
+                <p class="text-[11px] text-muted-foreground">
+                  <template v-if="detailJob.fileId">
+                    存储位置：{{ detailJob.provider === 'QINIU_S3' ? '七牛云存储' : '本地磁盘' }}
+                    · 上传的原始文件可随时取回
+                  </template>
+                  <template v-else>原始文件已被移除，仅保留导入记录</template>
+                </p>
+              </div>
+              <Button
+                v-if="detailJob.fileId"
+                variant="outline"
+                size="sm"
+                :disabled="downloadingSource"
+                @click="handleDownloadSource"
+              >
+                <Spinner v-if="downloadingSource" class="size-3.5" />
+                <DownloadIcon v-else class="size-3.5" />
+                下载原始文件
+              </Button>
             </div>
 
             <Alert v-if="detailJob.errorMessage" variant="destructive">
@@ -1119,12 +1212,31 @@ function formatFileSize(bytes: number): string {
                 </li>
               </ul>
               <p v-if="detailRows.length > 0" class="text-[11px] text-muted-foreground">
-                仅展示前 {{ detailRows.length }} 行预览数据。
+                预览表仅展示前 {{ detailRows.length }} 行；上方异常明细已列出全部
+                {{ invalidRows.length }} 条异常行。
               </p>
             </div>
           </div>
         </div>
       </DialogContent>
     </Dialog>
+
+    <ConfirmDialog
+      v-model:open="deleteDialogOpen"
+      destructive
+      :is-loading="deletingJobId !== null"
+      cancel-button-text="取消"
+      confirm-button-text="删除记录及源文件"
+      @confirm="handleDeleteJob"
+    >
+      <template #title>删除导入记录</template>
+      <template #description>
+        <p>
+          删除「{{
+            pendingDelete?.fileName
+          }}」的导入记录及全部预览行；其源文件也会从当前存储位置（本地磁盘或七牛云）一并移除。此操作不可恢复。
+        </p>
+      </template>
+    </ConfirmDialog>
   </BasicPage>
 </template>

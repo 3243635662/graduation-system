@@ -62,6 +62,7 @@ function asPurpose(value: unknown): FilePurpose {
 
 function createFakePrisma() {
   const rows = new Map<string, FileObjectModel>()
+  const importJobs: Array<{ fileId: string | null; status: string }> = []
 
   const api = {
     fileObject: {
@@ -164,9 +165,35 @@ function createFakePrisma() {
         return list
       },
     },
+    importJob: {
+      async count(args: {
+        where: { fileId: string; status?: { in?: string[] } }
+      }): Promise<number> {
+        return importJobs.filter(
+          (job) =>
+            job.fileId === args.where.fileId &&
+            (args.where.status?.in === undefined || args.where.status.in.includes(job.status)),
+        ).length
+      },
+      async updateMany(args: {
+        where: { fileId: string }
+        data: { fileId: null }
+      }): Promise<{ count: number }> {
+        let count = 0
+
+        for (const job of importJobs) {
+          if (job.fileId === args.where.fileId) {
+            job.fileId = args.data.fileId
+            count += 1
+          }
+        }
+
+        return { count }
+      },
+    },
   }
 
-  return { api, rows }
+  return { api, rows, importJobs }
 }
 
 function pdfStream(): Readable {
@@ -497,6 +524,29 @@ describe('FilesService', () => {
 
     expect(fake.rows.get(dto.id)?.status).toBe('AVAILABLE')
     expect(await exists(path.join(localRoot, row.objectKey))).toBe(true)
+  })
+
+  it('管理端删除已结束任务引用的文件时断开任务引用', async () => {
+    const dto = await upload()
+    const row = fake.rows.get(dto.id)!
+    fake.importJobs.push({ fileId: dto.id, status: 'SUCCEEDED' })
+
+    const deleted = await service.deleteManagedFile(dto.id, 'u1')
+
+    expect(deleted.status).toBe('DELETED')
+    expect(await exists(path.join(localRoot, row.objectKey))).toBe(false)
+    expect(fake.importJobs[0]?.fileId).toBeNull()
+  })
+
+  it('管理端删除拒绝仍在进行中的导入任务引用', async () => {
+    const dto = await upload()
+    fake.importJobs.push({ fileId: dto.id, status: 'IMPORTING' })
+
+    await expect(service.deleteManagedFile(dto.id, 'u1')).rejects.toBeInstanceOf(
+      FileReferencedError,
+    )
+    expect(fake.rows.get(dto.id)?.status).toBe('AVAILABLE')
+    expect(fake.importJobs[0]?.fileId).toBe(dto.id)
   })
 
   it('物理删除失败：进入 DELETE_FAILED 并保留定位与校验元数据', async () => {

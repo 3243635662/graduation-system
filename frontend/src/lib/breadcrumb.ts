@@ -13,6 +13,8 @@ const VIEW_LABELS: Readonly<Record<string, string>> = {
 
 const STATIC_ROUTE_TRAILS: Readonly<Record<string, HeaderBreadcrumbItem[]>> = {
   '/profile': [{ title: '个人中心' }],
+  '/settings': [{ title: '系统管理' }, { title: '系统设置' }],
+  '/settings/storage': [{ title: '系统管理' }, { title: '系统设置' }],
   '/graduation-batches/recycle-bin': [
     { title: '毕业管理' },
     { title: '毕业批次与名单', to: '/graduation-batches' },

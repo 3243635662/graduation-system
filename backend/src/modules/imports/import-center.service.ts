@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common'
 
@@ -14,6 +15,7 @@ import type { ImportType } from '../../../generated/prisma/client.js'
 import type { ImportJobModel } from '../../../generated/prisma/models.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
+import { FilesService } from '../files/files.service.js'
 import {
   organizationForbidden,
   OrganizationScopeService,
@@ -85,6 +87,7 @@ export class ImportCenterService {
     private readonly jobs: ImportJobService,
     private readonly audit: AuditService,
     private readonly scopeService: OrganizationScopeService,
+    private readonly files: FilesService,
     @Inject('IMPORT_HANDLERS') handlers: ImportHandler[],
   ) {
     for (const handler of handlers) this.handlers.set(handler.type, handler)
@@ -144,6 +147,26 @@ export class ImportCenterService {
       input.batchId ?? input.organizationUnitId ?? (await this.getSchoolRootId()),
     )
 
+    /*
+     * 先把原始文件真实写入当前默认存储（本地磁盘 / 七牛云）。
+     * 写盘失败直接终止导入，绝不创建「解析成功但云端没有文件」的假成功任务。
+     */
+    let sourceFile
+
+    try {
+      sourceFile = await this.files.uploadImportSource({
+        actorUserId: input.actorUserId,
+        originalName: input.fileName,
+        buffer: input.buffer,
+      })
+    } catch (error) {
+      throw new InternalServerErrorException({
+        code: 50000,
+        data: null,
+        message: `导入源文件写入存储失败，导入已终止：${error instanceof Error ? error.message : '未知错误'}`,
+      })
+    }
+
     const parsed = input.fileName.toLowerCase().endsWith('.csv')
       ? await parseGenericSpreadsheetStream(
           Readable.from(input.buffer),
@@ -176,11 +199,11 @@ export class ImportCenterService {
       {
         type: input.type,
         batchId: input.batchId,
-        fileId: null,
+        fileId: sourceFile.id,
         fileName: input.fileName,
         fileSizeBytes: BigInt(input.buffer.byteLength),
-        fileSha256: null,
-        provider: 'LOCAL',
+        fileSha256: sourceFile.sha256,
+        provider: sourceFile.provider,
         createdById: input.actorUserId,
         status: parsed.issues.length > 0 ? 'FAILED' : 'PREVIEWED',
         sheetNames: parsed.sheetNames,
@@ -521,6 +544,71 @@ export class ImportCenterService {
     return this.jobs.findDetail(jobId)
   }
 
+  /**
+   * 删除本人创建的导入记录，并附带删除源文件。
+   *
+   * - 权限只看 uploadedBy / createdById 是否与操作者一致，全校范围也不能删他人的记录；
+   * - 文件删除走 FilesService.deleteFile，按 FileObject.provider 适配本地磁盘与七牛云；
+   * - 先删物理对象再删任务：物理删除失败时保留任务，避免出现「记录已删但文件残留」。
+   */
+  async deleteJob(actorUserId: string, jobId: string): Promise<void> {
+    const job = await this.jobs.findById(jobId)
+
+    if (!job) throw new NotFoundException('导入任务不存在')
+
+    if (job.createdById !== actorUserId) {
+      throw new ForbiddenException({
+        code: 40300,
+        data: null,
+        message: '只能删除本人创建的导入记录',
+      })
+    }
+
+    if (job.status === 'IMPORTING') {
+      throw new BadRequestException('导入进行中的任务不能删除')
+    }
+
+    if (job.fileId !== null) {
+      try {
+        await this.files.deleteFile(job.fileId, {
+          actor: { type: 'USER', userId: actorUserId },
+          // 多个任务复用同一源文件时保留文件；正常情况一个任务对应一个文件
+          referenceCheck: async (file) =>
+            (await this.prisma.importJob.count({ where: { fileId: file.id } })) > 1,
+        })
+      } catch (error) {
+        throw new BadRequestException(
+          `源文件删除失败，导入记录未删除：${error instanceof Error ? error.message : '未知错误'}`,
+        )
+      }
+    }
+
+    await this.prisma.importJob.delete({ where: { id: jobId } })
+
+    await this.audit.record({
+      actor: { type: 'USER', userId: actorUserId },
+      action: 'import.center.delete',
+      targetType: 'IMPORT_JOB',
+      targetId: jobId,
+      result: 'SUCCESS',
+      before: {
+        type: job.type,
+        fileName: job.fileName,
+        fileId: job.fileId,
+        provider: job.provider,
+      },
+    })
+  }
+
+  /** 详情预览用：返回该任务全部异常行，不受分页限制 */
+  async invalidRows(actorUserId: string, jobId: string) {
+    await this.requireJob(actorUserId, jobId)
+
+    const rows = await this.jobs.listRowsByStatus(jobId, 'INVALID')
+
+    return rows.map(toImportRowDto)
+  }
+
   async errorReport(actorUserId: string, jobId: string): Promise<Buffer> {
     const job = await this.requireJob(actorUserId, jobId)
 
@@ -540,6 +628,24 @@ export class ImportCenterService {
         }
       }),
       columns: handler.columns.map((column) => ({ key: column.key, header: column.header })),
+    })
+  }
+
+  /**
+   * 取回导入原始文件。
+   *
+   * requireJob 已完成范围授权，FilesService 只负责按 FileObject.provider
+   * 选择真实存储位置读取，默认 Provider 改变后仍能从原位置取回。
+   */
+  async sourceFile(actorUserId: string, jobId: string) {
+    const job = await this.requireJob(actorUserId, jobId)
+
+    if (job.fileId === null) {
+      throw new NotFoundException('该导入记录没有可下载的原始文件')
+    }
+
+    return this.files.openReadStream(job.fileId, {
+      authorize: () => true,
     })
   }
 }

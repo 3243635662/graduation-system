@@ -241,6 +241,11 @@ export class UsersService {
   async updateAccount(actorId: string, userId: string, input: UpdateUserAccountBody) {
     await this.findOne(actorId, userId)
 
+    // 防止管理员把自己禁用或锁定后无法再登录（只能改回 ACTIVE 或不动状态）
+    if (userId === actorId && input.status !== undefined && input.status !== 'ACTIVE') {
+      throw new ForbiddenException('不能禁用或锁定自己的账号')
+    }
+
     if (input.status) {
       await this.prisma.user.update({
         where: { id: userId },

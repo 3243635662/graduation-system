@@ -44,3 +44,5 @@ desktop.ini
 *.suo
 *.sw?
 *.local
+
+.codebuddy

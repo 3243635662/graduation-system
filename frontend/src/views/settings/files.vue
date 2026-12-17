@@ -2,11 +2,13 @@
 /**
  * 文件记录 /settings/files
  *
- * 管理端视图：查看所有文件对象，删除时后端先做引用检查，再删除物理对象；
+ * 管理端视图：查看所有文件对象；仅持 system:file:delete 权限的学校管理员可删除。
+ * 已结束导入任务引用的文件可删除并自动断开任务引用；进行中的任务仍会阻止删除。
  * 数据库记录保留为 DELETED，便于追溯。
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,9 +22,10 @@ import {
 import { useListQuery } from '@/composables/use-list-query'
 import { formatDateTime } from '@/lib/format'
 import { deleteFileRecord, listFileRecords } from '@/services/api/files.api'
-import type { FileRecordItem } from '@graduation/shared'
-import { RefreshCwIcon, Trash2Icon } from '@lucide/vue'
-import { ref } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+import { PermissionCode, type FileRecordItem } from '@graduation/shared'
+import { InfoIcon, RefreshCwIcon, Trash2Icon } from '@lucide/vue'
+import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 const columns: DataTableColumn[] = [
@@ -68,9 +71,15 @@ const { rows, total, page, pageSize, loading, refreshing, refresh, changePage, c
     filters: () => ({}),
   })
 
+const authStore = useAuthStore()
 const deleteOpen = ref(false)
 const deleteTarget = ref<FileRecordItem | null>(null)
 const deleting = ref(false)
+
+/** 只有持 system:file:delete 的学校管理员能看到管理端删除入口 */
+const canDeleteRecords = computed(
+  () => authStore.user?.permissions.includes(PermissionCode.SYSTEM_FILE_DELETE) ?? false,
+)
 
 function formatBytes(value: string): string {
   const bytes = Number(value)
@@ -109,9 +118,16 @@ async function confirmDelete(): Promise<void> {
 <template>
   <BasicPage
     title="文件记录"
-    description="查看文件上传记录；删除会同时清理本地磁盘或七牛云上的物理对象。"
+    description="底层物理文件台账：查看并清理本地磁盘或七牛云上的持久化文件对象。"
   >
     <div class="flex flex-col gap-4">
+      <Alert>
+        <InfoIcon class="size-4" />
+        <AlertDescription class="text-xs">
+          本页仅统计<strong>已持久化保存到存储介质</strong>的物理文件（如论文、开题材料、批次名单源文件）。组织/教职工/学生花名册导入的校验明细与成功记录，请前往对应导入工作台的「导入记录」中查看。
+        </AlertDescription>
+      </Alert>
+
       <div class="flex items-center justify-between gap-3">
         <p class="text-sm text-muted-foreground">共 {{ total }} 条记录</p>
         <Button variant="outline" size="sm" :disabled="refreshing" @click="refresh">
@@ -164,6 +180,7 @@ async function confirmDelete(): Promise<void> {
 
         <template #cell-actions="{ row }">
           <Button
+            v-if="canDeleteRecords"
             variant="ghost"
             size="icon-sm"
             title="删除记录并清理物理文件"
@@ -183,7 +200,7 @@ async function confirmDelete(): Promise<void> {
           <DialogDescription>
             将删除「{{
               deleteTarget?.originalName
-            }}」的物理文件，数据库记录保留为已删除。仍被导入任务 引用时会拒绝删除。
+            }}」的物理文件，数据库记录保留为已删除；已结束的导入任务会保留但不再关联该文件。仍被进行中导入任务引用时会拒绝删除。
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

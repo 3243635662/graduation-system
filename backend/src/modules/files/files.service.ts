@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import type { Readable } from 'node:stream'
+import { createHash, randomUUID } from 'node:crypto'
+import { Readable } from 'node:stream'
 
 import type { FileRecordItem, PaginatedData } from '@graduation/shared'
 import { Inject, Injectable, Logger } from '@nestjs/common'
@@ -14,13 +14,19 @@ import type { StorageReadResult } from '../storage/object-storage.provider.js'
 import { StorageProviderSelector } from '../storage/storage-provider.selector.js'
 import { STORAGE_CONFIG, type StorageConfig } from '../storage/storage.config.js'
 import { StorageInvalidRangeError, StorageObjectNotFoundError } from '../storage/storage.errors.js'
-import { resolveFilePolicy, type FileTypePolicy } from './file-policy.js'
+import {
+  resolveFilePolicy,
+  sanitizeExtension,
+  sanitizeOriginalName,
+  type FileTypePolicy,
+} from './file-policy.js'
 import {
   FileAccessDeniedError,
   FileNotAvailableError,
   FileNotFoundError,
   FilePurposeNotAllowedError,
   FileRangeNotSatisfiableError,
+  FileTypeNotAllowedError,
   FileReferencedError,
   FileUploadFailedError,
 } from './file.errors.js'
@@ -95,6 +101,46 @@ export class FilesService {
     })
 
     return this.persistStagedFile(staged, input)
+  }
+
+  /**
+   * 业务模块已在内存中拿到文件时直接落盘，不经过 multipart 暂存。
+   *
+   * 复用与 uploadFile 相同的 Provider 选择、写盘校验、状态机与审计链路；
+   * 写入失败会抛出 FileUploadFailedError，调用方必须据此终止业务流程。
+   */
+  async uploadImportSource(input: {
+    actorUserId: string
+    originalName: string
+    buffer: Buffer
+  }): Promise<FileObjectDto> {
+    const extension = sanitizeExtension(input.originalName)
+
+    if (extension !== 'csv' && extension !== 'xlsx') {
+      throw new FileTypeNotAllowedError('导入源文件仅支持 .csv 或 .xlsx')
+    }
+
+    const mimeType =
+      extension === 'csv'
+        ? 'text/csv'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    const staged: StagedUpload = {
+      sizeBytes: input.buffer.byteLength,
+      sha256: createHash('sha256').update(input.buffer).digest('hex'),
+      mimeType,
+      extension,
+      originalName: sanitizeOriginalName(input.originalName),
+      streamFactory: () => Readable.from(input.buffer),
+      cleanup: async () => undefined,
+    }
+
+    return this.persistStagedFile(staged, {
+      actorUserId: input.actorUserId,
+      purpose: 'GENERAL_ATTACHMENT',
+      stream: Readable.from(input.buffer),
+      originalName: staged.originalName,
+      clientMimeType: mimeType,
+    })
   }
 
   /** 内部元数据查询；调用方必须自行完成业务授权 */
@@ -298,16 +344,60 @@ export class FilesService {
     return this.deleteFile(fileId, { actor: { type: 'USER', userId: actorUserId } })
   }
 
-  /** 管理端删除：先检查业务引用，再删物理对象；记录保留为 DELETED */
+  /**
+   * 管理端删除：仅持 SYSTEM_FILE_DELETE 的角色可经控制器守卫调用。
+   *
+   * - 仍被进行中的导入任务引用时拒绝，避免删掉正在使用的源文件；
+   * - 已结束的任务保留历史记录，物理删除成功后把 fileId 置空（与 schema 约定一致）；
+   * - 物理对象按 FileObject.provider 选择本地磁盘或七牛云，失败则保留元数据待重试。
+   */
   async deleteManagedFile(fileId: string, actorUserId: string): Promise<FileObjectDto> {
-    return this.deleteFile(fileId, {
-      actor: { type: 'USER', userId: actorUserId },
-      referenceCheck: async (file) => {
-        const referencedJobs = await this.prisma.importJob.count({ where: { fileId: file.id } })
-
-        return referencedJobs > 0
+    const activeJobs = await this.prisma.importJob.count({
+      where: {
+        fileId,
+        status: { in: ['PENDING', 'VALIDATING', 'PREVIEWED', 'IMPORTING'] },
       },
     })
+
+    if (activeJobs > 0) {
+      await this.recordAuditSafely({
+        actor: { type: 'USER', userId: actorUserId },
+        action: 'file.object.delete',
+        targetType: 'FILE_OBJECT',
+        targetId: fileId,
+        result: 'FAILURE',
+        source: 'WEB',
+        errorCode: 'FILE_REFERENCED',
+        after: { activeImportJobs: activeJobs },
+      })
+
+      throw new FileReferencedError(fileId)
+    }
+
+    const deleted = await this.deleteFile(fileId, {
+      actor: { type: 'USER', userId: actorUserId },
+    })
+
+    if (deleted.status === 'DELETED') {
+      const detached = await this.prisma.importJob.updateMany({
+        where: { fileId },
+        data: { fileId: null },
+      })
+
+      if (detached.count > 0) {
+        await this.recordAuditSafely({
+          actor: { type: 'USER', userId: actorUserId },
+          action: 'file.object.detach',
+          targetType: 'IMPORT_JOB',
+          targetId: null,
+          result: 'SUCCESS',
+          source: 'WEB',
+          after: { fileId, detachedJobs: detached.count },
+        })
+      }
+    }
+
+    return deleted
   }
 
   /**

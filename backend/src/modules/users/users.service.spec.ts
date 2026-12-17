@@ -79,6 +79,14 @@ function createHarness(
       }),
       count: vi.fn(async () => (options.users ?? [userRow()]).length),
       findFirst: vi.fn(async () => options.foundUser ?? null),
+      update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'user-1',
+        email: 'zhangsan@example.test',
+        phone: null,
+        realName: '张三',
+        avatarUrl: null,
+        status: data['status'] ?? 'ACTIVE',
+      })),
     },
     userRole: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
@@ -328,5 +336,46 @@ describe('UsersService.findOne', () => {
       status: 'ACTIVE',
     })
     expect(item.studentProfile).toBeNull()
+  })
+})
+
+describe('UsersService.updateAccount', () => {
+  it('不能把自己改为 DISABLED', async () => {
+    const harness = createHarness({ foundUser: userRow() })
+
+    await expect(
+      harness.service.updateAccount('user-1', 'user-1', { status: 'DISABLED' }),
+    ).rejects.toThrow('不能禁用或锁定自己的账号')
+    expect(harness.prisma.user.update).not.toHaveBeenCalled()
+  })
+
+  it('不能把自己改为 LOCKED', async () => {
+    const harness = createHarness({ foundUser: userRow() })
+
+    await expect(
+      harness.service.updateAccount('user-1', 'user-1', { status: 'LOCKED' }),
+    ).rejects.toThrow('不能禁用或锁定自己的账号')
+    expect(harness.prisma.user.update).not.toHaveBeenCalled()
+  })
+
+  it('允许把自己恢复为 ACTIVE', async () => {
+    const harness = createHarness({ foundUser: userRow() })
+
+    await expect(
+      harness.service.updateAccount('user-1', 'user-1', { status: 'ACTIVE' }),
+    ).resolves.toMatchObject({ status: 'ACTIVE' })
+  })
+
+  it('管理员仍可禁用其他账号', async () => {
+    const harness = createHarness({ foundUser: userRow() })
+
+    await harness.service.updateAccount('actor-major', 'user-1', { status: 'DISABLED' })
+
+    expect(harness.prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'user-1' },
+        data: { status: 'DISABLED' },
+      }),
+    )
   })
 })

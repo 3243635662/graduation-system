@@ -8,7 +8,10 @@ export interface ImportJobItem {
   status: string
   version: number
   batchId: string | null
+  fileId: string | null
   fileName: string
+  /** 源文件实际存储位置，下载时按此读取，不随默认 Provider 改变 */
+  provider: 'LOCAL' | 'QINIU_S3'
   totalRows: number
   validRows: number
   existingRows: number
@@ -123,6 +126,24 @@ export function cancelImport(jobId: string): Promise<ImportJobItem> {
 /** 下载错误报告（CSV）：携带 AccessToken */
 export function downloadImportErrorReport(jobId: string): Promise<Blob> {
   return apiFetch<Blob, 'blob'>(`${API}/jobs/${jobId}/error-report`, {
+    method: 'GET',
+    responseType: 'blob',
+  })
+}
+
+/** 导入记录的完整异常行（服务端按状态取全量，不受预览分页影响） */
+export function listImportInvalidRows(jobId: string): Promise<ImportRowItem[]> {
+  return apiRequest(`${API}/jobs/${jobId}/invalid-rows`, { method: 'GET' })
+}
+
+/** 删除本人创建的导入记录，并附带删除其源文件 */
+export function deleteImportJob(jobId: string): Promise<void> {
+  return apiRequest(`${API}/jobs/${jobId}`, { method: 'DELETE' })
+}
+
+/** 下载该次导入上传的原始文件（本地磁盘或七牛云均可取回） */
+export function downloadImportSource(jobId: string): Promise<Blob> {
+  return apiFetch<Blob, 'blob'>(`${API}/jobs/${jobId}/source`, {
     method: 'GET',
     responseType: 'blob',
   })

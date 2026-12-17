@@ -212,6 +212,11 @@ async function submitEdit(): Promise<void> {
 async function changeStatus(row: UserAccountItem, status: UserStatus): Promise<void> {
   if (row.status === status) return
 
+  if (row.id === authStore.user?.id && status !== 'ACTIVE') {
+    toast.error('不能禁用或锁定自己的账号')
+    return
+  }
+
   await submit(() => updateUserAccount(row.id, { status }), {
     success: `账号状态已更新为${USER_STATUS_LABEL[status]}`,
     onSuccess: async () => {
@@ -438,7 +443,10 @@ const roleBadgesByUserId = computed(() => {
                   <DropdownMenuItem
                     v-for="item in USER_STATUS_OPTIONS"
                     :key="item.value"
-                    :disabled="row.status === item.value"
+                    :disabled="
+                      row.status === item.value ||
+                      (row.id === authStore.user?.id && item.value !== 'ACTIVE')
+                    "
                     @click="changeStatus(row, item.value)"
                   >
                     设为{{ item.label }}

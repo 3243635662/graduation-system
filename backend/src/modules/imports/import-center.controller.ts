@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -19,6 +20,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import type { Response } from 'express'
 import { z } from 'zod'
 
+import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
 import { ApiPaginatedSuccessResponse } from '../../common/decorators/api-paginated-success-response.decorator.js'
 import { PaginatedQuery } from '../../common/decorators/paginated-query.decorator.js'
 import { paginationSchema } from '../../common/schemas/pagination.schema.js'
@@ -191,6 +193,25 @@ export class ImportCenterController {
     return this.service.cancel(params.jobId, authUser.userId)
   }
 
+  @Delete('jobs/:jobId')
+  @ApiOperation({ summary: '删除本人创建的导入记录及其源文件' })
+  @ApiErrorResponse({ status: 403, code: 40300, message: '只能删除本人创建的导入记录' })
+  async remove(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+  ) {
+    await this.service.deleteJob(authUser.userId, params.jobId)
+  }
+
+  @Get('jobs/:jobId/invalid-rows')
+  @ApiOperation({ summary: '导入任务的全部异常行（不受分页限制）' })
+  async invalidRows(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+  ) {
+    return this.service.invalidRows(authUser.userId, params.jobId)
+  }
+
   @Get('jobs/:jobId/error-report')
   @ApiOperation({ summary: '下载错误行报告（CSV）' })
   async errorReport(
@@ -208,5 +229,25 @@ export class ImportCenterController {
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )
     response.send(buffer)
+  }
+
+  @Get('jobs/:jobId/source')
+  @ApiOperation({ summary: '下载导入任务的原始文件' })
+  async sourceFile(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+    @Res() response: Response,
+  ) {
+    const { file, result } = await this.service.sourceFile(authUser.userId, params.jobId)
+
+    response.setHeader('Content-Type', result.contentType ?? file.mimeType)
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
+    )
+    response.setHeader('Content-Length', String(result.contentLength))
+
+    result.stream.on('error', () => response.destroy())
+    result.stream.pipe(response)
   }
 }

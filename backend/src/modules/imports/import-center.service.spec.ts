@@ -1,8 +1,11 @@
+import { Readable } from 'node:stream'
+
 import { BadRequestException } from '@nestjs/common'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { PrismaService } from '../../prisma/prisma.service.js'
 import type { AuditService } from '../audit/audit.service.js'
+import type { FilesService } from '../files/files.service.js'
 import type { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
 import { ImportCenterService } from './import-center.service.js'
 import type { ImportHandler, ImportRowVerdict } from './import-handler.js'
@@ -24,6 +27,10 @@ function harness(handler: ImportHandler) {
     $transaction: async (callback: (tx: unknown) => unknown) => callback(prisma),
     organizationUnit: {
       findFirst: vi.fn(async () => ({ id: 'org-school' })),
+    },
+    importJob: {
+      delete: vi.fn(async () => undefined),
+      count: vi.fn(async () => 1),
     },
   }
   const jobs = {
@@ -80,6 +87,26 @@ function harness(handler: ImportHandler) {
     saveVerdicts: vi.fn(async () => ({ id: 'job-1' })),
   }
   const audit = { record: vi.fn(async () => ({})) }
+  const files = {
+    uploadImportSource: vi.fn(async () => ({
+      id: 'file-1',
+      sha256: 'a'.repeat(64),
+      provider: 'QINIU_S3' as const,
+      originalName: 'staff.csv',
+      mimeType: 'text/csv',
+    })),
+    deleteFile: vi.fn(async () => ({ id: 'file-1', status: 'DELETED' })),
+    openReadStream: vi.fn(async () => ({
+      file: { originalName: 'staff.csv', mimeType: 'text/csv' },
+      result: {
+        stream: Readable.from(Buffer.from('csv')),
+        totalSize: 3,
+        contentLength: 3,
+        partial: false,
+        contentType: 'text/csv',
+      },
+    })),
+  }
   const scope = {
     assertOrgUnitAccess: vi.fn(async () => undefined),
     resolve: vi.fn(
@@ -97,10 +124,11 @@ function harness(handler: ImportHandler) {
     jobs as unknown as ImportJobService,
     audit as unknown as AuditService,
     scope as unknown as OrganizationScopeService,
+    files as unknown as FilesService,
     [handler],
   )
 
-  return { service, jobs, audit, scope, handler }
+  return { service, jobs, audit, scope, files, prisma, handler }
 }
 
 const csv = Buffer.from('\uFEFF工号\r\nT001\r\n', 'utf8')
@@ -243,6 +271,12 @@ describe('ImportCenterService', () => {
     await expect(service.errorReport('actor-1', 'job-1')).rejects.toMatchObject({
       response: { code: 40300 },
     })
+    await expect(service.invalidRows('actor-1', 'job-1')).rejects.toMatchObject({
+      response: { code: 40300 },
+    })
+    await expect(service.sourceFile('actor-1', 'job-1')).rejects.toMatchObject({
+      response: { code: 40300 },
+    })
   })
 
   it('历史列表：全校范围可看全部，非全校只看本人创建', async () => {
@@ -270,6 +304,194 @@ describe('ImportCenterService', () => {
       createdById: 'manager',
       page: 1,
       pageSize: 50,
+    })
+  })
+
+  it('预览先把原始文件写入当前存储，任务记录真实位置', async () => {
+    const { service, jobs, files } = harness(
+      handlerFixture({
+        status: 'VALID',
+        errorCode: null,
+        errorMessage: null,
+        entityId: null,
+      }),
+    )
+
+    await service.preview({
+      type: 'PERSONNEL_ROSTER',
+      actorUserId: 'actor-1',
+      batchId: null,
+      fileName: 'staff.csv',
+      mimeType: 'text/csv',
+      buffer: csv,
+    })
+
+    expect(files.uploadImportSource).toHaveBeenCalledWith({
+      actorUserId: 'actor-1',
+      originalName: 'staff.csv',
+      buffer: csv,
+    })
+    expect(jobs.createWithRows).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileId: 'file-1',
+        fileSha256: 'a'.repeat(64),
+        provider: 'QINIU_S3',
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('源文件写入失败时导入终止且不创建任务', async () => {
+    const { service, jobs, files } = harness(
+      handlerFixture({
+        status: 'VALID',
+        errorCode: null,
+        errorMessage: null,
+        entityId: null,
+      }),
+    )
+    files.uploadImportSource.mockRejectedValueOnce(new Error('对象写入失败'))
+
+    await expect(
+      service.preview({
+        type: 'PERSONNEL_ROSTER',
+        actorUserId: 'actor-1',
+        batchId: null,
+        fileName: 'staff.csv',
+        mimeType: 'text/csv',
+        buffer: csv,
+      }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 50000,
+        message: expect.stringContaining('导入源文件写入存储失败'),
+      }),
+    })
+    expect(jobs.createWithRows).not.toHaveBeenCalled()
+  })
+
+  it('可读取原文件流；任务没有源文件时给出明确提示', async () => {
+    const { service, jobs, files } = harness(
+      handlerFixture({
+        status: 'VALID',
+        errorCode: null,
+        errorMessage: null,
+        entityId: null,
+      }),
+    )
+    jobs.findById.mockResolvedValue({
+      id: 'job-1',
+      type: 'PERSONNEL_ROSTER',
+      status: 'PREVIEWED',
+      version: 0,
+      batchId: null,
+      createdById: 'actor-1',
+      fileId: 'file-1',
+    } as never)
+
+    const { file } = await service.sourceFile('actor-1', 'job-1')
+
+    expect(file.originalName).toBe('staff.csv')
+    expect(files.openReadStream).toHaveBeenCalledWith('file-1', {
+      authorize: expect.any(Function),
+    })
+
+    jobs.findById.mockResolvedValue({
+      id: 'job-1',
+      type: 'PERSONNEL_ROSTER',
+      status: 'PREVIEWED',
+      version: 0,
+      batchId: null,
+      createdById: 'actor-1',
+      fileId: null,
+    } as never)
+
+    await expect(service.sourceFile('actor-1', 'job-1')).rejects.toThrow(
+      '该导入记录没有可下载的原始文件',
+    )
+  })
+
+  describe('deleteJob', () => {
+    const mockJob = (overrides: Record<string, unknown> = {}) =>
+      ({
+        id: 'job-1',
+        type: 'PERSONNEL_ROSTER',
+        status: 'SUCCEEDED',
+        version: 0,
+        batchId: null,
+        createdById: 'actor-1',
+        fileId: 'file-1',
+        fileName: 'staff.csv',
+        provider: 'QINIU_S3',
+        ...overrides,
+      }) as never
+
+    const newHarness = () => {
+      const base = harness(
+        handlerFixture({
+          status: 'VALID',
+          errorCode: null,
+          errorMessage: null,
+          entityId: null,
+        }),
+      )
+      base.jobs.findById.mockResolvedValue(mockJob())
+      return base
+    }
+
+    it('上传者删除记录时同步删除源文件', async () => {
+      const { service, files, prisma, audit } = newHarness()
+
+      await service.deleteJob('actor-1', 'job-1')
+
+      expect(files.deleteFile).toHaveBeenCalledWith(
+        'file-1',
+        expect.objectContaining({ actor: { type: 'USER', userId: 'actor-1' } }),
+      )
+      expect(prisma.importJob.delete).toHaveBeenCalledWith({ where: { id: 'job-1' } })
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'import.center.delete' }),
+      )
+    })
+
+    it('非上传者不能删除他人记录', async () => {
+      const { service, files, prisma } = newHarness()
+
+      await expect(service.deleteJob('someone-else', 'job-1')).rejects.toMatchObject({
+        response: { code: 40300, message: '只能删除本人创建的导入记录' },
+      })
+      expect(files.deleteFile).not.toHaveBeenCalled()
+      expect(prisma.importJob.delete).not.toHaveBeenCalled()
+    })
+
+    it('导入进行中的任务不能删除', async () => {
+      const { service, jobs, files } = newHarness()
+      jobs.findById.mockResolvedValue(mockJob({ status: 'IMPORTING' }))
+
+      await expect(service.deleteJob('actor-1', 'job-1')).rejects.toThrow(
+        '导入进行中的任务不能删除',
+      )
+      expect(files.deleteFile).not.toHaveBeenCalled()
+    })
+
+    it('源文件删除失败时保留导入记录', async () => {
+      const { service, files, prisma } = newHarness()
+      files.deleteFile.mockRejectedValueOnce(new Error('删除物理对象失败'))
+
+      await expect(service.deleteJob('actor-1', 'job-1')).rejects.toThrow(
+        '源文件删除失败，导入记录未删除',
+      )
+      expect(prisma.importJob.delete).not.toHaveBeenCalled()
+    })
+
+    it('没有源文件的历史记录仍可删除', async () => {
+      const { service, jobs, files, prisma } = newHarness()
+      jobs.findById.mockResolvedValue(mockJob({ fileId: null }))
+
+      await service.deleteJob('actor-1', 'job-1')
+
+      expect(files.deleteFile).not.toHaveBeenCalled()
+      expect(prisma.importJob.delete).toHaveBeenCalledWith({ where: { id: 'job-1' } })
     })
   })
 })

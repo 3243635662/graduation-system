@@ -228,11 +228,11 @@ export const DEFAULT_MENU_TREE: MenuTreeNode[] = [
       },
       {
         code: 'STORAGE_SETTINGS',
-        title: '存储设置',
-        path: '/settings/storage',
+        title: '系统设置',
+        path: '/settings',
         type: 'PAGE',
         icon: 'Settings',
-        componentKey: 'settings/storage',
+        componentKey: 'settings/index',
         sortOrder: 2,
       },
       {
