@@ -13,6 +13,10 @@ import type {
 import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
+import {
+  organizationForbidden,
+  type OrganizationScope,
+} from '../rbac/authorization/organization-scope.service.js'
 import type {
   AssignSupervisionBody,
   ReassignSupervisionBody,
@@ -35,6 +39,37 @@ function isUniqueConstraintError(error: unknown): boolean {
     'code' in error &&
     (error as { code?: unknown }).code === 'P2002'
   )
+}
+
+/** 组织范围必须真正落到 Prisma where；NONE 直接失败关闭 */
+function supervisionScopeWhere(scope: OrganizationScope): Prisma.SupervisionAssignmentWhereInput {
+  if (scope.kind === 'ALL') return {}
+  if (scope.kind === 'NONE') throw organizationForbidden('没有可用的指导关系组织范围')
+
+  return { studentProfile: { classId: { in: scope.orgUnitIds } } }
+}
+
+function supervisionHistoryScopeWhere(
+  scope: OrganizationScope,
+): Prisma.SupervisionAssignmentHistoryWhereInput {
+  if (scope.kind === 'ALL') return {}
+  if (scope.kind === 'NONE') throw organizationForbidden('没有可用的指导关系组织范围')
+
+  return { studentProfile: { classId: { in: scope.orgUnitIds } } }
+}
+
+/** 学生班级 / 教师归属只要有一个不在授权子树内，就拒绝该操作 */
+function assertScopeOrgUnit(
+  scope: OrganizationScope,
+  orgUnitId: string | null,
+  message: string,
+): void {
+  if (scope.kind === 'ALL') return
+  if (scope.kind === 'NONE') throw organizationForbidden('没有可用的指导关系组织范围')
+
+  if (orgUnitId === null || !scope.orgUnitIds.includes(orgUnitId)) {
+    throw organizationForbidden(message)
+  }
 }
 
 /**
@@ -61,7 +96,13 @@ export class SupervisionService {
     client: Prisma.TransactionClient | PrismaService = this.prisma,
     /** 改派场景：旧关系已在同事务内撤销，不再把自身当作冲突 */
     skipPrimaryConflict = false,
+    /** 仅 HTTP 接口传入；导入等内部受信任链路保持原签名 */
+    scope?: OrganizationScope,
   ) {
+    if (scope?.kind === 'NONE') {
+      throw organizationForbidden('没有可用的指导关系组织范围')
+    }
+
     const batch = await client.graduationBatch.findFirst({
       where: { id: input.batchId, deletedAt: null },
       select: { id: true, status: true },
@@ -72,28 +113,58 @@ export class SupervisionService {
       throw new BadRequestException('该毕业批次已结束，不能再建立指导关系')
     }
 
+    const participationWhere: Prisma.BatchStudentWhereInput = {
+      batchId: input.batchId,
+      studentProfileId: input.studentProfileId,
+      status: 'ACTIVE',
+      ...(scope && scope.kind === 'SUBTREE'
+        ? { studentProfile: { classId: { in: scope.orgUnitIds } } }
+        : {}),
+    }
     const participation = await client.batchStudent.findFirst({
-      where: {
-        batchId: input.batchId,
-        studentProfileId: input.studentProfileId,
-        status: 'ACTIVE',
-      },
+      where: participationWhere,
       select: { id: true },
     })
 
-    if (!participation) throw new BadRequestException('该学生未参与此毕业批次')
+    if (!participation) {
+      // 区分「学生根本没参加批次」与「参加了但不在本管理员范围内」，避免通过错误信息探测越权数据
+      if (scope?.kind === 'SUBTREE') {
+        const anyParticipation = await client.batchStudent.findFirst({
+          where: {
+            batchId: input.batchId,
+            studentProfileId: input.studentProfileId,
+            status: 'ACTIVE',
+          },
+          select: { id: true },
+        })
+
+        if (anyParticipation) throw organizationForbidden('目标学生不在授权范围内')
+      }
+
+      throw new BadRequestException('该学生未参与此毕业批次')
+    }
 
     const teacher = await client.teacherProfile.findUnique({
       where: { id: input.teacherProfileId },
       select: {
         id: true,
         status: true,
-        personnelProfile: { select: { status: true } },
+        personnelProfile: {
+          select: { status: true, primaryOrganizationUnitId: true },
+        },
       },
     })
 
     if (!teacher || teacher.status !== 'ACTIVE' || teacher.personnelProfile.status !== 'ACTIVE') {
       throw new BadRequestException('指导教师不存在或已不在职')
+    }
+
+    if (scope) {
+      assertScopeOrgUnit(
+        scope,
+        teacher.personnelProfile.primaryOrganizationUnitId,
+        '指导教师不在授权范围内',
+      )
     }
 
     if (input.isPrimary && !skipPrimaryConflict) {
@@ -119,9 +190,14 @@ export class SupervisionService {
     }
   }
 
-  async assign(input: AssignSupervisionBody, actorId: string, tx?: Prisma.TransactionClient) {
+  async assign(
+    input: AssignSupervisionBody,
+    actorId: string,
+    tx?: Prisma.TransactionClient,
+    scope?: OrganizationScope,
+  ) {
     const client = tx ?? this.prisma
-    await this.assertAssignable(input, client)
+    await this.assertAssignable(input, client, false, scope)
 
     const validUntil = input.validUntil ? new Date(input.validUntil) : null
 
@@ -217,7 +293,32 @@ export class SupervisionService {
     await tx.supervisionAssignment.delete({ where: { id: assignment.id } })
   }
 
-  async revoke(assignmentId: string, reasonText: string, actorId: string) {
+  /** 按指导关系关联的学生校验范围，写操作不能只凭关系 ID 直接改 */
+  private async assertAssignmentScope(
+    tx: Prisma.TransactionClient,
+    assignment: { studentProfileId: string },
+    scope?: OrganizationScope,
+  ): Promise<void> {
+    if (!scope) return
+    if (scope.kind === 'NONE') throw organizationForbidden('没有可用的指导关系组织范围')
+    if (scope.kind === 'ALL') return
+
+    const student = await tx.studentProfile.findUnique({
+      where: { id: assignment.studentProfileId },
+      select: { classId: true },
+    })
+
+    if (!student) throw new NotFoundException('学生档案不存在')
+
+    assertScopeOrgUnit(scope, student.classId, '该指导关系不在授权范围内')
+  }
+
+  async revoke(
+    assignmentId: string,
+    reasonText: string,
+    actorId: string,
+    scope?: OrganizationScope,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const assignment = await tx.supervisionAssignment.findUnique({
         where: { id: assignmentId },
@@ -236,6 +337,7 @@ export class SupervisionService {
 
       if (!assignment) throw new NotFoundException('指导关系不存在')
 
+      await this.assertAssignmentScope(tx, assignment, scope)
       await this.revokeInTx(tx, assignment, 'MANUAL', reasonText, actorId)
 
       await this.audit.record(
@@ -255,7 +357,12 @@ export class SupervisionService {
   }
 
   /** 改派：先写历史撤销旧关系，再建立新关系，全程一个事务 */
-  async reassign(assignmentId: string, input: ReassignSupervisionBody, actorId: string) {
+  async reassign(
+    assignmentId: string,
+    input: ReassignSupervisionBody,
+    actorId: string,
+    scope?: OrganizationScope,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.supervisionAssignment.findUnique({
         where: { id: assignmentId },
@@ -273,6 +380,8 @@ export class SupervisionService {
       })
 
       if (!current) throw new NotFoundException('指导关系不存在')
+
+      await this.assertAssignmentScope(tx, current, scope)
       if (current.teacherProfileId === input.teacherProfileId) {
         throw new BadRequestException('新指导教师与原教师相同')
       }
@@ -289,6 +398,7 @@ export class SupervisionService {
         },
         tx,
         true,
+        scope,
       )
 
       const created = await tx.supervisionAssignment.create({
@@ -331,8 +441,9 @@ export class SupervisionService {
     })
   }
 
-  async list(params: SupervisionQuery) {
+  async list(params: SupervisionQuery, scope: OrganizationScope) {
     const where: Prisma.SupervisionAssignmentWhereInput = {
+      ...supervisionScopeWhere(scope),
       ...(params.batchId ? { batchId: params.batchId } : {}),
       ...(params.studentProfileId ? { studentProfileId: params.studentProfileId } : {}),
       ...(params.teacherProfileId ? { teacherProfileId: params.teacherProfileId } : {}),
@@ -355,8 +466,9 @@ export class SupervisionService {
     )
   }
 
-  async listHistory(params: SupervisionQuery) {
+  async listHistory(params: SupervisionQuery, scope: OrganizationScope) {
     const where: Prisma.SupervisionAssignmentHistoryWhereInput = {
+      ...supervisionHistoryScopeWhere(scope),
       ...(params.batchId ? { batchId: params.batchId } : {}),
       ...(params.studentProfileId ? { studentProfileId: params.studentProfileId } : {}),
       ...(params.teacherProfileId ? { teacherProfileId: params.teacherProfileId } : {}),

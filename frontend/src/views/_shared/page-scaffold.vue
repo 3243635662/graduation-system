@@ -5,8 +5,9 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 /**
- * V1 页面骨架
- * 仅负责呈现页面定位、规划能力与访问角色，不包含任何业务逻辑。
+ * 规划中页面骨架
+ * 仅负责说明页面定位与规划能力，明确标注「尚未开放」，不包含任何业务逻辑与交互。
+ * 展示的角色仅用于规划说明，不构成实际权限控制；真实授权以后端为准。
  * 后续迭代时，用真实业务组件替换下方的「业务内容区域」即可。
  */
 defineProps<{
@@ -16,7 +17,7 @@ defineProps<{
   description: string
   /** 本页规划中的核心功能点 */
   features: string[]
-  /** 允许访问的角色（仅用于说明，最终以 RoleMenu 配置为准） */
+  /** 规划访问角色（仅作说明，不构成权限控制；最终以 RoleMenu / 后端鉴权为准） */
   roles?: string[]
 }>()
 </script>
@@ -28,7 +29,7 @@ defineProps<{
         <CardHeader>
           <CardTitle class="flex flex-wrap items-center gap-2 text-base">
             <InkTypingText :text="title" />
-            <Badge variant="secondary">V1 页面骨架</Badge>
+            <Badge variant="secondary">规划中 · 尚未开放</Badge>
           </CardTitle>
           <CardDescription class="prose-protect">
             <InkTypingText :text="description" as="span" />
@@ -37,7 +38,7 @@ defineProps<{
 
         <CardContent class="space-y-4">
           <div v-if="roles?.length" class="flex flex-wrap items-center gap-2">
-            <span class="text-sm text-muted-foreground">访问角色：</span>
+            <span class="text-sm text-muted-foreground">规划角色（非权限控制）：</span>
             <Badge v-for="role in roles" :key="role" variant="outline">{{ role }}</Badge>
           </div>
 
@@ -62,7 +63,7 @@ defineProps<{
       >
         <p class="text-sm font-medium">业务内容区域</p>
         <p class="text-xs text-muted-foreground">
-          此处将承载 {{ title }} 的列表、表单与统计视图，当前版本仅占位。
+          此处将承载 {{ title }} 的列表、表单与统计视图，当前版本尚未开放，仅作占位说明。
         </p>
       </div>
     </div>

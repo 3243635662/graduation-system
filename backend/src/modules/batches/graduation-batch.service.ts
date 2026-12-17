@@ -7,12 +7,16 @@ import {
 } from '@nestjs/common'
 import argon2 from 'argon2'
 
-import type { GraduationBatchStatus } from '../../../generated/prisma/client.js'
+import type { GraduationBatchStatus, Prisma } from '../../../generated/prisma/client.js'
 import type { GraduationBatchModel } from '../../../generated/prisma/models.js'
 import { paginate } from '../../common/utils/pagination.util.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
 import { IMPORTABLE_BATCH_STATUSES } from '../imports/import.constants.js'
+import {
+  organizationForbidden,
+  type OrganizationScope,
+} from '../rbac/authorization/organization-scope.service.js'
 import type {
   CreateGraduationBatchBody,
   GraduationBatchListQuery,
@@ -87,6 +91,31 @@ function isImportable(status: GraduationBatchStatus): boolean {
   return (IMPORTABLE_BATCH_STATUSES as readonly string[]).includes(status)
 }
 
+/**
+ * 批次本身不挂组织字段：通过 BatchStudent -> StudentProfile.classId 推导可见批次。
+ * 该条件直接进入 Prisma where，不允许先全量查询再在内存里过滤。
+ */
+function batchScopeWhere(scope: OrganizationScope): Prisma.GraduationBatchWhereInput {
+  if (scope.kind === 'ALL') return {}
+  if (scope.kind === 'NONE') throw organizationForbidden('没有可用的毕业批次组织范围')
+
+  return {
+    students: {
+      some: {
+        studentProfile: { classId: { in: scope.orgUnitIds } },
+      },
+    },
+  }
+}
+
+/** 详情中的学生数也只能统计当前范围内的学生，避免通过计数泄露其它院系数据 */
+function batchStudentScopeWhere(scope: OrganizationScope): Prisma.BatchStudentWhereInput {
+  if (scope.kind === 'ALL') return {}
+  if (scope.kind === 'NONE') throw organizationForbidden('没有可用的毕业批次组织范围')
+
+  return { studentProfile: { classId: { in: scope.orgUnitIds } } }
+}
+
 @Injectable()
 export class GraduationBatchService {
   constructor(
@@ -94,15 +123,19 @@ export class GraduationBatchService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(query: GraduationBatchListQuery): Promise<{
+  async list(
+    query: GraduationBatchListQuery,
+    scope: OrganizationScope,
+  ): Promise<{
     list: GraduationBatchItem[]
     total: number
     page: number
     pageSize: number
     pageCount: number
   }> {
-    const where = {
+    const where: Prisma.GraduationBatchWhereInput = {
       deletedAt: null,
+      ...batchScopeWhere(scope),
       ...(query.status === undefined ? {} : { status: query.status }),
       ...(query.keyword === undefined
         ? {}
@@ -175,19 +208,30 @@ export class GraduationBatchService {
     return batch
   }
 
+  /** 内部管理场景（创建/流转/回收站等）使用，调用方已校验全校范围 */
   async findDetail(id: string, includeDeleted = false): Promise<GraduationBatchDetail> {
     const batch = await this.findById(id, includeDeleted)
 
-    const [total, active] = await Promise.all([
-      this.prisma.batchStudent.count({ where: { batchId: id } }),
-      this.prisma.batchStudent.count({ where: { batchId: id, status: 'ACTIVE' } }),
-    ])
+    return this.toDetail(batch, { kind: 'ALL' })
+  }
 
-    return {
-      ...this.toItem(batch, total),
-      importable: isImportable(batch.status),
-      activeStudentCount: active,
-    }
+  /** 面向普通读取接口：批次必须包含至少一名范围内的学生才能被看到 */
+  async findScopedDetail(
+    id: string,
+    scope: OrganizationScope,
+    includeDeleted = false,
+  ): Promise<GraduationBatchDetail> {
+    const batch = await this.prisma.graduationBatch.findFirst({
+      where: {
+        id,
+        ...(includeDeleted ? {} : { deletedAt: null }),
+        ...batchScopeWhere(scope),
+      },
+    })
+
+    if (batch === null) throw new NotFoundException('毕业批次不存在')
+
+    return this.toDetail(batch, scope)
   }
 
   async transition(
@@ -437,6 +481,26 @@ export class GraduationBatchService {
     }
 
     return expired.length
+  }
+
+  private async toDetail(
+    batch: GraduationBatchModel,
+    scope: OrganizationScope,
+  ): Promise<GraduationBatchDetail> {
+    const studentWhere: Prisma.BatchStudentWhereInput = {
+      batchId: batch.id,
+      ...batchStudentScopeWhere(scope),
+    }
+    const [total, active] = await Promise.all([
+      this.prisma.batchStudent.count({ where: studentWhere }),
+      this.prisma.batchStudent.count({ where: { ...studentWhere, status: 'ACTIVE' } }),
+    ])
+
+    return {
+      ...this.toItem(batch, total),
+      importable: isImportable(batch.status),
+      activeStudentCount: active,
+    }
   }
 
   private toItem(batch: GraduationBatchModel, studentCount: number): GraduationBatchItem {

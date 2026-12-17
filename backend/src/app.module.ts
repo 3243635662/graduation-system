@@ -5,6 +5,7 @@ import { AuditLogModule } from './modules/audit/audit-log.module.js'
 import { AuditModule } from './modules/audit/audit.module.js'
 import { AuthModule } from './modules/auth/auth.module.js'
 import { BatchesModule } from './modules/batches/batches.module.js'
+import { DashboardModule } from './modules/dashboard/dashboard.module.js'
 import { FilesModule } from './modules/files/files.module.js'
 import { ImportsModule } from './modules/imports/imports.module.js'
 import { MenusModule } from './modules/menus/menus.module.js'
@@ -37,6 +38,7 @@ import { PrismaModule } from './prisma/prisma.module.js'
     ImportsModule,
     BatchesModule,
     StudentBatchImportModule,
+    DashboardModule,
   ],
 })
 export class AppModule {}

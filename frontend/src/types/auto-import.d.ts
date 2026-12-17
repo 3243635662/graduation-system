@@ -100,10 +100,12 @@ declare global {
   const useAttrs: typeof import('vue').useAttrs
   const useAuth: typeof import('../composables/use-auth').useAuth
   const useAuthStore: typeof import('../stores/auth').useAuthStore
+  const useCreateSystemMutation: typeof import('../composables/use-system-config-query').useCreateSystemMutation
   const useCssModule: typeof import('vue').useCssModule
   const useCssVars: typeof import('vue').useCssVars
   const useEmailCode: typeof import('../composables/use-email-code').useEmailCode
   const useFieldErrors: typeof import('../composables/use-field-errors').useFieldErrors
+  const useGetSystemConfigByKeyQuery: typeof import('../composables/use-system-config-query').useGetSystemConfigByKeyQuery
   const useId: typeof import('vue').useId
   const useLink: (typeof import('vue-router'))['useLink']
   const useListQuery: typeof import('../composables/use-list-query').useListQuery
@@ -130,6 +132,7 @@ declare global {
   const useThemeConfig: (typeof import('../composables/use-theme-config'))['useThemeConfig']
   const useThemeStore: typeof import('../stores/theme').useThemeStore
   const useThemeTransition: typeof import('../composables/use-theme-transition').useThemeTransition
+  const useUpdateSystemConfigByKeyMutation: typeof import('../composables/use-system-config-query').useUpdateSystemConfigByKeyMutation
   const watch: typeof import('vue').watch
   const watchEffect: typeof import('vue').watchEffect
   const watchPostEffect: typeof import('vue').watchPostEffect
@@ -155,6 +158,9 @@ declare global {
   // @ts-ignore
   export type { SubmitActionOptions } from '../composables/use-submit-action'
   import('../composables/use-submit-action')
+  // @ts-ignore
+  export type { SystemConfigRecord } from '../composables/use-system-config-query'
+  import('../composables/use-system-config-query')
   // @ts-ignore
   export type { RevealOrigin } from '../composables/use-theme-transition'
   import('../composables/use-theme-transition')

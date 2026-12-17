@@ -5,6 +5,7 @@ import { OrganizationModule } from '../organizations/organization.module.js'
 import { OrganizationScopeService } from './organization-scope.service.js'
 import { PermissionService } from './permission.service.js'
 import { PermissionsGuard } from './permissions.guard.js'
+import { RelationshipScopeService } from './relationship-scope.service.js'
 
 /**
  * 授权内核
@@ -15,7 +16,17 @@ import { PermissionsGuard } from './permissions.guard.js'
  */
 @Module({
   imports: [forwardRef(() => OrganizationModule), forwardRef(() => ProfilesModule)],
-  providers: [PermissionService, OrganizationScopeService, PermissionsGuard],
-  exports: [PermissionService, OrganizationScopeService, PermissionsGuard],
+  providers: [
+    PermissionService,
+    OrganizationScopeService,
+    RelationshipScopeService,
+    PermissionsGuard,
+  ],
+  exports: [
+    PermissionService,
+    OrganizationScopeService,
+    RelationshipScopeService,
+    PermissionsGuard,
+  ],
 })
 export class AuthorizationModule {}

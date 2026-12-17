@@ -1,17 +1,11 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button'
-import { useI18n } from 'vue-i18n'
-import { toast } from 'vue-sonner'
+import { useRouter } from 'vue-router'
 
-const { t } = useI18n()
+const router = useRouter()
 
-/**
- * 密码找回暂未开放。
- *
- * 不跳转到空的找回密码页，避免误导用户；改为明确的提示。
- */
 function handleClick() {
-  toast.info(t('loginForm.forgotUnavailable'))
+  void router.push('/auth/forgot-password')
 }
 </script>
 

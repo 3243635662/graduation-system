@@ -1,8 +1,14 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import type { PrismaService } from '../../prisma/prisma.service.js'
 import type { AuditService } from '../audit/audit.service.js'
+import type { OrganizationScope } from '../rbac/authorization/organization-scope.service.js'
 import { SupervisionService } from './supervision.service.js'
 
 interface Assignment {
@@ -17,10 +23,18 @@ interface Assignment {
   assignedById: string | null
 }
 
-function createHarness() {
+interface HarnessOptions {
+  studentClassId?: string
+  teacherOrgUnitId?: string
+}
+
+function createHarness(options: HarnessOptions = {}) {
+  const studentClassId = options.studentClassId ?? 'class-a'
+  const teacherOrgUnitId = options.teacherOrgUnitId ?? 'dept-a'
   const assignments: Assignment[] = []
   const history: Array<Record<string, unknown>> = []
   const audits: Array<Record<string, unknown>> = []
+  const assignmentWheres: Array<Record<string, unknown>> = []
 
   const prisma = {
     $transaction: async (callback: (tx: unknown) => unknown) => callback(prisma),
@@ -30,13 +44,26 @@ function createHarness() {
       },
     },
     batchStudent: {
-      async findFirst() {
+      async findFirst({ where }: { where: { studentProfile?: { classId?: { in?: string[] } } } }) {
+        const classIds = where.studentProfile?.classId?.in
+
+        if (classIds !== undefined && !classIds.includes(studentClassId)) return null
+
         return { id: 'participation-1' }
+      },
+    },
+    studentProfile: {
+      async findUnique() {
+        return { id: 'student-1', classId: studentClassId }
       },
     },
     teacherProfile: {
       async findUnique() {
-        return { id: 'teacher-1', status: 'ACTIVE', personnelProfile: { status: 'ACTIVE' } }
+        return {
+          id: 'teacher-1',
+          status: 'ACTIVE',
+          personnelProfile: { status: 'ACTIVE', primaryOrganizationUnitId: teacherOrgUnitId },
+        }
       },
     },
     supervisionAssignment: {
@@ -50,7 +77,14 @@ function createHarness() {
       async findUnique({ where }: { where: { id: string } }) {
         return assignments.find((row) => row.id === where.id) ?? null
       },
-      async count() {
+      async findMany({ where }: { where: Record<string, unknown> }) {
+        assignmentWheres.push(where)
+
+        return assignments
+      },
+      async count({ where }: { where?: Record<string, unknown> }) {
+        if (where) assignmentWheres.push(where)
+
         return assignments.length
       },
       async create({ data }: { data: Record<string, unknown> }) {
@@ -107,6 +141,7 @@ function createHarness() {
     assignments,
     history,
     audits,
+    assignmentWheres,
   }
 }
 
@@ -116,6 +151,11 @@ const baseInput = {
   batchId: 'batch-1',
   isPrimary: true,
   source: 'MANUAL' as const,
+}
+
+const deptAScope: OrganizationScope = {
+  kind: 'SUBTREE',
+  orgUnitIds: ['dept-a', 'class-a'],
 }
 
 describe('SupervisionService', () => {
@@ -198,5 +238,32 @@ describe('SupervisionService', () => {
     await expect(harness.service.revoke('missing', '原因', 'admin-1')).rejects.toBeInstanceOf(
       NotFoundException,
     )
+  })
+
+  it('院系管理员不能跨院系给别的学生分配指导关系', async () => {
+    const crossDept = createHarness({ studentClassId: 'class-b' })
+
+    await expect(
+      crossDept.service.assign(baseInput, 'dept-admin', undefined, deptAScope),
+    ).rejects.toBeInstanceOf(ForbiddenException)
+    expect(crossDept.assignments).toHaveLength(0)
+  })
+
+  it('跨范围撤销指导关系被拒绝，原关系不会被删除', async () => {
+    const crossDept = createHarness({ studentClassId: 'class-b' })
+    const created = await crossDept.service.assign(baseInput, 'admin-1')
+
+    await expect(
+      crossDept.service.revoke(created.id, '原因', 'dept-admin', deptAScope),
+    ).rejects.toBeInstanceOf(ForbiddenException)
+    expect(crossDept.assignments).toHaveLength(1)
+  })
+
+  it('列表查询把组织范围下推到 Prisma where', async () => {
+    await harness.service.list({ page: 1, pageSize: 10 }, deptAScope)
+
+    expect(harness.assignmentWheres[0]).toMatchObject({
+      studentProfile: { classId: { in: ['dept-a', 'class-a'] } },
+    })
   })
 })

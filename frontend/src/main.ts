@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 
 import App from './App.vue'
+import { permission } from './directives/permission'
 import { setupPlugins } from './plugins'
 
 import '@/assets/index.css'
@@ -25,6 +26,8 @@ function bootstrap() {
   const app = createApp(App)
 
   setupPlugins(app)
+
+  app.directive('permission', permission)
 
   app.mount('#app')
 }

@@ -1,3 +1,4 @@
+import { PermissionCode } from '@graduation/shared'
 import { describe, expect, it } from 'vitest'
 
 import type { PrismaService } from '../../../prisma/prisma.service.js'
@@ -210,8 +211,8 @@ describe('PermissionService.findPermissionAssignments', () => {
   ]
 
   const grants = [
-    { roleId: 'role-teacher', permissionCode: 'graduation:progress:read' },
-    { roleId: 'role-coordinator', permissionCode: 'graduation:progress:read' },
+    { roleId: 'role-teacher', permissionCode: PermissionCode.GRADUATION_PROGRESS_READ },
+    { roleId: 'role-coordinator', permissionCode: PermissionCode.GRADUATION_PROGRESS_READ },
   ]
 
   it('按权限返回对应的多条角色分配，而不是扁平合并', async () => {
@@ -221,7 +222,7 @@ describe('PermissionService.findPermissionAssignments', () => {
     )
     const result = await service.findPermissionAssignments(
       'user-1',
-      'graduation:progress:read',
+      PermissionCode.GRADUATION_PROGRESS_READ,
       NOW,
     )
 
@@ -251,13 +252,13 @@ describe('PermissionService.findPermissionAssignments', () => {
   it('仅授予了部分角色权限时只返回授予的分配', async () => {
     const service = new PermissionService(
       createFakePrisma(assignments, [
-        { roleId: 'role-coordinator', permissionCode: 'graduation:progress:read' },
+        { roleId: 'role-coordinator', permissionCode: PermissionCode.GRADUATION_PROGRESS_READ },
       ]),
       allowAllEligibility,
     )
     const result = await service.findPermissionAssignments(
       'user-1',
-      'graduation:progress:read',
+      PermissionCode.GRADUATION_PROGRESS_READ,
       NOW,
     )
 

@@ -2,6 +2,7 @@ import {
   DEFAULT_MENU_TREE,
   DataScope,
   LEGACY_SUPER_ADMIN_ROLE_CODE,
+  PermissionCode,
   PRESET_PERMISSIONS,
   PRESET_ROLES,
   ROLE_MENU_CODES,
@@ -181,15 +182,34 @@ describe('角色权限矩阵', () => {
     }
   })
 
-  it('学生、教师、协管员没有管理类权限，学校管理员拥有组织与分配权限', () => {
-    expect(ROLE_PERMISSION_CODES[RoleCode.STUDENT]).toEqual([])
-    expect(ROLE_PERMISSION_CODES[RoleCode.TEACHER]).toEqual([])
-    expect(ROLE_PERMISSION_CODES[RoleCode.CLASS_COORDINATOR]).toEqual([])
+  it('学生、教师、协管员没有管理类权限，只有毕业设计相关的受限权限', () => {
+    const managementCodes = [
+      'organization:unit:create',
+      'rbac:role-assignment:assign',
+      'user:create',
+      'system:file:delete',
+      'graduation:grade:write',
+      'graduation:defense:manage',
+    ]
+
+    for (const roleCode of [RoleCode.STUDENT, RoleCode.TEACHER, RoleCode.CLASS_COORDINATOR]) {
+      for (const code of managementCodes) {
+        expect(ROLE_PERMISSION_CODES[roleCode]).not.toContain(code)
+      }
+    }
+
+    // 协管员按规格只能看进度，不得看论文正文/附件或审核、代提交、改成绩
+    expect(ROLE_PERMISSION_CODES[RoleCode.CLASS_COORDINATOR]).toEqual(['graduation:progress:read'])
+    expect(ROLE_PERMISSION_CODES[RoleCode.STUDENT]).toContain('graduation:material:upload')
+    expect(ROLE_PERMISSION_CODES[RoleCode.TEACHER]).toContain('graduation:material:review')
 
     const schoolAdmin = ROLE_PERMISSION_CODES[RoleCode.SCHOOL_ADMIN]
 
     expect(schoolAdmin).toContain('organization:unit:create')
     expect(schoolAdmin).toContain('rbac:role-assignment:assign')
     expect(schoolAdmin).toContain('rbac:role-assignment:revoke')
+    for (const code of Object.values(PermissionCode)) {
+      expect(schoolAdmin).toContain(code)
+    }
   })
 })

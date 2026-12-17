@@ -11,7 +11,29 @@ import type {
   MyTeacherClassDutyItem,
 } from '../types/class-affairs.type'
 
-/** 班主任任职（只读列表，写操作在后续迭代中接入） */
+export interface CreateTeacherClassDutyInput {
+  teacherId: string
+  classId: string
+  validFrom?: string
+  validUntil?: string | null
+}
+
+/** 创建班主任任职 */
+export function createTeacherClassDuty(
+  input: CreateTeacherClassDutyInput,
+): Promise<TeacherClassDutyItem> {
+  return apiRequest<TeacherClassDutyItem>('/teacher-class-duties', {
+    method: 'POST',
+    body: input,
+  })
+}
+
+/** 撤销班主任任职 */
+export function revokeTeacherClassDuty(id: string): Promise<void> {
+  return apiRequest<void>(`/teacher-class-duties/${id}/revoke`, { method: 'POST' })
+}
+
+/** 班主任任职列表 */
 export function listTeacherClassDuties(
   query: ClassAffairsListQuery,
 ): Promise<PaginatedData<TeacherClassDutyItem>> {

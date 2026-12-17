@@ -11,6 +11,11 @@ import { idParamSchema, type IdParam } from '../../common/schemas/id-param.schem
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
 import { AccessTokenGuard } from '../auth/guards/access-token.guard.js'
 import type { AuthUserContext } from '../auth/types/auth-user.type.js'
+import {
+  organizationForbidden,
+  OrganizationScopeService,
+  type OrganizationScope,
+} from '../rbac/authorization/organization-scope.service.js'
 import { PermissionsGuard } from '../rbac/authorization/permissions.guard.js'
 import { RequirePermissions } from '../rbac/authorization/require-permissions.decorator.js'
 import {
@@ -32,22 +37,35 @@ import { SupervisionService } from './supervision.service.js'
 @Controller('supervisions')
 @UseGuards(AccessTokenGuard, PermissionsGuard)
 export class SupervisionController {
-  constructor(private readonly service: SupervisionService) {}
+  constructor(
+    private readonly service: SupervisionService,
+    private readonly scopeService: OrganizationScopeService,
+  ) {}
 
   @Get()
   @RequirePermissions(PermissionCode.SUPERVISION_READ)
   @ApiOperation({ summary: '分页查询生效的指导关系' })
   @ApiPaginatedSuccessResponse({ itemSchema: { type: 'object' } })
-  async list(@PaginatedQuery(supervisionQuerySchema) query: SupervisionQuery) {
-    return this.service.list(query)
+  async list(
+    @CurrentUser() authUser: AuthUserContext,
+    @PaginatedQuery(supervisionQuerySchema) query: SupervisionQuery,
+  ) {
+    const scope = await this.resolveScope(authUser.userId, PermissionCode.SUPERVISION_READ)
+
+    return this.service.list(query, scope)
   }
 
   @Get('history')
   @RequirePermissions(PermissionCode.SUPERVISION_READ)
   @ApiOperation({ summary: '分页查询指导关系撤销/改派历史' })
   @ApiPaginatedSuccessResponse({ itemSchema: { type: 'object' } })
-  async listHistory(@PaginatedQuery(supervisionQuerySchema) query: SupervisionQuery) {
-    return this.service.listHistory(query)
+  async listHistory(
+    @CurrentUser() authUser: AuthUserContext,
+    @PaginatedQuery(supervisionQuerySchema) query: SupervisionQuery,
+  ) {
+    const scope = await this.resolveScope(authUser.userId, PermissionCode.SUPERVISION_READ)
+
+    return this.service.listHistory(query, scope)
   }
 
   @Post()
@@ -65,7 +83,9 @@ export class SupervisionController {
     @CurrentUser() authUser: AuthUserContext,
     @Body({ schema: assignSupervisionSchema }) body: AssignSupervisionBody,
   ) {
-    return this.service.assign(body, authUser.userId)
+    const scope = await this.resolveScope(authUser.userId, PermissionCode.SUPERVISION_ASSIGN)
+
+    return this.service.assign(body, authUser.userId, undefined, scope)
   }
 
   @Delete(':id')
@@ -77,7 +97,9 @@ export class SupervisionController {
     @Param({ schema: supervisionIdParamSchema }) params: IdParam,
     @Body({ schema: revokeSupervisionSchema }) body: RevokeSupervisionBody,
   ) {
-    return this.service.revoke(params.id, body.reason, authUser.userId)
+    const scope = await this.resolveScope(authUser.userId, PermissionCode.SUPERVISION_REVOKE)
+
+    return this.service.revoke(params.id, body.reason, authUser.userId, scope)
   }
 
   @Patch(':id/reassign')
@@ -89,6 +111,22 @@ export class SupervisionController {
     @Param({ schema: idParamSchema }) params: IdParam,
     @Body({ schema: reassignSupervisionSchema }) body: ReassignSupervisionBody,
   ) {
-    return this.service.reassign(params.id, body, authUser.userId)
+    const scope = await this.resolveScope(authUser.userId, PermissionCode.SUPERVISION_REASSIGN)
+
+    return this.service.reassign(params.id, body, authUser.userId, scope)
+  }
+
+  /** NONE 必须显式拒绝，ALL/SUBTREE 由 Service 落到 Prisma where 与写前校验 */
+  private async resolveScope(
+    actorId: string,
+    permissionCode: PermissionCode,
+  ): Promise<OrganizationScope> {
+    const scope = await this.scopeService.resolve(actorId, permissionCode)
+
+    if (scope.kind === 'NONE') {
+      throw organizationForbidden('没有可用的指导关系组织范围')
+    }
+
+    return scope
   }
 }

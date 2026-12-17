@@ -1,3 +1,4 @@
+import { PermissionCode } from '@graduation/shared'
 import { ForbiddenException } from '@nestjs/common'
 import { describe, expect, it } from 'vitest'
 
@@ -72,7 +73,7 @@ describe('OrganizationScopeService.resolve', () => {
     const scope = await scopeService([
       { dataScope: 'CLASS', scopeOrgUnitId: 'org-se-1' },
       { dataScope: 'CLASS', scopeOrgUnitId: 'org-se-2' },
-    ]).resolve('user-1', 'graduation:progress:read')
+    ]).resolve('user-1', PermissionCode.GRADUATION_PROGRESS_READ)
 
     expect(scope).toEqual({
       kind: 'SUBTREE',
@@ -122,7 +123,7 @@ describe('OrganizationScopeService.resolve', () => {
         { dataScope: 'CLASS', scopeOrgUnitId: 'org-se-2' },
       ],
       { 'org-se-1': [] },
-    ).resolve('user-1', 'graduation:progress:read')
+    ).resolve('user-1', PermissionCode.GRADUATION_PROGRESS_READ)
 
     expect(scope).toEqual({ kind: 'SUBTREE', orgUnitIds: ['org-se-2'] })
   })
@@ -236,7 +237,7 @@ describe('OrganizationScopeService.assertOrgUnitAccess', () => {
     const service = scopeService([{ dataScope: 'CLASS', scopeOrgUnitId: 'org-se-1' }])
 
     await expect(
-      service.assertOrgUnitAccess('user-1', 'graduation:progress:read', 'org-se-2'),
+      service.assertOrgUnitAccess('user-1', PermissionCode.GRADUATION_PROGRESS_READ, 'org-se-2'),
     ).rejects.toBeInstanceOf(ForbiddenException)
   })
 })

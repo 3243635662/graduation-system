@@ -22,7 +22,10 @@ import { idParamSchema, type IdParam } from '../../common/schemas/id-param.schem
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js'
 import { AccessTokenGuard } from '../auth/guards/access-token.guard.js'
 import type { AuthUserContext } from '../auth/types/auth-user.type.js'
-import { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
+import {
+  organizationForbidden,
+  OrganizationScopeService,
+} from '../rbac/authorization/organization-scope.service.js'
 import { PermissionsGuard } from '../rbac/authorization/permissions.guard.js'
 import { RequirePermissions } from '../rbac/authorization/require-permissions.decorator.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
@@ -63,8 +66,20 @@ export class GraduationBatchController {
   @ApiOperation({ summary: '分页查询毕业批次' })
   @ApiPaginatedSuccessResponse({ itemSchema: { type: 'object' } })
   @ApiErrorResponse({ status: 403, code: 40300, message: '没有查看毕业批次的权限' })
-  async list(@PaginatedQuery(graduationBatchListQuerySchema) query: GraduationBatchListQuery) {
-    return this.service.list(query)
+  async list(
+    @CurrentUser() authUser: AuthUserContext,
+    @PaginatedQuery(graduationBatchListQuerySchema) query: GraduationBatchListQuery,
+  ) {
+    const scope = await this.scopeService.resolve(
+      authUser.userId,
+      PermissionCode.GRADUATION_BATCH_READ,
+    )
+
+    if (scope.kind === 'NONE') {
+      throw organizationForbidden('没有可用的毕业批次组织范围')
+    }
+
+    return this.service.list(query, scope)
   }
 
   @Post()
@@ -86,8 +101,20 @@ export class GraduationBatchController {
   @RequirePermissions(PermissionCode.GRADUATION_BATCH_READ)
   @ApiOperation({ summary: '毕业批次详情（含学生数与是否可导入）' })
   @ApiErrorResponse({ status: 404, code: 40400, message: '毕业批次不存在' })
-  async findOne(@Param({ schema: idParamSchema }) params: IdParam) {
-    return this.service.findDetail(params.id)
+  async findOne(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: idParamSchema }) params: IdParam,
+  ) {
+    const scope = await this.scopeService.resolve(
+      authUser.userId,
+      PermissionCode.GRADUATION_BATCH_READ,
+    )
+
+    if (scope.kind === 'NONE') {
+      throw organizationForbidden('没有可用的毕业批次组织范围')
+    }
+
+    return this.service.findScopedDetail(params.id, scope)
   }
 
   @Post(':id/transition')
