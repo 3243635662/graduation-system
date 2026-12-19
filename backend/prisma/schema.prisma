@@ -146,6 +146,30 @@ enum BatchStudentStatus {
   COMPLETED
 }
 
+/// 课题主体工作流指针；与 TopicVersion.status、publishedVersion 三者分离
+enum TopicStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  PUBLISHED
+  WITHDRAWN
+  CLOSED
+}
+
+/// 课题版本审核状态；版本一旦提交审核即不可被教师直接覆盖
+enum TopicVersionStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  RETURNED
+}
+
+/// 课题版本审核结论；只追加，不覆盖历史意见
+enum TopicReviewDecision {
+  APPROVED
+  RETURNED
+}
+
 /// 导入任务类型；统一导入中心共用同一份任务/行基础设施，新增场景只加枚举值
 enum ImportType {
   ORGANIZATION_UNIT
@@ -250,6 +274,8 @@ model User {
 
   createdGraduationBatches GraduationBatch[] @relation("GraduationBatchCreatedBy")
   createdImportJobs        ImportJob[]       @relation("ImportJobCreatedBy")
+  topicVersionsOperated    TopicVersion[]    @relation("TopicVersionOperator")
+  topicReviewsMade         TopicReview[]     @relation("TopicReviewReviewer")
 
   @@index([status, deletedAt])
   @@index([realName])
@@ -551,18 +577,18 @@ model AuthSession {
 // - 学校 / 院系 / 专业通过 classId 向上推导，不冗余存储。
 
 model StudentProfile {
-  id        String @id @default(uuid()) @db.Char(36)
-  userId    String? @unique @map("user_id") @db.Char(36)
-  studentNo String @unique @map("student_no") @db.VarChar(32)
+  id               String    @id @default(uuid()) @db.Char(36)
+  userId           String?   @unique @map("user_id") @db.Char(36)
+  studentNo        String    @unique @map("student_no") @db.VarChar(32)
   /// 档案姓名：账号绑定前由学校导入，绑定时须与注册填写的真实姓名一致
-  name      String @db.VarChar(50)
+  name             String    @db.VarChar(50)
   /// 一次性身份激活码的 SHA-256；注册绑定成功后清空
-  bindingCodeHash String? @unique @map("binding_code_hash") @db.Char(64)
-  boundAt         DateTime? @map("bound_at") @db.DateTime(3)
+  bindingCodeHash  String?   @unique @map("binding_code_hash") @db.Char(64)
+  boundAt          DateTime? @map("bound_at") @db.DateTime(3)
   /// 花名册登记的邮箱：注册时必须与账号邮箱一致，登录后才能换绑
-  email            String?          @db.VarChar(191)
+  email            String?   @db.VarChar(191)
   /// 最近一次激活码发送时间（只记录是否发送，不保存明文码）
-  activationSentAt DateTime?        @map("activation_sent_at") @db.DateTime(3)
+  activationSentAt DateTime? @map("activation_sent_at") @db.DateTime(3)
 
   classId          String?          @map("class_id") @db.Char(36)
   enrollmentYear   Int?             @map("enrollment_year")
@@ -579,8 +605,8 @@ model StudentProfile {
   updatedBy User?                  @relation("StudentProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
   transfers StudentClassTransfer[]
 
-  batchStudents BatchStudent[] @relation("BatchStudentProfile")
-  supervisions  SupervisionAssignment[]        @relation("SupervisionStudent")
+  batchStudents      BatchStudent[]                 @relation("BatchStudentProfile")
+  supervisions       SupervisionAssignment[]        @relation("SupervisionStudent")
   supervisionHistory SupervisionAssignmentHistory[] @relation("SupervisionHistoryStudent")
 
   @@index([email])
@@ -647,12 +673,13 @@ model TeacherProfile {
   createdById String?  @map("created_by") @db.Char(36)
   updatedById String?  @map("updated_by") @db.Char(36)
 
-  personnelProfile PersonnelProfile   @relation(fields: [personnelProfileId], references: [id], onDelete: Restrict)
-  createdBy        User?              @relation("TeacherProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy        User?              @relation("TeacherProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
-  classDuties      TeacherClassDuty[]
-  supervisions     SupervisionAssignment[]        @relation("SupervisionTeacher")
+  personnelProfile   PersonnelProfile               @relation(fields: [personnelProfileId], references: [id], onDelete: Restrict)
+  createdBy          User?                          @relation("TeacherProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy          User?                          @relation("TeacherProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  classDuties        TeacherClassDuty[]
+  supervisions       SupervisionAssignment[]        @relation("SupervisionTeacher")
   supervisionHistory SupervisionAssignmentHistory[] @relation("SupervisionHistoryTeacher")
+  topics             Topic[]
 
   @@index([status])
   @@index([updatedById])
@@ -922,11 +949,12 @@ model GraduationBatch {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
   createdById String?  @map("created_by") @db.Char(36)
 
-  createdBy  User?          @relation("GraduationBatchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  students   BatchStudent[]
-  importJobs ImportJob[]
-  supervisions SupervisionAssignment[]
+  createdBy          User?                          @relation("GraduationBatchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  students           BatchStudent[]
+  importJobs         ImportJob[]
+  supervisions       SupervisionAssignment[]
   supervisionHistory SupervisionAssignmentHistory[]
+  topics             Topic[]
 
   @@index([status, academicYear])
   @@index([deletedAt])
@@ -971,11 +999,13 @@ model BatchStudent {
 // - ImportRow 保存 Excel 物理行号、原始值与规范化值，错误报告直接由它生成。
 
 model ImportJob {
-  id     String          @id @default(uuid()) @db.Char(36)
-  type   ImportType
-  status ImportJobStatus @default(PENDING)
-  /** 乐观锁版本：编辑预览行时 CAS 校验并递增 */
-  version Int @default(0)
+  id      String          @id @default(uuid()) @db.Char(36)
+  type    ImportType
+  status  ImportJobStatus @default(PENDING)
+  /**
+   * 乐观锁版本：编辑预览行时 CAS 校验并递增
+   */
+  version Int             @default(0)
 
   batchId String? @map("batch_id") @db.Char(36)
   fileId  String? @map("file_id") @db.Char(36)
@@ -1070,10 +1100,10 @@ model SupervisionAssignment {
   batchId          String @map("batch_id") @db.Char(36)
 
   /// 主指导教师 / 辅助指导教师；当前阶段只使用 MAIN
-  isPrimary Boolean @default(true) @map("is_primary")
+  isPrimary Boolean           @default(true) @map("is_primary")
   source    SupervisionSource @default(MANUAL)
 
-  validFrom DateTime  @default(now()) @map("valid_from") @db.DateTime(3)
+  validFrom  DateTime  @default(now()) @map("valid_from") @db.DateTime(3)
   validUntil DateTime? @map("valid_until") @db.DateTime(3)
 
   assignedById String? @map("assigned_by") @db.Char(36)
@@ -1093,22 +1123,22 @@ model SupervisionAssignment {
 }
 
 model SupervisionAssignmentHistory {
-  id               String @id @default(uuid()) @db.Char(36)
-  assignmentId     String @map("assignment_id") @db.Char(36)
-  studentProfileId String @map("student_profile_id") @db.Char(36)
-  teacherProfileId String @map("teacher_profile_id") @db.Char(36)
-  batchId          String @map("batch_id") @db.Char(36)
-  isPrimary        Boolean @map("is_primary")
+  id               String            @id @default(uuid()) @db.Char(36)
+  assignmentId     String            @map("assignment_id") @db.Char(36)
+  studentProfileId String            @map("student_profile_id") @db.Char(36)
+  teacherProfileId String            @map("teacher_profile_id") @db.Char(36)
+  batchId          String            @map("batch_id") @db.Char(36)
+  isPrimary        Boolean           @map("is_primary")
   source           SupervisionSource
 
   validFrom  DateTime  @map("valid_from") @db.DateTime(3)
   validUntil DateTime? @map("valid_until") @db.DateTime(3)
 
-  assignedById String? @map("assigned_by") @db.Char(36)
-  revokedAt    DateTime @map("revoked_at") @db.DateTime(3)
-  revokedById  String? @map("revoked_by") @db.Char(36)
+  assignedById     String?                     @map("assigned_by") @db.Char(36)
+  revokedAt        DateTime                    @map("revoked_at") @db.DateTime(3)
+  revokedById      String?                     @map("revoked_by") @db.Char(36)
   revocationReason SupervisionRevocationReason @map("revocation_reason")
-  reason           String? @db.VarChar(255)
+  reason           String?                     @db.VarChar(255)
 
   studentProfile StudentProfile  @relation("SupervisionHistoryStudent", fields: [studentProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   teacherProfile TeacherProfile  @relation("SupervisionHistoryTeacher", fields: [teacherProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -1127,4 +1157,86 @@ model SystemSetting {
   updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
 
   @@map("system_settings")
+}
+
+// ========================================
+// Phase 1：毕业设计课题申报与审核
+// ========================================
+//
+// Topic 保存生命周期与版本指针；TopicVersion 保存不可覆盖的内容快照；
+// TopicReview 绑定具体版本，只追加审核意见。
+// publishedVersion 与 currentVersion 分离，确保新版本审核期间学生仍看到已发布版本。
+
+model Topic {
+  id               String      @id @default(uuid()) @db.Char(36)
+  batchId          String      @map("batch_id") @db.Char(36)
+  teacherProfileId String      @map("teacher_profile_id") @db.Char(36)
+  code             String      @db.VarChar(64)
+  status           TopicStatus @default(DRAFT)
+  /// 已创建的最新版本号（含审核中的新版本）
+  currentVersion   Int         @map("current_version")
+  /// 当前对外发布的版本号；未发布时为 null
+  publishedVersion Int?        @map("published_version")
+  submittedAt      DateTime?   @map("submitted_at") @db.DateTime(3)
+  publishedAt      DateTime?   @map("published_at") @db.DateTime(3)
+  closedAt         DateTime?   @map("closed_at") @db.DateTime(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  batch          GraduationBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  teacherProfile TeacherProfile  @relation(fields: [teacherProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  versions       TopicVersion[]
+
+  @@unique([batchId, code], map: "uk_topics_batch_code")
+  @@index([batchId, status], map: "idx_topics_batch_status")
+  @@index([teacherProfileId, batchId], map: "idx_topics_teacher_batch")
+  @@map("topics")
+}
+
+model TopicVersion {
+  id                String             @id @default(uuid()) @db.Char(36)
+  topicId           String             @map("topic_id") @db.Char(36)
+  version           Int
+  title             String             @db.VarChar(200)
+  abstract          String             @db.Text
+  category          String?            @db.VarChar(64)
+  researchDirection String?            @map("research_direction") @db.VarChar(200)
+  objectives        String?            @db.Text
+  requirements      String?            @db.Text
+  expectedResults   String?            @map("expected_results") @db.Text
+  /// 相对上一版本的变更说明
+  changeNote        String?            @map("change_note") @db.VarChar(500)
+  operatorUserId    String             @map("operator_user_id") @db.Char(36)
+  status            TopicVersionStatus @default(DRAFT)
+  submittedAt       DateTime?          @map("submitted_at") @db.DateTime(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  topic    Topic         @relation(fields: [topicId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  operator User          @relation("TopicVersionOperator", fields: [operatorUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reviews  TopicReview[]
+
+  @@unique([topicId, version], map: "uk_topic_versions_topic_version")
+  @@index([topicId, status], map: "idx_topic_versions_topic_status")
+  @@map("topic_versions")
+}
+
+model TopicReview {
+  id             String              @id @default(uuid()) @db.Char(36)
+  topicVersionId String              @map("topic_version_id") @db.Char(36)
+  reviewerUserId String              @map("reviewer_user_id") @db.Char(36)
+  decision       TopicReviewDecision
+  comment        String?             @db.VarChar(1000)
+  reviewedAt     DateTime            @default(now()) @map("reviewed_at") @db.DateTime(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  version  TopicVersion @relation(fields: [topicVersionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  reviewer User         @relation("TopicReviewReviewer", fields: [reviewerUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([topicVersionId, reviewerUserId], map: "uk_topic_reviews_version_reviewer")
+  @@index([reviewerUserId, reviewedAt], map: "idx_topic_reviews_reviewer_time")
+  @@map("topic_reviews")
 }

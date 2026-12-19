@@ -478,6 +478,48 @@
 }
 
 /* ==========================================
+   文件记录状态
+
+   可用固定使用绿色语义，已删除沿用当前主题的 destructive 色相。
+   明度在亮/暗模式分别校正，避免 6 套主题中的浅色或暗色组合失去可读性。
+   ========================================== */
+@utility file-status-available {
+  --file-status-available-fg: oklch(0.43 0.22 145);
+  --file-status-available-bg: color-mix(in oklab, oklch(0.62 0.22 145) 20%, transparent);
+
+  background-color: var(--file-status-available-bg);
+  border-color: color-mix(in oklab, var(--file-status-available-fg) 24%, transparent);
+  color: var(--file-status-available-fg);
+
+  @variant dark {
+    --file-status-available-fg: oklch(0.8 0.19 145);
+    --file-status-available-bg: color-mix(in oklab, oklch(0.72 0.19 145) 26%, transparent);
+  }
+}
+
+@utility file-status-deleted {
+  --file-status-deleted-fg: oklch(from var(--destructive) clamp(0.58, l, 0.7) max(0.24, c) h);
+  --file-status-deleted-bg: color-mix(in oklab, var(--destructive) 18%, transparent);
+
+  background-color: var(--file-status-deleted-bg);
+  border-color: color-mix(in oklab, var(--file-status-deleted-fg) 24%, transparent);
+  color: var(--file-status-deleted-fg);
+
+  @variant dark {
+    --file-status-deleted-fg: oklch(from var(--destructive) clamp(0.72, l, 0.84) max(0.22, c) h);
+    --file-status-deleted-bg: color-mix(in oklab, var(--destructive) 26%, transparent);
+  }
+}
+
+/* 允许鼠标看到禁用光标；原生 disabled 仍然阻止点击并保留无障碍语义。 */
+@utility disabled-action-button {
+  @variant disabled {
+    cursor: not-allowed;
+    pointer-events: auto !important;
+  }
+}
+
+/* ==========================================
    回收站规则条与剩余天数圆点
 
    颜色一律从当前套系的 primary / accent / destructive 推导，

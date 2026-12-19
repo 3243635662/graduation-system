@@ -24,7 +24,15 @@ import { formatDateTime } from '@/lib/format'
 import { deleteFileRecord, listFileRecords } from '@/services/api/files.api'
 import { useAuthStore } from '@/stores/auth'
 import { PermissionCode, type FileRecordItem } from '@graduation/shared'
-import { InfoIcon, RefreshCwIcon, Trash2Icon } from '@lucide/vue'
+import {
+  CircleCheckIcon,
+  CircleXIcon,
+  CloudIcon,
+  HardDriveIcon,
+  InfoIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -61,8 +69,8 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 const PROVIDER_LABEL: Record<string, string> = {
-  LOCAL: '本地磁盘',
-  QINIU_S3: '七牛云',
+  LOCAL: '本地',
+  QINIU_S3: '云端',
 }
 
 const { rows, total, page, pageSize, loading, refreshing, refresh, changePage, changePageSize } =
@@ -76,7 +84,7 @@ const deleteOpen = ref(false)
 const deleteTarget = ref<FileRecordItem | null>(null)
 const deleting = ref(false)
 
-/** 只有持 system:file:delete 的学校管理员能看到管理端删除入口 */
+/** 根据当前登录用户权限决定删除按钮是否可用 */
 const canDeleteRecords = computed(
   () => authStore.user?.permissions.includes(PermissionCode.SYSTEM_FILE_DELETE) ?? false,
 )
@@ -95,6 +103,13 @@ function formatBytes(value: string): string {
 function askDelete(row: FileRecordItem): void {
   deleteTarget.value = row
   deleteOpen.value = true
+}
+
+function deleteActionLabel(row: FileRecordItem): string {
+  if (row.status === 'DELETED') return '文件已删除，无法重复删除'
+  if (!canDeleteRecords.value) return '当前账号没有删除文件记录的权限'
+
+  return '删除记录并清理物理文件'
 }
 
 async function confirmDelete(): Promise<void> {
@@ -161,11 +176,24 @@ async function confirmDelete(): Promise<void> {
         </template>
 
         <template #cell-provider="{ row }">
-          <Badge variant="outline">{{ PROVIDER_LABEL[row.provider] ?? row.provider }}</Badge>
+          <Badge variant="outline" class="gap-1.5">
+            <HardDriveIcon v-if="row.provider === 'LOCAL'" aria-hidden="true" />
+            <CloudIcon v-else aria-hidden="true" />
+            {{ PROVIDER_LABEL[row.provider] ?? row.provider }}
+          </Badge>
         </template>
 
         <template #cell-status="{ row }">
-          <Badge :variant="row.status === 'DELETED' ? 'secondary' : 'outline'">
+          <Badge
+            variant="outline"
+            class="border-transparent font-medium"
+            :class="{
+              'file-status-available': row.status === 'AVAILABLE',
+              'file-status-deleted': row.status === 'DELETED',
+            }"
+          >
+            <CircleCheckIcon v-if="row.status === 'AVAILABLE'" aria-hidden="true" />
+            <CircleXIcon v-else-if="row.status === 'DELETED'" aria-hidden="true" />
             {{ STATUS_LABEL[row.status] ?? row.status }}
           </Badge>
         </template>
@@ -180,11 +208,12 @@ async function confirmDelete(): Promise<void> {
 
         <template #cell-actions="{ row }">
           <Button
-            v-if="canDeleteRecords"
             variant="ghost"
             size="icon-sm"
-            title="删除记录并清理物理文件"
-            :disabled="row.status === 'DELETED'"
+            class="disabled-action-button"
+            :title="deleteActionLabel(row)"
+            :aria-label="deleteActionLabel(row)"
+            :disabled="!canDeleteRecords || row.status === 'DELETED'"
             @click="askDelete(row)"
           >
             <Trash2Icon />

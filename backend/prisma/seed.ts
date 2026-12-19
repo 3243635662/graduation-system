@@ -162,8 +162,10 @@ function assertRoleMenuAssignments(pageCodes: Set<string>) {
       }
     }
 
+    // 学生只允许个人入口与「课题中心」只读浏览；新增学生可见页面必须显式登记到这里
     if (roleCode === RoleCode.STUDENT) {
-      const forbidden = menuCodes.filter((code) => code !== 'DASHBOARD' && code !== 'MY_PROFILE')
+      const allowed = new Set(['DASHBOARD', 'MY_PROFILE', 'TOPIC_CENTER'])
+      const forbidden = menuCodes.filter((code) => !allowed.has(code))
       if (forbidden.length > 0) {
         throw new Error(`学生角色不能拥有管理页面：${forbidden.join(', ')}`)
       }

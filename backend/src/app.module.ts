@@ -16,6 +16,7 @@ import { RolesModule } from './modules/rbac/roles/roles.module.js'
 import { SettingsModule } from './modules/settings/settings.module.js'
 import { StorageModule } from './modules/storage/storage.module.js'
 import { StudentBatchImportModule } from './modules/student-batch-import/student-batch-import.module.js'
+import { TopicsModule } from './modules/topics/topics.module.js'
 import { UsersModule } from './modules/users/users.module.js'
 import { PrismaModule } from './prisma/prisma.module.js'
 
@@ -39,6 +40,7 @@ import { PrismaModule } from './prisma/prisma.module.js'
     BatchesModule,
     StudentBatchImportModule,
     DashboardModule,
+    TopicsModule,
   ],
 })
 export class AppModule {}

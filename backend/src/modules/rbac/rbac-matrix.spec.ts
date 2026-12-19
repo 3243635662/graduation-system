@@ -41,6 +41,7 @@ const MANAGEMENT_PAGE_CODES = [
   'COUNSELOR_ASSIGNMENTS',
   'COORDINATOR_ASSIGNMENTS',
   'AUDIT_LOGS',
+  'TOPIC_REVIEW',
 ] as const
 
 describe('预置角色定义', () => {
@@ -81,7 +82,7 @@ describe('角色菜单矩阵', () => {
   it('学生角色只有个人入口，不拥有任何管理页面', () => {
     const studentMenus = ROLE_MENU_CODES[RoleCode.STUDENT]
 
-    expect([...studentMenus]).toEqual(['DASHBOARD', 'MY_PROFILE'])
+    expect([...studentMenus]).toEqual(['DASHBOARD', 'TOPIC_CENTER', 'MY_PROFILE'])
 
     for (const managementCode of MANAGEMENT_PAGE_CODES) {
       expect(studentMenus).not.toContain(managementCode)
@@ -90,7 +91,13 @@ describe('角色菜单矩阵', () => {
 
   it('教师与班级协管员只有个人工作入口，管理页面仅授予管理角色', () => {
     const expectedMenus = {
-      [RoleCode.TEACHER]: ['DASHBOARD', 'MY_CLASS_DUTIES', 'MY_PROFILE'],
+      [RoleCode.TEACHER]: [
+        'DASHBOARD',
+        'MY_CLASS_DUTIES',
+        'TOPIC_CENTER',
+        'TOPIC_MY',
+        'MY_PROFILE',
+      ],
       [RoleCode.CLASS_COORDINATOR]: ['DASHBOARD', 'MY_CLASSES', 'MY_PROFILE'],
     } as const
     for (const roleCode of [RoleCode.TEACHER, RoleCode.CLASS_COORDINATOR] as const) {

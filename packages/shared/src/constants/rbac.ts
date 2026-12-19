@@ -519,10 +519,10 @@ export const PRESET_PERMISSIONS: readonly PermissionDefinition[] = [
   },
   {
     code: PermissionCode.GRADUATION_TOPIC_CREATE,
-    name: '创建/选择课题',
+    name: '创建课题',
     moduleName: 'graduation',
     action: 'topic:create',
-    description: '学生提交选题申请，管理员维护课题库',
+    description: '教师创建课题草稿并维护课题库；学生选题申请在后续阶段使用独立权限',
   },
   {
     code: PermissionCode.GRADUATION_TOPIC_REVIEW,
@@ -640,6 +640,8 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'STAFF_PROFILES',
     'GRADUATION_BATCHES',
     'GRADUATION_BATCH_RECYCLE_BIN',
+    'TOPIC_CENTER',
+    'TOPIC_REVIEW',
     'ROLE_ASSIGNMENTS',
     'ORGANIZATION_TREE',
     'CLASS_DUTIES',
@@ -656,6 +658,8 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'STUDENT_PROFILES',
     'STAFF_PROFILES',
     'GRADUATION_BATCHES',
+    'TOPIC_CENTER',
+    'TOPIC_REVIEW',
     'ROLE_ASSIGNMENTS',
     'ORGANIZATION_TREE',
     'CLASS_DUTIES',
@@ -667,13 +671,14 @@ export const ROLE_MENU_CODES: Readonly<Record<RoleCode, readonly string[]>> = {
     'USER_ACCOUNTS',
     'STUDENT_PROFILES',
     'GRADUATION_BATCHES',
+    'TOPIC_CENTER',
     'ROLE_ASSIGNMENTS',
     'ORGANIZATION_TREE',
     'MY_PROFILE',
   ],
   CLASS_COORDINATOR: ['DASHBOARD', 'MY_CLASSES', 'MY_PROFILE'],
-  TEACHER: ['DASHBOARD', 'MY_CLASS_DUTIES', 'MY_PROFILE'],
-  STUDENT: ['DASHBOARD', 'MY_PROFILE'],
+  TEACHER: ['DASHBOARD', 'MY_CLASS_DUTIES', 'TOPIC_CENTER', 'TOPIC_MY', 'MY_PROFILE'],
+  STUDENT: ['DASHBOARD', 'TOPIC_CENTER', 'MY_PROFILE'],
 } as const
 
 /**
@@ -829,6 +834,7 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
   // 教师按 ASSIGNED 范围访问自己指导的学生；评阅材料需显式分配
   TEACHER: [
     PermissionCode.GRADUATION_TOPIC_READ,
+    PermissionCode.GRADUATION_TOPIC_CREATE,
     PermissionCode.GRADUATION_TOPIC_REVIEW,
     PermissionCode.GRADUATION_PROGRESS_READ,
     PermissionCode.GRADUATION_MATERIAL_READ,
@@ -839,7 +845,6 @@ export const ROLE_PERMISSION_CODES: Readonly<Record<RoleCode, readonly Permissio
   // 学生按 SELF 范围访问自己的毕业设计
   STUDENT: [
     PermissionCode.GRADUATION_TOPIC_READ,
-    PermissionCode.GRADUATION_TOPIC_CREATE,
     PermissionCode.GRADUATION_PROGRESS_READ,
     PermissionCode.GRADUATION_MATERIAL_READ,
     PermissionCode.GRADUATION_MATERIAL_UPLOAD,
