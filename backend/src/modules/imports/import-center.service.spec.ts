@@ -24,7 +24,7 @@ function handlerFixture(verdict: ImportRowVerdict) {
 
 function harness(handler: ImportHandler) {
   const prisma = {
-    $transaction: async (callback: (tx: unknown) => unknown) => callback(prisma),
+    $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
     organizationUnit: {
       findFirst: vi.fn(async () => ({ id: 'org-school' })),
     },
@@ -168,11 +168,15 @@ describe('ImportCenterService', () => {
       errorMessage: null,
       entityId: null,
     })
-    const { service, jobs, audit } = harness(handler)
+    const { service, jobs, audit, prisma } = harness(handler)
 
     const result = await service.confirm({ jobId: 'job-1', actorUserId: 'actor-1' })
 
     expect(handler.confirm).toHaveBeenCalledTimes(1)
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      maxWait: 10_000,
+      timeout: 120_000,
+    })
     expect(jobs.markSucceeded).toHaveBeenCalledWith('job-1', {
       insertedRows: 1,
       skippedRows: 0,
@@ -442,8 +446,9 @@ describe('ImportCenterService', () => {
     it('上传者删除记录时同步删除源文件', async () => {
       const { service, files, prisma, audit } = newHarness()
 
-      await service.deleteJob('actor-1', 'job-1')
+      const result = await service.deleteJob('actor-1', 'job-1')
 
+      expect(result).toEqual({ id: 'job-1' })
       expect(files.deleteFile).toHaveBeenCalledWith(
         'file-1',
         expect.objectContaining({ actor: { type: 'USER', userId: 'actor-1' } }),

@@ -117,6 +117,7 @@ describe('graduation-batches api', () => {
 
     expect(apiRequest).toHaveBeenNthCalledWith(1, '/student-batch-imports/job-1/confirm', {
       method: 'POST',
+      timeout: 150_000,
     })
     expect(apiRequest).toHaveBeenNthCalledWith(2, '/student-batch-imports/job-1/cancel', {
       method: 'POST',

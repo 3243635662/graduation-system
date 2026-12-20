@@ -75,13 +75,6 @@ export class StudentRosterHandler implements ImportHandler {
     private readonly profiles: StudentProfileService,
   ) {}
 
-  private async resolveClass(classCode: string) {
-    return this.prisma.organizationUnit.findFirst({
-      where: { code: { startsWith: `${classCode}-` }, type: 'CLASS', status: 'ACTIVE' },
-      select: { id: true },
-    })
-  }
-
   dedupeKey(row: GenericParsedRow): string | null {
     return readRow(row).studentNo
   }
@@ -191,6 +184,16 @@ export class StudentRosterHandler implements ImportHandler {
     let insertedRows = 0
     let skippedRows = 0
 
+    // 整批预取启用班级，避免在事务内逐行查询；排序规则与预览校验保持一致
+    const client = tx ?? this.prisma
+    const activeClasses = await client.organizationUnit.findMany({
+      where: { type: 'CLASS', status: 'ACTIVE' },
+      select: { id: true, code: true },
+    })
+    activeClasses.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+    const matchClass = (classCode: string) =>
+      activeClasses.find((item) => item.code.startsWith(`${classCode}-`)) ?? null
+
     for (let index = 0; index < rows.length; index += 1) {
       const verdict = verdicts[index]
 
@@ -202,7 +205,7 @@ export class StudentRosterHandler implements ImportHandler {
       if (verdict?.status !== 'VALID') continue
 
       const data = readRow(rows[index]!)
-      const klass = data.classCode ? await this.resolveClass(data.classCode) : null
+      const klass = data.classCode ? matchClass(data.classCode) : null
 
       await this.profiles.create(
         {

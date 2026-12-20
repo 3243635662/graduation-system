@@ -1,4 +1,4 @@
-import { API_BASE_URL, API_TIMEOUT } from '@/constants/app-config'
+import { API_BASE_URL, API_TIMEOUT, LONG_RUNNING_API_TIMEOUT } from '@/constants/app-config'
 import { getAccessToken } from '@/lib/access-token'
 import { apiRequest } from '@/lib/api-client'
 import { ApiError, toApiError, unwrapApiResponse } from '@/lib/api-response'
@@ -167,6 +167,7 @@ export function updateStudentImportRows(
   return apiRequest(`/student-batch-imports/${jobId}/rows`, {
     method: 'PATCH',
     body: { version, edits },
+    timeout: LONG_RUNNING_API_TIMEOUT,
   })
 }
 
@@ -174,6 +175,7 @@ export function updateStudentImportRows(
 export function confirmStudentImport(jobId: string): Promise<StudentImportConfirmResult> {
   return apiRequest<StudentImportConfirmResult>(`/student-batch-imports/${jobId}/confirm`, {
     method: 'POST',
+    timeout: LONG_RUNNING_API_TIMEOUT,
   })
 }
 
@@ -214,7 +216,7 @@ export async function previewStudentImport(
       formData,
       {
         baseURL: API_BASE_URL,
-        timeout: Math.max(API_TIMEOUT ?? 5000, 60_000),
+        timeout: Math.max(API_TIMEOUT ?? 5000, LONG_RUNNING_API_TIMEOUT),
         withCredentials: true,
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         signal: options.signal,

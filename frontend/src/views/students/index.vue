@@ -994,13 +994,14 @@ async function submitStatus(): Promise<void> {
 
             <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">账号</h3>
-              <div class="rounded-md border p-2.5 text-sm">
+              <div v-if="detail.account" class="rounded-md border p-2.5 text-sm">
                 <p class="font-medium">{{ detail.account.realName }}</p>
                 <p class="text-xs text-muted-foreground">{{ detail.account.email }}</p>
                 <p class="mt-1 text-xs text-muted-foreground">
                   手机号：{{ orPlaceholder(detail.account.phone) }}
                 </p>
               </div>
+              <p v-else class="text-sm text-muted-foreground">该学生尚未注册并绑定账号。</p>
             </section>
 
             <Separator />

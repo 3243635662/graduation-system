@@ -200,7 +200,7 @@ export class ImportCenterController {
     @CurrentUser() authUser: AuthUserContext,
     @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
   ) {
-    await this.service.deleteJob(authUser.userId, params.jobId)
+    return this.service.deleteJob(authUser.userId, params.jobId)
   }
 
   @Get('jobs/:jobId/invalid-rows')

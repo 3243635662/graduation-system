@@ -24,6 +24,7 @@ declare global {
   const EffectScope: typeof import('vue').EffectScope
   const HOME_PATH: typeof import('../constants/app').HOME_PATH
   const LOGIN_PATH: typeof import('../constants/app').LOGIN_PATH
+  const LONG_RUNNING_API_TIMEOUT: typeof import('../constants/app-config').LONG_RUNNING_API_TIMEOUT
   const ORGANIZATION_STATUS_LABEL: typeof import('../constants/rbac-labels').ORGANIZATION_STATUS_LABEL
   const ORGANIZATION_TYPE_COLOR_VAR: typeof import('../constants/rbac-labels').ORGANIZATION_TYPE_COLOR_VAR
   const ORGANIZATION_TYPE_LABEL: typeof import('../constants/rbac-labels').ORGANIZATION_TYPE_LABEL

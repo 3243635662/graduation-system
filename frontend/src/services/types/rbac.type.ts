@@ -182,6 +182,8 @@ export interface StudentProfileDetail {
   id: string
   studentNo: string
   realName: string
+  /** 是否已注册并绑定账号 */
+  isBound: boolean
   classId: string | null
   className: string | null
   majorName: string | null
@@ -191,6 +193,7 @@ export interface StudentProfileDetail {
   createdAt: string
   updatedAt: string
   updatedBy: { id: string; realName: string } | null
+  /** 尚未注册账号的档案为 null */
   account: {
     id: string
     realName: string
@@ -198,7 +201,7 @@ export interface StudentProfileDetail {
     phone: string | null
     avatarUrl: string | null
     status: UserStatus
-  }
+  } | null
   transfers: StudentClassTransferItem[]
 }
 

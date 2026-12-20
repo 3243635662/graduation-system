@@ -1,3 +1,4 @@
+import { LONG_RUNNING_API_TIMEOUT } from '@/constants/app-config'
 import { apiFetch, apiRequest } from '@/lib/api-client'
 import { toQueryParams } from '@/lib/query'
 import type { ImportCenterType } from '@graduation/shared'
@@ -67,7 +68,11 @@ export function previewImport(input: {
   if (input.organizationUnitId) body.append('organizationUnitId', input.organizationUnitId)
   body.append('file', input.file)
 
-  return apiRequest(`${API}/preview`, { method: 'POST', body })
+  return apiRequest(`${API}/preview`, {
+    method: 'POST',
+    body,
+    timeout: LONG_RUNNING_API_TIMEOUT,
+  })
 }
 
 export function getImportJob(jobId: string): Promise<ImportJobItem> {
@@ -110,13 +115,17 @@ export function updateImportRows(
   return apiRequest(`${API}/jobs/${jobId}/rows`, {
     method: 'PATCH',
     body: { version, edits },
+    timeout: LONG_RUNNING_API_TIMEOUT,
   })
 }
 
 export function confirmImport(
   jobId: string,
 ): Promise<{ job: ImportJobItem; insertedRows: number; skippedRows: number }> {
-  return apiRequest(`${API}/jobs/${jobId}/confirm`, { method: 'POST' })
+  return apiRequest(`${API}/jobs/${jobId}/confirm`, {
+    method: 'POST',
+    timeout: LONG_RUNNING_API_TIMEOUT,
+  })
 }
 
 export function cancelImport(jobId: string): Promise<ImportJobItem> {
@@ -137,8 +146,8 @@ export function listImportInvalidRows(jobId: string): Promise<ImportRowItem[]> {
 }
 
 /** 删除本人创建的导入记录，并附带删除其源文件 */
-export function deleteImportJob(jobId: string): Promise<void> {
-  return apiRequest(`${API}/jobs/${jobId}`, { method: 'DELETE' })
+export async function deleteImportJob(jobId: string): Promise<void> {
+  await apiRequest<{ id: string }>(`${API}/jobs/${jobId}`, { method: 'DELETE' })
 }
 
 /** 下载该次导入上传的原始文件（本地磁盘或七牛云均可取回） */

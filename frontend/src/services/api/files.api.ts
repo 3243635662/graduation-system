@@ -35,6 +35,14 @@ export function deleteFileRecord(fileId: string): Promise<void> {
   return apiRequest<void>(`${API}/records/${fileId}`, { method: 'DELETE' })
 }
 
+/** 取回文件记录对应的原始文件（本地磁盘或七牛云均可取回） */
+export function downloadFileRecord(fileId: string): Promise<Blob> {
+  return apiFetch<Blob, 'blob'>(`${API}/records/${fileId}/content`, {
+    method: 'GET',
+    responseType: 'blob',
+  })
+}
+
 /**
  * 上传通用附件。
  *

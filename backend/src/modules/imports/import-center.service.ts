@@ -438,17 +438,20 @@ export class ImportCenterService {
         entityId: row.studentProfileId,
       }))
 
-      const result = await this.prisma.$transaction(async (tx) =>
-        handler.confirm(
-          genericRows,
-          verdicts,
-          {
-            actorUserId: input.actorUserId,
-            batchId: job.batchId,
-            jobId: job.id,
-          },
-          tx,
-        ),
+      // 大批量导入（如 1200+ 学生）逐行写入会超过 Prisma 默认 5s 事务超时
+      const result = await this.prisma.$transaction(
+        async (tx) =>
+          handler.confirm(
+            genericRows,
+            verdicts,
+            {
+              actorUserId: input.actorUserId,
+              batchId: job.batchId,
+              jobId: job.id,
+            },
+            tx,
+          ),
+        { maxWait: 10_000, timeout: 120_000 },
       )
 
       await this.jobs.markSucceeded(job.id, result)
@@ -541,7 +544,11 @@ export class ImportCenterService {
       result: 'SUCCESS',
     })
 
-    return this.jobs.findDetail(jobId)
+    const detail = await this.jobs.findDetail(jobId)
+
+    if (!detail) throw new NotFoundException('导入任务不存在')
+
+    return detail
   }
 
   /**
@@ -551,7 +558,7 @@ export class ImportCenterService {
    * - 文件删除走 FilesService.deleteFile，按 FileObject.provider 适配本地磁盘与七牛云；
    * - 先删物理对象再删任务：物理删除失败时保留任务，避免出现「记录已删但文件残留」。
    */
-  async deleteJob(actorUserId: string, jobId: string): Promise<void> {
+  async deleteJob(actorUserId: string, jobId: string): Promise<{ id: string }> {
     const job = await this.jobs.findById(jobId)
 
     if (!job) throw new NotFoundException('导入任务不存在')
@@ -598,6 +605,8 @@ export class ImportCenterService {
         provider: job.provider,
       },
     })
+
+    return { id: jobId }
   }
 
   /** 详情预览用：返回该任务全部异常行，不受分页限制 */

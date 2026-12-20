@@ -2,7 +2,8 @@
 /**
  * 文件记录 /settings/files
  *
- * 管理端视图：查看所有文件对象；仅持 system:file:delete 权限的学校管理员可删除。
+ * 管理端视图：查看所有文件对象，可下载“可用”状态的原始文件；
+ * 仅持 system:file:delete 权限的学校管理员可删除。
  * 已结束导入任务引用的文件可删除并自动断开任务引用；进行中的任务仍会阻止删除。
  * 数据库记录保留为 DELETED，便于追溯。
  */
@@ -19,15 +20,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Spinner } from '@/components/ui/spinner'
 import { useListQuery } from '@/composables/use-list-query'
 import { formatDateTime } from '@/lib/format'
-import { deleteFileRecord, listFileRecords } from '@/services/api/files.api'
+import { deleteFileRecord, downloadFileRecord, listFileRecords } from '@/services/api/files.api'
 import { useAuthStore } from '@/stores/auth'
 import { PermissionCode, type FileRecordItem } from '@graduation/shared'
 import {
   CircleCheckIcon,
   CircleXIcon,
   CloudIcon,
+  DownloadIcon,
   HardDriveIcon,
   InfoIcon,
   RefreshCwIcon,
@@ -44,7 +47,7 @@ const columns: DataTableColumn[] = [
   { key: 'sizeBytes', title: '大小', width: '9%', align: 'right' },
   { key: 'uploadedByName', title: '上传人', width: '10%' },
   { key: 'createdAt', title: '上传时间', width: '14%' },
-  { key: 'actions', title: '操作', width: '7%', align: 'right' },
+  { key: 'actions', title: '操作', width: '10%', align: 'right' },
 ]
 
 const PURPOSE_LABEL: Record<string, string> = {
@@ -83,6 +86,7 @@ const authStore = useAuthStore()
 const deleteOpen = ref(false)
 const deleteTarget = ref<FileRecordItem | null>(null)
 const deleting = ref(false)
+const downloadingId = ref<string | null>(null)
 
 /** 根据当前登录用户权限决定删除按钮是否可用 */
 const canDeleteRecords = computed(
@@ -110,6 +114,39 @@ function deleteActionLabel(row: FileRecordItem): string {
   if (!canDeleteRecords.value) return '当前账号没有删除文件记录的权限'
 
   return '删除记录并清理物理文件'
+}
+
+function downloadActionLabel(row: FileRecordItem): string {
+  if (row.status === 'DELETED') return '文件已删除，无法取回'
+  if (row.status !== 'AVAILABLE') return '仅“可用”状态的文件可取回'
+
+  return '取回原始文件'
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function handleDownload(row: FileRecordItem): Promise<void> {
+  if (row.status !== 'AVAILABLE' || downloadingId.value !== null) return
+
+  downloadingId.value = row.id
+
+  try {
+    const blob = await downloadFileRecord(row.id)
+
+    triggerBlobDownload(blob, row.originalName)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '取回文件失败')
+  } finally {
+    downloadingId.value = null
+  }
 }
 
 async function confirmDelete(): Promise<void> {
@@ -207,17 +244,31 @@ async function confirmDelete(): Promise<void> {
         </template>
 
         <template #cell-actions="{ row }">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class="disabled-action-button"
-            :title="deleteActionLabel(row)"
-            :aria-label="deleteActionLabel(row)"
-            :disabled="!canDeleteRecords || row.status === 'DELETED'"
-            @click="askDelete(row)"
-          >
-            <Trash2Icon />
-          </Button>
+          <div class="flex items-center justify-end gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="disabled-action-button"
+              :title="downloadActionLabel(row)"
+              :aria-label="downloadActionLabel(row)"
+              :disabled="row.status !== 'AVAILABLE' || downloadingId !== null"
+              @click="handleDownload(row)"
+            >
+              <Spinner v-if="downloadingId === row.id" class="size-4" />
+              <DownloadIcon v-else />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="disabled-action-button"
+              :title="deleteActionLabel(row)"
+              :aria-label="deleteActionLabel(row)"
+              :disabled="!canDeleteRecords || row.status === 'DELETED'"
+              @click="askDelete(row)"
+            >
+              <Trash2Icon />
+            </Button>
+          </div>
         </template>
       </DataTable>
     </div>

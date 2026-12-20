@@ -15,6 +15,7 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UnsupportedMediaTypeException,
   UseGuards,
 } from '@nestjs/common'
@@ -27,7 +28,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger'
 import type { SchemaObject } from '@nestjs/swagger'
-import type { Request } from 'express'
+import type { Request, Response } from 'express'
 import { z } from 'zod'
 
 import { ApiErrorResponse } from '../../common/decorators/api-error-response.decorator.js'
@@ -129,8 +130,9 @@ const fileRecordsQuerySchema = z.object({
 /**
  * 通用文件接口。
  *
- * 只开放边界明确的通用附件上传/删除；业务文件读取与删除由业务模块
- * 完成授权后调用 FilesService，避免任何登录用户凭 fileId 直接下载。
+ * 只开放边界明确的通用附件上传/删除与管理端文件记录查看/取回；
+ * 业务文件读取与删除由业务模块完成授权后调用 FilesService，
+ * 管理端取回由 SYSTEM_FILE_READ 守卫控制，避免任何登录用户凭 fileId 直接下载。
  */
 @ApiTags('文件管理')
 @ApiBearerAuth('access-token')
@@ -201,6 +203,33 @@ export class FilesController {
     query: z.infer<typeof fileRecordsQuerySchema>,
   ): Promise<PaginatedData<FileRecordItem>> {
     return this.filesService.listFileRecords(query)
+  }
+
+  @Get('records/:id/content')
+  @RequirePermissions(PermissionCode.SYSTEM_FILE_READ)
+  @ApiParam({ name: 'id', description: '文件 ID（UUID）' })
+  @ApiOperation({ summary: '取回文件记录对应的原始文件' })
+  async downloadRecord(
+    @Param({ schema: idParamSchema }) params: IdParam,
+    @Res() response: Response,
+  ): Promise<void> {
+    try {
+      const { file, result } = await this.filesService.openReadStream(params.id, {
+        authorize: () => true,
+      })
+
+      response.setHeader('Content-Type', result.contentType ?? file.mimeType)
+      response.setHeader(
+        'Content-Disposition',
+        `attachment; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
+      )
+      response.setHeader('Content-Length', String(result.contentLength))
+
+      result.stream.on('error', () => response.destroy())
+      result.stream.pipe(response)
+    } catch (error) {
+      this.toHttpError(error)
+    }
   }
 
   @Delete('records/:id')
