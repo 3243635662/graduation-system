@@ -6,6 +6,7 @@
  * 对齐 graduation-batches 的页面级向导体验，预留全宽表格与后续行内编辑 / AI 审核扩展空间。
  */
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -857,15 +858,12 @@ function formatFileSize(bytes: number): string {
                 <RefreshCwIcon v-else class="size-3.5" />
                 保存改动并重新校验{{ edits.size > 0 ? ` (${edits.size})` : '' }}
               </Button>
-              <Button
-                variant="outline"
+              <RefreshButton
+                label="刷新预览"
                 size="sm"
-                :disabled="rowsLoading"
+                :loading="rowsLoading"
                 @click="loadRows(rowsPage)"
-              >
-                <RefreshCwIcon class="size-3.5" />
-                刷新预览
-              </Button>
+              />
             </div>
           </CardHeader>
 
@@ -1055,10 +1053,12 @@ function formatFileSize(bytes: number): string {
         <!-- 列表工具栏：与右上角关闭按钮分离，避免两个图标按钮挤在一起 -->
         <div v-if="dialogView === 'list'" class="flex items-center justify-between gap-4">
           <p class="text-xs text-muted-foreground">共 {{ history.length }} 条记录</p>
-          <Button variant="outline" size="sm" :disabled="historyLoading" @click="loadHistory">
-            <RefreshCwIcon :class="historyLoading ? 'animate-spin' : ''" class="size-3.5" />
-            刷新记录
-          </Button>
+          <RefreshButton
+            label="刷新记录"
+            size="sm"
+            :loading="historyLoading"
+            @click="loadHistory"
+          />
         </div>
 
         <!-- 列表视图 -->

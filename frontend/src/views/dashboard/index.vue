@@ -5,13 +5,13 @@
  * 面向全部角色：只展示后端按当前用户可见范围返回的真实统计数据。
  */
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getDashboardSummary } from '@/services/api/dashboard.api'
 import type { DashboardSummary } from '@/services/types/dashboard.type'
-import { RefreshCwIcon } from '@lucide/vue'
 import { onMounted, ref, shallowRef } from 'vue'
 
 import OverviewContent from './components/overview-content.vue'
@@ -42,10 +42,7 @@ onMounted(() => {
 <template>
   <BasicPage title="工作台" description="按当前用户可见范围展示毕业设计管理的真实统计。" sticky>
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="load">
-        <RefreshCwIcon :class="loading && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :loading="loading" @click="load" />
     </template>
 
     <Alert v-if="errorMessage" variant="destructive" class="mb-4">

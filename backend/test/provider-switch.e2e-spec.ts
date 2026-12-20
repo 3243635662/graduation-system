@@ -8,8 +8,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AppModule } from '../src/app.module.js'
 import { configureGlobalEnhancers } from '../src/common/configure-global-enhancers.js'
+import { CaptchaService } from '../src/modules/captcha/captcha.service.js'
 import { FilesService } from '../src/modules/files/files.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
+import { fakeCaptchaService } from './fixtures/captcha-service.js'
 
 /**
  * Provider 切换与历史文件读取。
@@ -52,7 +54,10 @@ describe('Provider 切换不影响历史文件读取 (e2e)', () => {
   }
 
   async function buildApp(): Promise<INestApplication> {
-    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile()
+    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(CaptchaService)
+      .useValue(fakeCaptchaService)
+      .compile()
     const app = moduleFixture.createNestApplication()
 
     configureGlobalEnhancers(app)

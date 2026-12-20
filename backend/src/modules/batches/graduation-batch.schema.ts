@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { hvTicketSchema } from '../../common/schemas/hv-ticket.schema.js'
 import { paginationSchema } from '../../common/schemas/pagination.schema.js'
 
 export const graduationBatchStatusSchema = z.enum([
@@ -61,5 +62,11 @@ export const purgeBatchSchema = z.object({
     .regex(/^\d{6}$/, '请输入 6 位邮箱验证码'),
 })
 
+/** 发送永久删除确认码：携带行为验证码票据 */
+export const sendPurgeCodeSchema = z.object({
+  hvTicket: hvTicketSchema,
+})
+
 export type SoftDeleteBatchBody = z.infer<typeof softDeleteBatchSchema>
 export type PurgeBatchBody = z.infer<typeof purgeBatchSchema>
+export type SendPurgeCodeBody = z.infer<typeof sendPurgeCodeSchema>

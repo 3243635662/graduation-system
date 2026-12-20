@@ -9,28 +9,26 @@
  * 外观、主题与语言由顶部右侧的 ThemePopover / ToggleMode / LanguageChange 提供，此处不再重复。
  */
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
+import { getCaptchaSettings, updateCaptchaSettings } from '@/services/api/settings.api'
+import { useAuthStore } from '@/stores/auth'
+import { useCaptchaSettingsStore } from '@/stores/captcha-settings'
 import { useStoragePreferenceStore } from '@/stores/storage-preference'
-import type { StorageProviderCode } from '@graduation/shared'
-import {
-  ArchiveIcon,
-  CloudIcon,
-  HardDriveIcon,
-  InfoIcon,
-  RefreshCwIcon,
-  ShieldCheckIcon,
-} from '@lucide/vue'
+import { RoleCode, type StorageProviderCode } from '@graduation/shared'
+import { ArchiveIcon, CloudIcon, HardDriveIcon, InfoIcon, ShieldCheckIcon } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 import type { Component } from 'vue'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
-type SettingsSection = 'storage' | 'about'
+type SettingsSection = 'storage' | 'captcha' | 'about'
 
 const props = withDefaults(
   defineProps<{
@@ -43,48 +41,83 @@ const props = withDefaults(
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
+const captchaSettingsStore = useCaptchaSettingsStore()
 
-function resolveInitialSection(): SettingsSection {
-  const q = route.query.section
-  if (q === 'storage' || q === 'about') return q
-  return props.defaultSection
+/** 行为验证码开关仅对学校管理员账号可见/可操作 */
+const isSchoolAdmin = computed(
+  () => authStore.user?.roles.some((role) => role.code === RoleCode.SCHOOL_ADMIN) ?? false,
+)
+
+function normalizeSection(value: unknown): SettingsSection {
+  if (value === 'captcha') return isSchoolAdmin.value ? 'captcha' : 'storage'
+  if (value === 'about') return 'about'
+  if (value === 'storage') return 'storage'
+
+  return props.defaultSection === 'captcha' && !isSchoolAdmin.value
+    ? 'storage'
+    : props.defaultSection
 }
 
-const activeSection = ref<SettingsSection>(resolveInitialSection())
+const activeSection = ref<SettingsSection>(
+  normalizeSection(route.query.section ?? props.defaultSection),
+)
 
 watch(
   () => route.query.section,
   (val) => {
-    if (val === 'storage' || val === 'about') {
-      activeSection.value = val
+    if (val === 'storage' || val === 'captcha' || val === 'about') {
+      activeSection.value = normalizeSection(val)
     }
   },
 )
 
 function selectSection(section: SettingsSection): void {
+  if (section === 'captcha' && !isSchoolAdmin.value) return
   activeSection.value = section
   void router.replace({ query: { ...route.query, section } })
 }
 
-const navItems: Array<{
-  id: SettingsSection
-  label: string
-  description: string
-  icon: Component
-}> = [
-  {
-    id: 'storage',
-    label: '文件存储',
-    description: '切换本地磁盘或云端对象存储',
-    icon: HardDriveIcon,
-  },
-  {
+const navItems = computed<
+  Array<{
+    id: SettingsSection
+    label: string
+    description: string
+    icon: Component
+  }>
+>(() => {
+  const items: Array<{
+    id: SettingsSection
+    label: string
+    description: string
+    icon: Component
+  }> = [
+    {
+      id: 'storage',
+      label: '文件存储',
+      description: '切换本地磁盘或云端对象存储',
+      icon: HardDriveIcon,
+    },
+  ]
+
+  if (isSchoolAdmin.value) {
+    items.push({
+      id: 'captcha',
+      label: '行为验证码',
+      description: '全局启用或关闭行为验证码校验',
+      icon: ShieldCheckIcon,
+    })
+  }
+
+  items.push({
     id: 'about',
     label: '台账与说明',
     description: '文件记录与导入记录的定位说明',
     icon: InfoIcon,
-  },
-]
+  })
+
+  return items
+})
 
 // ——————————————————————————————————————————————
 // 文件存储方式
@@ -139,11 +172,89 @@ async function saveStorage(): Promise<void> {
   }
 }
 
-onMounted(loadStorage)
+onMounted(() => {
+  void loadStorage()
+  if (isSchoolAdmin.value) void loadCaptcha()
+})
+
+function handleRefresh(): void {
+  if (activeSection.value === 'captcha' && isSchoolAdmin.value) {
+    void loadCaptcha()
+    return
+  }
+
+  void loadStorage()
+}
+
+// ——————————————————————————————————————————————
+// 行为验证码全局开关（仅学校管理员）
+// ——————————————————————————————————————————————
+
+const captchaEnabled = ref(false)
+const captchaLoading = ref(false)
+const captchaSaving = ref(false)
+
+async function loadCaptcha(): Promise<void> {
+  if (!isSchoolAdmin.value) return
+
+  captchaLoading.value = true
+  try {
+    const result = await getCaptchaSettings()
+    captchaEnabled.value = result.enabled
+    captchaSettingsStore.setEnabled(result.enabled)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '加载行为验证码设置失败')
+  } finally {
+    captchaLoading.value = false
+  }
+}
+
+async function toggleCaptcha(value: boolean): Promise<void> {
+  if (!isSchoolAdmin.value || captchaSaving.value) return
+
+  const previous = captchaEnabled.value
+  captchaEnabled.value = value
+  captchaSaving.value = true
+
+  try {
+    const result = await updateCaptchaSettings(value)
+    captchaEnabled.value = result.enabled
+    captchaSettingsStore.setEnabled(result.enabled)
+    toast.success(result.enabled ? '行为验证码已启用' : '行为验证码已关闭')
+  } catch (error) {
+    captchaEnabled.value = previous
+    toast.error(error instanceof Error ? error.message : '保存行为验证码设置失败')
+  } finally {
+    captchaSaving.value = false
+  }
+}
+
+function handleCaptchaSwitch(value: boolean | 'indeterminate'): void {
+  void toggleCaptcha(value === true)
+}
+
+watch(isSchoolAdmin, (value) => {
+  if (value) {
+    void loadCaptcha()
+    return
+  }
+
+  if (activeSection.value === 'captcha') {
+    activeSection.value = 'storage'
+    void router.replace({ query: { ...route.query, section: 'storage' } })
+  }
+})
 </script>
 
 <template>
-  <BasicPage title="系统设置" description="集中管理文件存储策略与系统台账说明。">
+  <BasicPage title="系统设置" description="集中管理文件存储策略、行为验证码与系统台账说明。">
+    <template #actions>
+      <RefreshButton
+        v-if="activeSection !== 'about'"
+        :loading="activeSection === 'captcha' ? captchaLoading : storageLoading"
+        @click="handleRefresh"
+      />
+    </template>
     <div class="mx-auto flex w-full max-w-5xl flex-col gap-6 lg:flex-row lg:items-start">
       <!-- 左侧设置分类导航 -->
       <aside class="w-full shrink-0 lg:w-60">
@@ -179,16 +290,13 @@ onMounted(loadStorage)
       <div class="min-w-0 flex-1 space-y-6">
         <!-- 分组 1：文件存储 -->
         <Card v-if="activeSection === 'storage'">
-          <CardHeader class="flex-row items-start justify-between gap-3 space-y-0">
+          <CardHeader>
             <div>
               <CardTitle class="text-base">文件存储位置</CardTitle>
               <CardDescription class="mt-1">
                 切换「新上传文件」的默认存储介质；历史已上传文件始终按原位置读取，不会因切换而失效。
               </CardDescription>
             </div>
-            <Button variant="ghost" size="icon-sm" :disabled="storageLoading" @click="loadStorage">
-              <RefreshCwIcon :class="storageLoading ? 'animate-spin' : ''" />
-            </Button>
           </CardHeader>
 
           <CardContent class="flex flex-col gap-3">
@@ -250,7 +358,49 @@ onMounted(loadStorage)
           </CardContent>
         </Card>
 
-        <!-- 分组 2：台账与说明 -->
+        <!-- 分组 2：行为验证码（仅学校管理员可见） -->
+        <Card v-else-if="activeSection === 'captcha' && isSchoolAdmin">
+          <CardHeader>
+            <div>
+              <CardTitle class="text-base">行为验证码</CardTitle>
+              <CardDescription class="mt-1">
+                全局控制登录、注册、发送邮箱验证码等场景是否启用行为验证码验证。
+              </CardDescription>
+            </div>
+          </CardHeader>
+
+          <CardContent class="flex flex-col gap-4">
+            <div class="flex items-start justify-between gap-4 rounded-lg border p-4">
+              <div class="space-y-1">
+                <p class="text-sm font-medium">启用行为验证码</p>
+                <p class="text-xs leading-relaxed text-muted-foreground">
+                  开启后，登录、注册、找回/修改密码、换绑邮箱等场景需要先完成安全验证；
+                  关闭后上述场景将直接跳过验证码。
+                </p>
+              </div>
+              <Switch
+                :model-value="captchaEnabled"
+                :disabled="captchaLoading || captchaSaving"
+                aria-label="启用行为验证码"
+                @update:model-value="handleCaptchaSwitch"
+              />
+            </div>
+
+            <Alert v-if="!captchaEnabled && !captchaLoading">
+              <InfoIcon class="size-4" />
+              <AlertTitle class="text-xs font-medium">行为验证码当前已关闭</AlertTitle>
+              <AlertDescription class="text-xs">
+                访客在登录、注册与发送邮箱验证码时将不再弹出验证码，存在被批量请求的风险，请按需开启。
+              </AlertDescription>
+            </Alert>
+
+            <p class="text-xs text-muted-foreground">
+              此开关仅学校管理员可见并可操作，修改操作将写入系统审计日志。
+            </p>
+          </CardContent>
+        </Card>
+
+        <!-- 分组 3：台账与说明 -->
         <Card v-else>
           <CardHeader>
             <CardTitle class="text-base">「文件记录」与「导入记录」的区别</CardTitle>

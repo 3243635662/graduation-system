@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="TRow extends object">
+import { Checkbox } from '@/components/ui/checkbox'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -50,6 +51,12 @@ const props = withDefaults(
     tableClass?: string
     /** 透传给表头与单元格的 class，例如 px-3 加大列间距 */
     cellClass?: string
+    /** 是否显示多选列 */
+    selectable?: boolean
+    /** 已选中的行 key（对应 row.id） */
+    selectedKeys?: readonly (string | number)[]
+    /** 某行是否允许勾选，默认全部可选 */
+    isRowSelectable?: (row: TRow) => boolean
   }>(),
   {
     loading: false,
@@ -64,12 +71,15 @@ const props = withDefaults(
     skeletonRows: 5,
     tableClass: '',
     cellClass: '',
+    selectable: false,
+    selectedKeys: () => [],
   },
 )
 
 const emit = defineEmits<{
   'update:page': [page: number]
   'update:pageSize': [pageSize: number]
+  'update:selectedKeys': [keys: (string | number)[]]
   'row-click': [row: TRow]
 }>()
 
@@ -136,6 +146,67 @@ function rowKeyOf(row: TRow, index: number): string | number {
   return typeof id === 'string' || typeof id === 'number' ? id : index
 }
 
+/** 多选列 */
+const selectionSet = computed(() => new Set(props.selectedKeys))
+
+function canSelectRow(row: TRow): boolean {
+  return props.isRowSelectable ? props.isRowSelectable(row) : true
+}
+
+const selectableKeysOnPage = computed(() =>
+  props.rows
+    .map((row, index) => ({ row, key: rowKeyOf(row, index) }))
+    .filter(({ row }) => canSelectRow(row))
+    .map(({ key }) => key),
+)
+
+const allPageSelected = computed(
+  () =>
+    selectableKeysOnPage.value.length > 0 &&
+    selectableKeysOnPage.value.every((key) => selectionSet.value.has(key)),
+)
+
+const somePageSelected = computed(() =>
+  selectableKeysOnPage.value.some((key) => selectionSet.value.has(key)),
+)
+
+const headerChecked = computed<boolean | 'indeterminate'>(() => {
+  if (allPageSelected.value) return true
+
+  return somePageSelected.value ? 'indeterminate' : false
+})
+
+function toggleAllPage(checked: boolean): void {
+  const next = new Set(props.selectedKeys)
+
+  for (const key of selectableKeysOnPage.value) {
+    if (checked) next.add(key)
+    else next.delete(key)
+  }
+
+  emit('update:selectedKeys', [...next])
+}
+
+function toggleRow(row: TRow, index: number, checked: boolean): void {
+  if (!canSelectRow(row)) return
+
+  const key = rowKeyOf(row, index)
+  const next = new Set(props.selectedKeys)
+
+  if (checked) next.add(key)
+  else next.delete(key)
+
+  emit('update:selectedKeys', [...next])
+}
+
+function handleHeaderCheckbox(value: boolean | 'indeterminate'): void {
+  toggleAllPage(value === true)
+}
+
+function handleRowCheckbox(row: TRow, index: number, value: boolean | 'indeterminate'): void {
+  toggleRow(row, index, value === true)
+}
+
 /** 默认单元格渲染：空值统一显示破折号，布尔值转中文 */
 function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
@@ -158,6 +229,14 @@ function alignClass(align: DataTableColumn['align']): string {
       <Table :class="tableClass">
         <TableHeader>
           <TableRow class="hover:bg-transparent">
+            <TableHead v-if="selectable" class="w-10 px-2 text-center" :class="cellClass">
+              <Checkbox
+                :model-value="headerChecked"
+                :disabled="selectableKeysOnPage.length === 0"
+                aria-label="全选当前页"
+                @update:model-value="handleHeaderCheckbox"
+              />
+            </TableHead>
             <TableHead
               v-for="column in columns"
               :key="column.key"
@@ -183,6 +262,9 @@ function alignClass(align: DataTableColumn['align']): string {
               :key="`skeleton-${index}`"
               class="hover:bg-transparent"
             >
+              <TableCell v-if="selectable" :class="cn('py-3 px-2', cellClass)">
+                <Skeleton class="mx-auto size-4" />
+              </TableCell>
               <TableCell
                 v-for="column in columns"
                 :key="column.key"
@@ -194,7 +276,7 @@ function alignClass(align: DataTableColumn['align']): string {
           </template>
 
           <TableRow v-else-if="error">
-            <TableCell :colspan="columns.length" class="py-10">
+            <TableCell :colspan="columns.length + (selectable ? 1 : 0)" class="py-10">
               <div class="flex flex-col items-center justify-center gap-2 text-center">
                 <TriangleAlertIcon class="size-8 text-destructive" />
                 <p class="text-sm font-medium text-foreground">加载失败</p>
@@ -203,7 +285,10 @@ function alignClass(align: DataTableColumn['align']): string {
             </TableCell>
           </TableRow>
 
-          <TableEmpty v-else-if="rows.length === 0 && !settling" :colspan="columns.length">
+          <TableEmpty
+            v-else-if="rows.length === 0 && !settling"
+            :colspan="columns.length + (selectable ? 1 : 0)"
+          >
             <Empty class="border-0 p-0 md:p-0">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
@@ -224,6 +309,18 @@ function alignClass(align: DataTableColumn['align']): string {
               :class="clickable ? 'cursor-pointer transition-colors hover:bg-muted/50' : undefined"
               @click="clickable && emit('row-click', row)"
             >
+              <TableCell
+                v-if="selectable"
+                :class="cn('py-3 px-2 text-center', cellClass)"
+                @click.stop
+              >
+                <Checkbox
+                  :model-value="selectionSet.has(rowKeyOf(row, index))"
+                  :disabled="!canSelectRow(row)"
+                  :aria-label="`选择第 ${index + 1} 行`"
+                  @update:model-value="(value) => handleRowCheckbox(row, index, value)"
+                />
+              </TableCell>
               <TableCell
                 v-for="column in columns"
                 :key="column.key"

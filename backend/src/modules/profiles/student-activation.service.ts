@@ -1,19 +1,40 @@
+import type { SendStudentActivationError, SendStudentActivationResult } from '@graduation/shared'
 import { PermissionCode } from '@graduation/shared'
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common'
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common'
 
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
 import { EmailService } from '../auth/email/email.service.js'
 import { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
+import { OrganizationService } from '../rbac/organizations/organization.service.js'
 import { generateBindingCode, hashBindingCode } from './student-binding-code.js'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export interface SendActivationResult {
-  total: number
-  sent: number
-  failed: number
-  errors: Array<{ studentNo: string; reason: string }>
+export interface SendActivationOptions {
+  classIds?: string[]
+  profileIds?: string[]
+}
+
+interface ActivationCandidate {
+  id: string
+  studentNo: string
+  name: string
+  email: string | null
+  userId: string | null
+  classId: string | null
+}
+
+interface ActivationScope {
+  /** 是否覆盖整个学校（含未分班学生） */
+  schoolWide: boolean
+  /** 允许的班级/组织范围；null 表示不限 */
+  allowedOrgUnitIds: string[] | null
 }
 
 function forbidden(): ForbiddenException {
@@ -28,7 +49,9 @@ function forbidden(): ForbiddenException {
  * 学生花名册激活。
  *
  * - 激活码与绑定码共用同一份哈希：发送时生成明文发到档案邮箱，服务端不保存明文；
- * - 批量发送按角色组织范围过滤：学校管理员可全校发送，院系管理员仅本院；
+ * - 每次发送都会重新生成激活码并在邮件发送成功后覆盖旧码；
+ * - 批量发送按角色组织范围过滤：学校管理员覆盖全校（含未分班学生），院系/专业管理员仅授权范围；
+ * - 支持向全部未激活学生批量发送、按勾选的具体学生发送，以及单个学生发送；
  * - 邮箱填写错误时由有权限的管理员修正档案邮箱后重发，学生注册邮箱必须与档案一致。
  */
 @Injectable()
@@ -36,55 +59,158 @@ export class StudentActivationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly scopeService: OrganizationScopeService,
+    private readonly organizationService: OrganizationService,
     private readonly email: EmailService,
     private readonly audit: AuditService,
   ) {}
 
-  /** 组织范围：ALL 返回 null；SUBTREE 返回班级 ID 集合；NONE 抛 403 */
-  private async classIdsInScope(actorId: string): Promise<string[] | null> {
+  private async resolveScope(actorId: string): Promise<ActivationScope> {
     const scope = await this.scopeService.resolve(actorId, PermissionCode.STUDENT_PROFILE_UPDATE)
 
-    if (scope.kind === 'ALL') return null
     if (scope.kind === 'NONE') throw forbidden()
+    if (scope.kind === 'ALL') {
+      return { schoolWide: true, allowedOrgUnitIds: null }
+    }
 
-    return scope.orgUnitIds
+    const schoolWide = await this.organizationService.hasSchoolNode(scope.orgUnitIds)
+
+    return { schoolWide, allowedOrgUnitIds: scope.orgUnitIds }
   }
 
-  async sendBatch(actorId: string, classIds?: string[]): Promise<SendActivationResult> {
-    const scopedIds = await this.classIdsInScope(actorId)
+  private canAccessProfile(scope: ActivationScope, profile: ActivationCandidate): boolean {
+    if (scope.schoolWide) return true
+    if (!profile.classId) return false
 
-    // 全校范围：classIds 可进一步收窄；院系范围：必须与授权班级取交集
-    const targetIds =
-      scopedIds === null
-        ? classIds
-        : classIds
-          ? scopedIds.filter((id) => classIds.includes(id))
-          : scopedIds
+    return scope.allowedOrgUnitIds?.includes(profile.classId) ?? false
+  }
 
-    if (scopedIds !== null && (targetIds?.length ?? 0) === 0) throw forbidden()
+  /**
+   * 批量发送激活码。
+   *
+   * - 不传目标时：向授权范围内全部未激活学生发送（学校管理员包含未分班学生）；
+   * - 传 profileIds：向勾选的学生发送；
+   * - 传 classIds：按班级收窄范围；
+   * - 已发送过激活码的账号会重新生成新码，邮件发送成功后覆盖旧码。
+   */
+  async sendBatch(
+    actorId: string,
+    options: SendActivationOptions = {},
+  ): Promise<SendStudentActivationResult> {
+    const scope = await this.resolveScope(actorId)
+    const classIds = options.classIds?.filter(Boolean)
+    const profileIds = options.profileIds?.filter(Boolean)
+
+    if (classIds?.length && profileIds?.length) {
+      throw new BadRequestException('不能同时指定班级与具体学生')
+    }
+
+    if (profileIds?.length) {
+      const uniqueIds = [...new Set(profileIds)]
+      const profiles = await this.prisma.studentProfile.findMany({
+        where: { id: { in: uniqueIds } },
+        select: {
+          id: true,
+          studentNo: true,
+          name: true,
+          email: true,
+          userId: true,
+          classId: true,
+        },
+        orderBy: { studentNo: 'asc' },
+      })
+
+      if (profiles.length !== uniqueIds.length) {
+        if (uniqueIds.length === 1) throw new NotFoundException('学生档案不存在')
+
+        throw new BadRequestException('部分学生档案不存在')
+      }
+
+      if (profiles.some((profile) => !this.canAccessProfile(scope, profile))) {
+        throw forbidden()
+      }
+
+      return this.deliver(actorId, profiles, {
+        action:
+          uniqueIds.length === 1
+            ? 'student.activation.single_send'
+            : 'student.activation.batch_send',
+        profileIds: uniqueIds,
+      })
+    }
+
+    // 全校范围：classIds 可选收窄；院系/专业范围：必须与授权组织取交集
+    let targetClassIds: string[] | null | undefined = null
+
+    if (classIds?.length) {
+      const allowed = scope.allowedOrgUnitIds
+      targetClassIds =
+        allowed === null ? [...new Set(classIds)] : classIds.filter((id) => allowed.includes(id))
+
+      if (targetClassIds.length === 0) throw forbidden()
+    } else if (!scope.schoolWide) {
+      targetClassIds = scope.allowedOrgUnitIds
+
+      if (!targetClassIds || targetClassIds.length === 0) throw forbidden()
+    }
 
     const where = {
       userId: null,
-      bindingCodeHash: { not: null },
       email: { not: null },
-      ...(targetIds && targetIds.length > 0 ? { classId: { in: targetIds } } : {}),
+      ...(targetClassIds && targetClassIds.length > 0 ? { classId: { in: targetClassIds } } : {}),
     }
 
     const profiles = await this.prisma.studentProfile.findMany({
       where,
-      select: { id: true, studentNo: true, name: true, email: true },
+      select: {
+        id: true,
+        studentNo: true,
+        name: true,
+        email: true,
+        userId: true,
+        classId: true,
+      },
       orderBy: { studentNo: 'asc' },
     })
 
-    const result: SendActivationResult = { total: profiles.length, sent: 0, failed: 0, errors: [] }
+    return this.deliver(actorId, profiles, { action: 'student.activation.batch_send' })
+  }
+
+  /** 单独向某个学生发送激活码 */
+  async sendSingle(actorId: string, profileId: string): Promise<SendStudentActivationResult> {
+    return this.sendBatch(actorId, { profileIds: [profileId] })
+  }
+
+  private async deliver(
+    actorId: string,
+    profiles: ActivationCandidate[],
+    meta: { action: string; profileIds?: string[] },
+  ): Promise<SendStudentActivationResult> {
+    const result: SendStudentActivationResult = {
+      total: profiles.length,
+      sent: 0,
+      failed: 0,
+      errors: [] as SendStudentActivationError[],
+    }
 
     for (const profile of profiles) {
-      // 每次发送都换一个新码，旧码立即失效
+      if (profile.userId) {
+        result.failed += 1
+        result.errors.push({ studentNo: profile.studentNo, reason: '该学生已激活账号' })
+        continue
+      }
+
+      if (!profile.email) {
+        result.failed += 1
+        result.errors.push({ studentNo: profile.studentNo, reason: '档案缺少邮箱' })
+        continue
+      }
+
+      // 每次发送都换一个新码，旧码在邮件发送成功后立即失效
       const code = generateBindingCode()
 
       try {
         await this.email.sendStudentActivationCode({
-          to: profile.email!,
+          to: profile.email,
           code,
           studentNo: profile.studentNo,
           displayName: profile.name,
@@ -108,9 +234,15 @@ export class StudentActivationService {
 
     await this.audit.record({
       actor: { type: 'USER', userId: actorId },
-      action: 'student.activation.batch_send',
+      action: meta.action,
       targetType: 'STUDENT_PROFILE',
-      after: { total: result.total, sent: result.sent, failed: result.failed },
+      ...(meta.profileIds?.length === 1 ? { targetId: meta.profileIds[0] } : {}),
+      after: {
+        total: result.total,
+        sent: result.sent,
+        failed: result.failed,
+        ...(meta.profileIds ? { profileIds: meta.profileIds } : {}),
+      },
     })
 
     return result
@@ -139,7 +271,7 @@ export class StudentActivationService {
         profile.classId,
       )
     } else {
-      await this.classIdsInScope(actorId)
+      await this.resolveScope(actorId)
     }
 
     const updated = await this.prisma.studentProfile.update({

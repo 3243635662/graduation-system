@@ -6,6 +6,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -37,7 +38,7 @@ import type { TeacherClassDutyItem } from '@/services/types/class-affairs.type'
 import type { AssignmentRecordStatus } from '@/services/types/rbac.type'
 import { useAuthStore } from '@/stores/auth'
 import { PermissionCode } from '@graduation/shared'
-import { PlusIcon, RefreshCwIcon, Trash2Icon } from '@lucide/vue'
+import { PlusIcon, Trash2Icon } from '@lucide/vue'
 import { computed, reactive, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -152,13 +153,10 @@ function handleStatusChange(value: unknown): void {
 <template>
   <BasicPage title="班主任任职" description="查看班级班主任任职与历史，并创建或撤销班主任任职。">
     <template #actions>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
       <Button v-if="canAssign" @click="openCreate">
         <PlusIcon />
         新增任职
-      </Button>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
       </Button>
     </template>
 

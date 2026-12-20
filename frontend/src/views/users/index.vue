@@ -7,6 +7,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,7 +61,7 @@ import { useAuthStore } from '@/stores/auth'
 import { profileSchema } from '@/validators/auth.schema'
 import { firstIssueMessage } from '@/validators/rbac.schema'
 import type { UserStatus } from '@graduation/shared'
-import { MoreHorizontalIcon, RefreshCwIcon, SearchIcon } from '@lucide/vue'
+import { MoreHorizontalIcon, SearchIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
@@ -298,10 +299,7 @@ const roleBadgesByUserId = computed(() => {
 <template>
   <BasicPage title="账号管理" description="查看授权组织范围内的账号、角色与人员档案摘要。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
     </template>
 
     <div class="flex flex-col gap-4">

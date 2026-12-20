@@ -8,6 +8,8 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import CaptchaVerify from '@/components/human-verify.vue'
+import RefreshButton from '@/components/refresh-button.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,22 +31,27 @@ import { cn } from '@/lib/utils'
 import * as batchesApi from '@/services/api/graduation-batches.api'
 import type { RecycledGraduationBatchItem } from '@/services/types/graduation-batch.type'
 import { useAuthStore } from '@/stores/auth'
+import { useCaptchaSettingsStore } from '@/stores/captcha-settings'
+import type { HvError } from '@/types/hv'
+import { sendEmailCodeSchema } from '@/validators/auth.schema'
 import {
   ArchiveIcon,
   ClockIcon,
   LightbulbIcon,
-  RotateCcwIcon,
   ShieldCheckIcon,
   Trash2Icon,
   TriangleAlertIcon,
 } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { REGEXP_ONLY_DIGITS } from 'vue-input-otp'
 import { toast } from 'vue-sonner'
 
 import RecycleIllustration from './components/recycle-illustration.vue'
 
 const authStore = useAuthStore()
+const captchaSettings = useCaptchaSettingsStore()
+const { t } = useI18n()
 const { submitting, submit } = useSubmitAction()
 
 const {
@@ -85,14 +92,17 @@ const columns: DataTableColumn[] = [
 const purgeOpen = ref(false)
 const purgeTarget = ref<RecycledGraduationBatchItem | null>(null)
 const purgeCode = ref('')
+const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
+let captchaPending = false
+let preparingCaptcha = false
 
 // email 参数只用于满足 composable 的交互校验；真实收件人由后端从环境变量读取
-const purgeCodeFlow = useEmailCode(async () => {
+const purgeCodeFlow = useEmailCode(async (_email, hvTicket) => {
   const id = purgeTarget.value?.id
 
   if (!id) throw new Error('未选择批次')
 
-  return batchesApi.requestBatchPurgeCode(id)
+  return batchesApi.requestBatchPurgeCode(id, hvTicket)
 })
 
 function openPurge(row: RecycledGraduationBatchItem): void {
@@ -102,10 +112,55 @@ function openPurge(row: RecycledGraduationBatchItem): void {
   purgeOpen.value = true
 }
 
-async function sendCode(): Promise<void> {
-  const ok = await purgeCodeFlow.send(authStore.user?.email ?? '')
+async function runPurgeSend(ticket: string, captchaRequired: boolean): Promise<void> {
+  const ok = await purgeCodeFlow.send(authStore.user?.email ?? '', ticket, {
+    captchaEnabled: captchaRequired,
+  })
 
-  if (ok) toast.success('验证码已发送到超级管理员邮箱')
+  if (ok) {
+    toast.success('验证码已发送到超级管理员邮箱')
+  } else {
+    if (purgeCodeFlow.errorKey.value) toast.error(t(purgeCodeFlow.errorKey.value))
+    if (captchaRequired) captchaRef.value?.reset()
+  }
+}
+
+async function sendCode(): Promise<void> {
+  const email = authStore.user?.email ?? ''
+
+  if (!sendEmailCodeSchema.safeParse({ email }).success) {
+    toast.error(t('registerForm.emailCode.invalidEmail'))
+    return
+  }
+
+  if (captchaPending || preparingCaptcha) return
+  preparingCaptcha = true
+
+  try {
+    if (await captchaSettings.isEnabled()) {
+      captchaPending = true
+      captchaRef.value?.show()
+      return
+    }
+
+    await runPurgeSend('', false)
+  } finally {
+    preparingCaptcha = false
+  }
+}
+
+async function handleCaptchaSuccess(ticket: string): Promise<void> {
+  captchaPending = false
+  await runPurgeSend(ticket, true)
+}
+
+function handleCaptchaError(err: HvError): void {
+  captchaPending = false
+  toast.error(t('captcha.error', { message: err.message }))
+}
+
+function handleCaptchaClose(): void {
+  captchaPending = false
 }
 
 function handleRestore(row: RecycledGraduationBatchItem): void {
@@ -136,6 +191,9 @@ function submitPurge(): void {
     title="批次回收站"
     description="软删除的批次保留 30 天，期间可恢复；永久删除需要超级管理员邮箱验证码。"
   >
+    <template #actions>
+      <RefreshButton :loading="refreshing" @click="refresh" />
+    </template>
     <div class="flex flex-col gap-4">
       <Alert class="recycle-notice py-4">
         <LightbulbIcon class="recycle-notice-accent" />
@@ -185,17 +243,11 @@ function submitPurge(): void {
         </div>
       </Alert>
 
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-sm text-muted-foreground">
-          当前暂存
-          <span class="font-medium tabular-nums text-foreground">{{ total }}</span>
-          个批次
-        </p>
-        <Button variant="outline" :disabled="refreshing" @click="refresh">
-          <RotateCcwIcon :class="refreshing && 'animate-spin'" data-icon="inline-start" />
-          刷新
-        </Button>
-      </div>
+      <p class="text-sm text-muted-foreground">
+        当前暂存
+        <span class="font-medium tabular-nums text-foreground">{{ total }}</span>
+        个批次
+      </p>
 
       <DataTable
         :columns="columns"
@@ -322,5 +374,13 @@ function submitPurge(): void {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <CaptchaVerify
+      ref="captchaRef"
+      :trigger="false"
+      @success="handleCaptchaSuccess"
+      @error="handleCaptchaError"
+      @close="handleCaptchaClose"
+    />
   </BasicPage>
 </template>

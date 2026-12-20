@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CaptchaVerify from '@/components/human-verify.vue'
 import MailSendCard from '@/components/mail-send-card.vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -23,12 +24,16 @@ import {
   useRegisterSteps,
 } from '@/composables/use-register-steps'
 import { ApiError } from '@/lib/api-response'
+import { useCaptchaSettingsStore } from '@/stores/captcha-settings'
+import type { HvError } from '@/types/hv'
 import {
   registerFieldSchemas,
   registerSchema,
+  sendEmailCodeSchema,
   type RegisterFormValues,
 } from '@/validators/auth.schema'
 import { lazyValidate } from '@/validators/lazy-validate'
+import type { RegisterInput } from '@graduation/shared'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -41,7 +46,7 @@ import {
   UserIcon,
 } from '@lucide/vue'
 import { useForm } from '@tanstack/vue-form'
-import { computed, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { REGEXP_ONLY_DIGITS } from 'vue-input-otp'
 import { useRouter } from 'vue-router'
@@ -50,14 +55,22 @@ const router = useRouter()
 const { register } = useAuth()
 const { t } = useI18n()
 const translateErrors = useFieldErrors()
+const captchaSettings = useCaptchaSettingsStore()
 
 const loading = shallowRef(false)
+const preparing = ref(false)
 const showPassword = shallowRef(false)
 const showConfirmPassword = shallowRef(false)
 const submitErrorKey = shallowRef<string | null>(null)
 const submitErrorText = shallowRef('')
 
 const { sending: sendingCode, errorKey: codeErrorKey, send: sendCode } = useEmailCode()
+
+const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
+type PendingCaptchaAction =
+  | { type: 'sendCode'; email: string }
+  | { type: 'register'; payload: Omit<RegisterInput, 'hvTicket'> }
+let pendingCaptcha: PendingCaptchaAction | null = null
 
 const submitError = computed(() => {
   if (submitErrorKey.value) return t(submitErrorKey.value)
@@ -102,31 +115,102 @@ const form = useForm({
     },
   },
   onSubmit: async ({ value }) => {
-    if (loading.value) return
+    if (loading.value || pendingCaptcha || preparing.value) return
 
-    loading.value = true
     submitErrorKey.value = null
     submitErrorText.value = ''
 
+    // 空串表示未绑定花名册，转成 undefined 以符合后端「两者要么都填、要么都不填」的契约
+    const hasBinding = Boolean(value.studentNo && value.bindingCode)
+    const payload: Omit<RegisterInput, 'hvTicket'> = {
+      realName: value.realName,
+      email: value.email,
+      emailCode: value.emailCode,
+      password: value.password,
+      confirmPassword: value.confirmPassword,
+      studentNo: hasBinding ? value.studentNo : undefined,
+      bindingCode: hasBinding ? value.bindingCode : undefined,
+    }
+
+    preparing.value = true
+
     try {
-      // 空串表示未绑定花名册，转成 undefined 以符合后端「两者要么都填、要么都不填」的契约
-      const hasBinding = Boolean(value.studentNo && value.bindingCode)
+      if (await captchaSettings.isEnabled()) {
+        pendingCaptcha = { type: 'register', payload }
+        captchaRef.value?.show()
+        return
+      }
 
-      await register({
-        ...value,
-        studentNo: hasBinding ? value.studentNo : undefined,
-        bindingCode: hasBinding ? value.bindingCode : undefined,
-      })
-    } catch (error) {
-      const resolved = resolveErrorMessage(error, 'registerForm.emailCode.registerFailed')
-
-      submitErrorKey.value = resolved.key || null
-      submitErrorText.value = resolved.text
+      await submitRegister(payload, '')
     } finally {
-      loading.value = false
+      preparing.value = false
     }
   },
 })
+
+async function submitRegister(
+  payload: Omit<RegisterInput, 'hvTicket'>,
+  ticket: string,
+): Promise<void> {
+  if (loading.value) return
+
+  loading.value = true
+  submitErrorKey.value = null
+  submitErrorText.value = ''
+
+  try {
+    await register({ ...payload, hvTicket: ticket })
+  } catch (error) {
+    const resolved = resolveErrorMessage(error, 'registerForm.emailCode.registerFailed')
+
+    submitErrorKey.value = resolved.key || null
+    submitErrorText.value = resolved.text
+    captchaRef.value?.reset()
+  } finally {
+    loading.value = false
+  }
+}
+
+async function runSendCode(email: string, ticket: string, captchaRequired: boolean): Promise<void> {
+  const ok = await sendCode(email, ticket, { captchaEnabled: captchaRequired })
+
+  if (!ok) {
+    mailCard.value?.markFailed()
+    submitErrorKey.value = codeErrorKey.value
+    if (captchaRequired) captchaRef.value?.reset()
+  }
+}
+
+async function handleVerified(ticket: string): Promise<void> {
+  const action = pendingCaptcha
+  pendingCaptcha = null
+
+  if (!action) return
+
+  if (action.type === 'sendCode') {
+    await runSendCode(action.email, ticket, true)
+    return
+  }
+
+  await submitRegister(action.payload, ticket)
+}
+
+function handleCaptchaError(error: HvError): void {
+  const action = pendingCaptcha
+  pendingCaptcha = null
+
+  if (action?.type === 'sendCode') mailCard.value?.markFailed()
+
+  submitErrorKey.value = null
+  submitErrorText.value = t('captcha.error', { message: error.message })
+}
+
+function handleCaptchaClose(): void {
+  const action = pendingCaptcha
+  pendingCaptcha = null
+
+  if (action?.type === 'sendCode') mailCard.value?.markFailed()
+}
 
 /** 字段级惰性校验：只在用户改动过、失焦后才提示 */
 const fieldValidators = {
@@ -156,18 +240,41 @@ function updateEmail(value: string): void {
   form.setFieldValue('email', value)
 }
 
-async function handleSendCode(value: string): Promise<void> {
+function handleSendCode(value: string): void {
   updateEmail(value)
   submitErrorKey.value = null
   submitErrorText.value = ''
 
-  const ok = await sendCode(value)
+  const parsed = sendEmailCodeSchema.safeParse({ email: value })
 
-  if (!ok) {
-    mailCard.value?.markFailed()
-    submitErrorKey.value = codeErrorKey.value
+  if (!parsed.success) {
+    mailCard.value?.markInvalid()
+    submitErrorKey.value = 'registerForm.emailCode.invalidEmail'
+    return
   }
+
+  if (pendingCaptcha || preparing.value) return
+
+  void (async () => {
+    preparing.value = true
+
+    try {
+      if (await captchaSettings.isEnabled()) {
+        pendingCaptcha = { type: 'sendCode', email: parsed.data.email }
+        captchaRef.value?.show()
+        return
+      }
+
+      await runSendCode(parsed.data.email, '', false)
+    } finally {
+      preparing.value = false
+    }
+  })()
 }
+
+onMounted(() => {
+  void captchaSettings.load()
+})
 
 const values = form.useStore((state) => state.values)
 const { step, isFirst, isLast, descriptionKey, firstInvalidField, next, previous, goTo } =
@@ -653,5 +760,13 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
         </button>
       </div>
     </form>
+
+    <CaptchaVerify
+      ref="captchaRef"
+      :trigger="false"
+      @success="handleVerified"
+      @error="handleCaptchaError"
+      @close="handleCaptchaClose"
+    />
   </div>
 </template>

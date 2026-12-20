@@ -8,7 +8,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { AppModule } from '../src/app.module.js'
 import { configureGlobalEnhancers } from '../src/common/configure-global-enhancers.js'
 import { AuditService } from '../src/modules/audit/audit.service.js'
+import { CaptchaService } from '../src/modules/captcha/captcha.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
+import { fakeCaptchaService } from './fixtures/captcha-service.js'
 
 /**
  * 审计基础设施 E2E
@@ -137,7 +139,10 @@ describe('审计日志 API (e2e)', () => {
   }
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile()
+    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(CaptchaService)
+      .useValue(fakeCaptchaService)
+      .compile()
 
     app = moduleFixture.createNestApplication()
     configureGlobalEnhancers(app)

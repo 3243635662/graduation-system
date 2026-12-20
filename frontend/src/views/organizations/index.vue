@@ -19,6 +19,7 @@ import OrganizationDisableDialog from '@/components/organization/disable-dialog.
 import OrganizationStatusBadge from '@/components/organization/status-badge.vue'
 import OrganizationTreeNode from '@/components/organization/tree-node.vue'
 import OrganizationTypeBadge from '@/components/organization/type-badge.vue'
+import RefreshButton from '@/components/refresh-button.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -50,7 +51,6 @@ import {
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
   PlusIcon,
-  RefreshCwIcon,
   SearchIcon,
   UploadIcon,
   XIcon,
@@ -438,10 +438,7 @@ function handleView(node: OrganizationFlatNode): void {
     description="统一维护学校、院系、专业与班级；搜索与筛选仅作用于当前账号可见的节点。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
       <Button
         v-if="canImportOrganization"
         variant="outline"

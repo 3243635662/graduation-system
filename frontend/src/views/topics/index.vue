@@ -7,6 +7,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -37,7 +38,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import type { TopicDetail, TopicListItem, TopicListQuery, TopicStatus } from '@graduation/shared'
 import { PermissionCode, RoleCode } from '@graduation/shared'
-import { RefreshCwIcon, SearchIcon, XIcon } from '@lucide/vue'
+import { SearchIcon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -166,10 +167,7 @@ function openDetail(row: TopicListItem): void {
 <template>
   <BasicPage title="课题中心" description="浏览与检索全校已发布的毕业设计课题，查看课题详情。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
       <Button
         v-if="canOpenMyTopics"
         v-permission="PermissionCode.GRADUATION_TOPIC_CREATE"

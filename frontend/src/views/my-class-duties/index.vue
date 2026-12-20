@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { BasicPage } from '@/components/global-layout'
-import { Button } from '@/components/ui/button'
+import RefreshButton from '@/components/refresh-button.vue'
 import { listMyTeacherClassDuties } from '@/services/api/class-affairs.api'
 import type { MyTeacherClassDutyItem } from '@/services/types/class-affairs.type'
-import { RefreshCwIcon } from '@lucide/vue'
 import { onMounted, onScopeDispose, ref } from 'vue'
 
 // 教师职责的详细业务页面将在教师端任务中扩展；这里保留真实职责入口，
@@ -59,9 +58,7 @@ onMounted(() => void reload())
 <template>
   <BasicPage title="我的班级职责" description="当前有效的班主任职责入口。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
     </template>
     <p v-if="error" class="text-sm text-destructive">{{ error }}</p>
     <div v-else class="space-y-2">

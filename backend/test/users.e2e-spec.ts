@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AppModule } from '../src/app.module.js'
 import { configureGlobalEnhancers } from '../src/common/configure-global-enhancers.js'
+import { CaptchaService } from '../src/modules/captcha/captcha.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
+import { fakeCaptchaService } from './fixtures/captcha-service.js'
 
 /**
  * 用户账号组织范围真实 HTTP 验收
@@ -81,7 +83,10 @@ describe('用户账号数据范围 (e2e)', () => {
   }
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile()
+    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(CaptchaService)
+      .useValue(fakeCaptchaService)
+      .compile()
 
     app = moduleFixture.createNestApplication()
     configureGlobalEnhancers(app)

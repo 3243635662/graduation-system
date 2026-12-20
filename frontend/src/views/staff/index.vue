@@ -10,6 +10,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -78,14 +79,7 @@ import {
   teacherEditSchema,
   toOptionalText,
 } from '@/validators/rbac.schema'
-import {
-  MoreHorizontalIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  UploadIcon,
-  XIcon,
-} from '@lucide/vue'
+import { MoreHorizontalIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -519,19 +513,15 @@ async function submitTeacherEdit(): Promise<void> {
     description="维护工作人员的工号、岗位与组织归属，并为在职人员创建教师身份。"
   >
     <template #actions>
-      <Button
-        variant="outline"
-        :disabled="personnelLoading || teacherLoading"
+      <RefreshButton
+        :loading="personnelLoading || teacherLoading"
         @click="
           () => {
             void personnelList.reload()
             void teacherList.reload()
           }
         "
-      >
-        <RefreshCwIcon />
-        刷新
-      </Button>
+      />
       <Button
         v-if="canCreatePersonnel || canCreateTeacher"
         variant="outline"

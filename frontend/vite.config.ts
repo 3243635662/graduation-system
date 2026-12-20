@@ -15,6 +15,8 @@ import VueRouter from 'vue-router/vite'
 const RouteGenerateExclude = ['**/components/**', '**/layouts/**', '**/data/**', '**/types/**']
 
 export default defineConfig({
+  // APP_ID 为壹云数据行为验证码应用编号（公开信息）
+  envPrefix: ['VITE_', 'APP_'],
   plugins: [
     VueRouter({
       exclude: RouteGenerateExclude,

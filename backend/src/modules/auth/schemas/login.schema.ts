@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { hvTicketSchema } from '../../../common/schemas/hv-ticket.schema.js'
+
 /**
  * 登录 Schema
  *
@@ -17,6 +19,8 @@ export const loginSchema = z.object({
     .min(1, '请输入邮箱、学号或工号')
     .max(191, '登录标识不能超过 191 个字符'),
   password: z.string().min(1, '请输入密码'),
+  /** 行为验证码一次性票据 */
+  hvTicket: hvTicketSchema,
 })
 
 export type LoginInput = z.infer<typeof loginSchema>

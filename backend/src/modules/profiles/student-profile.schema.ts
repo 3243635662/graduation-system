@@ -48,10 +48,15 @@ export const createStudentProfileSchema = z.object({
   enrollmentYear: z.number().int().min(1900).max(2200).optional().nullable(),
 })
 
-/** 批量发送激活码：可按班级收窄，实际范围仍由角色授权决定 */
-export const sendActivationSchema = z.object({
-  classIds: z.array(z.uuid()).optional(),
-})
+/** 批量发送激活码：可按班级收窄或指定具体学生档案，实际范围仍由角色授权决定 */
+export const sendActivationSchema = z
+  .object({
+    classIds: z.array(z.uuid()).max(200).optional(),
+    profileIds: z.array(z.uuid()).min(1).max(500).optional(),
+  })
+  .refine((data) => !(data.classIds?.length && data.profileIds?.length), {
+    message: '不能同时指定班级与具体学生',
+  })
 
 /** 修正未激活学生的档案邮箱 */
 export const correctEmailSchema = z.object({

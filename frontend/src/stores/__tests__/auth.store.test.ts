@@ -39,7 +39,11 @@ describe('auth store', () => {
     authApi.login.mockResolvedValue({ accessToken: 'access-1', user: studentUser })
 
     const store = useAuthStore()
-    const user = await store.login({ identifier: 'student@example.com', password: 'password123' })
+    const user = await store.login({
+      identifier: 'student@example.com',
+      password: 'password123',
+      hvTicket: 'ticket-1',
+    })
 
     expect(user).toEqual(studentUser)
     expect(store.isAuthenticated).toBe(true)
@@ -54,7 +58,7 @@ describe('auth store', () => {
     const store = useAuthStore()
 
     await expect(
-      store.login({ identifier: 'student@example.com', password: 'wrong' }),
+      store.login({ identifier: 'student@example.com', password: 'wrong', hvTicket: 'ticket-1' }),
     ).rejects.toThrow('账号或密码错误')
 
     expect(store.isAuthenticated).toBe(false)
@@ -71,6 +75,7 @@ describe('auth store', () => {
       emailCode: '123456',
       password: 'password123',
       confirmPassword: 'password123',
+      hvTicket: 'ticket-1',
     })
 
     expect(authApi.register).toHaveBeenCalledWith(
@@ -92,6 +97,7 @@ describe('auth store', () => {
         emailCode: '000000',
         password: 'password123',
         confirmPassword: 'password123',
+        hvTicket: 'ticket-1',
       }),
     ).rejects.toThrow('邮箱验证码不正确')
 
@@ -147,7 +153,11 @@ describe('auth store', () => {
     authApi.logout.mockResolvedValue(true)
 
     const store = useAuthStore()
-    await store.login({ identifier: 'student@example.com', password: 'password123' })
+    await store.login({
+      identifier: 'student@example.com',
+      password: 'password123',
+      hvTicket: 'ticket-1',
+    })
     await store.logout()
 
     expect(authApi.logout).toHaveBeenCalledOnce()

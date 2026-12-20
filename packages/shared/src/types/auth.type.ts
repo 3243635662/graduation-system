@@ -79,6 +79,8 @@ export interface RegisterInput {
   /** 花名册绑定信息：学号与绑定码必须同时提供 */
   studentNo?: string
   bindingCode?: string
+  /** 行为验证码一次性票据（注册提交时重新验证获得） */
+  hvTicket: string
 }
 
 /**
@@ -86,6 +88,8 @@ export interface RegisterInput {
  */
 export interface SendEmailCodeInput {
   email: string
+  /** 行为验证码一次性票据 */
+  hvTicket: string
 }
 
 /**
@@ -109,6 +113,8 @@ export interface SendEmailCodeResult {
 export interface LoginInput {
   identifier: string
   password: string
+  /** 行为验证码一次性票据 */
+  hvTicket: string
 }
 
 /**
@@ -155,6 +161,8 @@ export interface UnbindEmailInput {
 export interface SendBindEmailCodeInput {
   email: string
   changeToken: string
+  /** 行为验证码一次性票据 */
+  hvTicket: string
 }
 
 /** 邮箱换绑：校验验证码并绑定新邮箱 */

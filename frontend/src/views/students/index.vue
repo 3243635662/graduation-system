@@ -11,6 +11,7 @@ import { BasicPage } from '@/components/global-layout'
  * - 修改学籍状态
  */
 import MailBatchSendDialog from '@/components/mail-batch-send-dialog.vue'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -76,9 +78,10 @@ import {
   toYearOrNull,
 } from '@/validators/rbac.schema'
 import {
+  ListChecksIcon,
+  MailIcon,
   MoreHorizontalIcon,
   PlusIcon,
-  RefreshCwIcon,
   SearchIcon,
   UploadIcon,
   XIcon,
@@ -143,16 +146,24 @@ const columns: DataTableColumn[] = [
 
 function handleClearKeyword(): void {
   keyword.value = ''
+  clearSelection()
+  void search()
+}
+
+function handleSearch(): void {
+  clearSelection()
   void search()
 }
 
 function handleStatusChange(value: unknown): void {
   statusFilter.value = String(value ?? 'ALL')
+  clearSelection()
   void search()
 }
 
 function handleAssignChange(value: unknown): void {
   assignFilter.value = String(value ?? 'ALL') as typeof assignFilter.value
+  clearSelection()
   void search()
 }
 
@@ -160,7 +171,41 @@ function handleReset(): void {
   keyword.value = ''
   statusFilter.value = 'ALL'
   assignFilter.value = 'ALL'
+  clearSelection()
   void search()
+}
+
+// ——————————————————————————————————————————————
+// 多选与激活码发送目标
+// ——————————————————————————————————————————————
+
+const selectedKeys = ref<string[]>([])
+const selectionMode = ref(false)
+const selectedCount = computed(() => selectedKeys.value.length)
+
+/** 只有尚未激活且登记了邮箱的学生才可勾选发送 */
+function isRowSelectable(row: StudentProfileItem): boolean {
+  return !row.isBound && Boolean(row.email)
+}
+
+function handleSelectionChange(keys: (string | number)[]): void {
+  selectedKeys.value = keys.map(String)
+}
+
+function clearSelection(): void {
+  selectedKeys.value = []
+}
+
+/** 批量选择模式：同一按钮进入/退出，退出时清空已选项并隐藏选择框 */
+function toggleSelectionMode(): void {
+  if (selectionMode.value) {
+    selectionMode.value = false
+    clearSelection()
+    return
+  }
+
+  clearSelection()
+  selectionMode.value = true
 }
 
 // ——————————————————————————————————————————————
@@ -310,24 +355,97 @@ function sendImportedActivations(): void {
 // 批量发送激活码（全站通用邮件动效）
 // ——————————————————————————————————————————————
 
+type ActivationTarget =
+  | { mode: 'all' }
+  | { mode: 'selected'; profileIds: string[] }
+  | { mode: 'single'; profileId: string; studentNo: string; email: string | null }
+
 const activationDialog = shallowRef<InstanceType<typeof MailBatchSendDialog> | null>(null)
 const activationOpen = shallowRef(false)
 const activationSending = shallowRef(false)
-const activationResult = shallowRef<{ total: number; sent: number; failed: number } | null>(null)
+const activationTarget = ref<ActivationTarget>({ mode: 'all' })
+const activationResult = shallowRef<{
+  total: number
+  sent: number
+  failed: number
+  errors?: Array<{ studentNo: string; reason: string }>
+} | null>(null)
+
+const activationTitle = computed(() =>
+  activationTarget.value.mode === 'single' ? '发送激活码' : '批量发送激活码',
+)
+
+const activationDescription = computed(() => {
+  const target = activationTarget.value
+
+  if (target.mode === 'single') {
+    return `将向 ${target.studentNo}（${target.email ?? '未填写邮箱'}）发送新的激活码；此前已发送过的账号会重新生成并覆盖原激活码。`
+  }
+
+  if (target.mode === 'selected') {
+    return `将向已选中的 ${target.profileIds.length} 个未激活学生发送激活码；此前已发送过的账号会重新生成并覆盖原激活码。`
+  }
+
+  return '将向授权范围内全部未激活学生发送激活码；此前已发送过的账号会重新生成并覆盖原激活码。'
+})
+
+const activationSendLabel = computed(() =>
+  activationTarget.value.mode === 'single' ? '发送激活码' : '开始发送',
+)
 
 function openActivationDialog(): void {
+  activationTarget.value = { mode: 'all' }
+  activationResult.value = null
+  activationOpen.value = true
+}
+
+function openSelectedActivationDialog(): void {
+  if (selectedCount.value === 0) return
+
+  activationTarget.value = { mode: 'selected', profileIds: [...selectedKeys.value] }
+  activationResult.value = null
+  activationOpen.value = true
+}
+
+function openSingleActivation(row: StudentProfileItem): void {
+  if (row.isBound) return
+
+  activationTarget.value = {
+    mode: 'single',
+    profileId: row.id,
+    studentNo: row.studentNo,
+    email: row.email,
+  }
   activationResult.value = null
   activationOpen.value = true
 }
 
 async function handleSendActivations(): Promise<void> {
+  const target = activationTarget.value
   activationSending.value = true
 
   try {
-    const result = await studentsApi.sendStudentActivations()
+    const result =
+      target.mode === 'single'
+        ? await studentsApi.sendStudentActivation(target.profileId)
+        : await studentsApi.sendStudentActivations(
+            target.mode === 'selected' ? { profileIds: target.profileIds } : {},
+          )
 
     activationResult.value = result
-    toast.success(`已发送 ${result.sent} 封，失败 ${result.failed} 封`)
+
+    const firstError = result.errors?.[0]
+    const summary = `已发送 ${result.sent} 封，失败 ${result.failed} 封${firstError ? `（${firstError.studentNo}：${firstError.reason}）` : ''}`
+
+    if (result.failed > 0) toast.warning(summary)
+    else toast.success(summary)
+
+    if (target.mode === 'selected') {
+      clearSelection()
+    } else if (target.mode === 'single') {
+      selectedKeys.value = selectedKeys.value.filter((id) => id !== target.profileId)
+    }
+
     void reload()
   } catch (error) {
     activationDialog.value?.markFailed()
@@ -504,7 +622,10 @@ async function submitStatus(): Promise<void> {
     @completed="reload"
   >
     <template #result-actions>
-      <Button variant="secondary" @click="sendImportedActivations">批量发送激活码</Button>
+      <Button variant="secondary" @click="sendImportedActivations">
+        <MailIcon data-icon="inline-start" />
+        批量发送激活码
+      </Button>
     </template>
   </ImportWorkbench>
 
@@ -514,21 +635,40 @@ async function submitStatus(): Promise<void> {
     description="维护学生学号、班级归属与学籍状态，分班与转班均保留历史。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
+      <Button
+        :variant="selectionMode ? 'secondary' : 'outline'"
+        :disabled="loading"
+        :aria-pressed="selectionMode"
+        @click="toggleSelectionMode"
+      >
+        <ListChecksIcon data-icon="inline-start" />
+        {{ selectionMode ? '退出批量选择' : '批量选择' }}
       </Button>
-      <Button variant="outline" :disabled="loading" @click="openImportView">
-        <UploadIcon />
-        导入花名册
-      </Button>
-      <Button variant="secondary" :disabled="loading" @click="openActivationDialog">
-        批量发送激活码
-      </Button>
-      <Button @click="openCreate">
-        <PlusIcon />
-        新建学生档案
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button variant="outline" :disabled="loading" aria-label="更多操作" title="更多操作">
+            <MoreHorizontalIcon data-icon="inline-start" />
+            更多操作
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" class="w-44">
+          <DropdownMenuGroup>
+            <DropdownMenuItem :disabled="loading" @click="openImportView">
+              <UploadIcon data-icon="inline-start" />
+              导入花名册
+            </DropdownMenuItem>
+            <DropdownMenuItem :disabled="loading" @click="openActivationDialog">
+              <MailIcon data-icon="inline-start" />
+              批量发送激活码
+            </DropdownMenuItem>
+            <DropdownMenuItem :disabled="loading" @click="openCreate">
+              <PlusIcon data-icon="inline-start" />
+              新建学生档案
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </template>
 
     <div class="flex flex-col gap-4">
@@ -542,7 +682,7 @@ async function submitStatus(): Promise<void> {
             class="pr-8 pl-9"
             placeholder="搜索学号或姓名"
             @update:model-value="keyword = String($event)"
-            @keyup.enter="search"
+            @keyup.enter="handleSearch"
           />
           <button
             v-if="keyword"
@@ -583,11 +723,37 @@ async function submitStatus(): Promise<void> {
         </Select>
 
         <div class="flex items-center gap-2">
-          <Button @click="search">
+          <Button @click="handleSearch">
             <SearchIcon />
             查询
           </Button>
           <Button variant="ghost" @click="handleReset">重置</Button>
+        </div>
+      </div>
+
+      <!-- 多选操作条：勾选多个未激活学生后批量发送激活码 -->
+      <div
+        v-if="selectionMode && selectedCount > 0"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2"
+      >
+        <p class="text-xs text-muted-foreground">
+          已选择
+          <span class="font-medium text-foreground">{{ selectedCount }}</span>
+          个未激活学生
+        </p>
+        <div class="flex items-center gap-2">
+          <Button variant="ghost" size="sm" class="h-8 text-xs" @click="clearSelection">
+            取消选择
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            class="h-8 text-xs"
+            @click="openSelectedActivationDialog"
+          >
+            <MailIcon data-icon="inline-start" />
+            批量发送激活码（已选 {{ selectedCount }} 个）
+          </Button>
         </div>
       </div>
 
@@ -602,10 +768,14 @@ async function submitStatus(): Promise<void> {
         table-class="table-fixed"
         cell-class="px-3"
         clickable
+        :selectable="selectionMode"
+        :selected-keys="selectedKeys"
+        :is-row-selectable="isRowSelectable"
         empty-title="没有匹配的学生档案"
         empty-description="调整筛选条件，或先为学生账号创建档案。"
         @update:page="changePage"
         @update:page-size="changePageSize"
+        @update:selected-keys="handleSelectionChange"
         @row-click="openDetail"
       >
         <template #cell-studentNo="{ row }">
@@ -658,9 +828,16 @@ async function submitStatus(): Promise<void> {
                   <MoreHorizontalIcon />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" class="w-40">
+              <DropdownMenuContent align="end" class="w-44">
                 <DropdownMenuItem @click="openDetail(row)">查看详情</DropdownMenuItem>
                 <DropdownMenuItem @click="openEdit(row)">编辑资料</DropdownMenuItem>
+                <DropdownMenuItem
+                  v-if="!row.isBound"
+                  :disabled="!row.email"
+                  @click="openSingleActivation(row)"
+                >
+                  单独发送激活码
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem @click="openTransfer(row)">
                   {{ row.classId ? '转班' : '分班' }}
@@ -1037,12 +1214,12 @@ async function submitStatus(): Promise<void> {
     <MailBatchSendDialog
       ref="activationDialog"
       v-model:open="activationOpen"
-      title="批量发送激活码"
-      description="将向授权范围内尚未激活的学生邮箱发送一次性激活码。"
+      :title="activationTitle"
+      :description="activationDescription"
       :sending="activationSending"
       :result="activationResult"
       :cooldown="20"
-      send-label="开始发送"
+      :send-label="activationSendLabel"
       success-title="发送完成"
       resend-label="重新发送"
       wait-label="__SECONDS__ 秒后重发"

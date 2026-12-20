@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { hvTicketSchema } from '../../../common/schemas/hv-ticket.schema.js'
+
 /** 验证码固定六位数字，字符串形式以保留前导零 */
 export const EMAIL_CODE_PATTERN = /^\d{6}$/
 
@@ -48,6 +50,8 @@ export const registerSchema = z
      */
     studentNo: z.string().trim().min(1).max(32).optional(),
     bindingCode: z.string().trim().min(6).max(64).optional(),
+    /** 行为验证码一次性票据 */
+    hvTicket: hvTicketSchema,
   })
   .superRefine((data, ctx) => {
     if (data.password !== data.confirmPassword) {

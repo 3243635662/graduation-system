@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AppModule } from '../src/app.module.js'
 import { configureGlobalEnhancers } from '../src/common/configure-global-enhancers.js'
+import { CaptchaService } from '../src/modules/captcha/captcha.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
+import { fakeCaptchaService } from './fixtures/captcha-service.js'
 
 describe('学生档案 API (e2e)', () => {
   // 学号 / 工号最长 32 个字符，后缀保持紧凑
@@ -107,7 +109,10 @@ describe('学生档案 API (e2e)', () => {
   }
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile()
+    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(CaptchaService)
+      .useValue(fakeCaptchaService)
+      .compile()
 
     app = moduleFixture.createNestApplication()
     configureGlobalEnhancers(app)

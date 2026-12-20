@@ -7,7 +7,9 @@
  * 换绑邮箱按 验证密码 → 解绑原邮箱 → 验证新邮箱 → 完成绑定 四步推进。
  */
 import { BasicPage } from '@/components/global-layout'
+import CaptchaVerify from '@/components/human-verify.vue'
 import MailSendCard from '@/components/mail-send-card.vue'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -50,6 +52,8 @@ import {
   verifyEmailChangePassword,
 } from '@/services/api/auth.api'
 import { useAuthStore } from '@/stores/auth'
+import { useCaptchaSettingsStore } from '@/stores/captcha-settings'
+import type { HvError } from '@/types/hv'
 import {
   bindEmailSchema,
   emailChangePasswordSchema,
@@ -73,7 +77,6 @@ import {
   MailIcon,
   MailWarningIcon,
   PhoneIcon,
-  RefreshCwIcon,
   RotateCcwIcon,
   SaveIcon,
   ShieldCheckIcon,
@@ -98,6 +101,7 @@ const emailSteps = ref([
 ])
 
 const authStore = useAuthStore()
+const captchaSettings = useCaptchaSettingsStore()
 const router = useRouter()
 const { t, te } = useI18n()
 
@@ -108,13 +112,17 @@ const { submitting: verifyingPassword, submit: submitVerifyPassword } = useSubmi
 const { submitting: unbindingEmail, submit: submitUnbindEmail } = useSubmitAction()
 const { submitting: bindingEmail, submit: submitBindEmail } = useSubmitAction()
 
-const pwdCode = useEmailCode(sendResetPasswordCode)
+const pwdCode = useEmailCode((email, hvTicket) => sendResetPasswordCode({ email, hvTicket }))
 let bindSendError: unknown = null
-const bindCode = useEmailCode(async (email: string) => {
+const bindCode = useEmailCode(async (email: string, hvTicket: string) => {
   bindSendError = null
 
   try {
-    return await sendBindEmailCode({ email, changeToken: emailChangeToken.value })
+    return await sendBindEmailCode({
+      email,
+      changeToken: emailChangeToken.value,
+      hvTicket,
+    })
   } catch (error) {
     bindSendError = error
     if (isTokenError(error)) resetEmailChangeFlow()
@@ -127,6 +135,10 @@ const pwdSending = pwdCode.sending
 const bindSending = bindCode.sending
 const pwdMailCard = shallowRef<InstanceType<typeof MailSendCard> | null>(null)
 const bindMailCard = shallowRef<InstanceType<typeof MailSendCard> | null>(null)
+const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
+type PendingCaptchaAction = { type: 'pwd'; email: string } | { type: 'bind'; email: string }
+let pendingCaptcha: PendingCaptchaAction | null = null
+let preparingCaptcha = false
 
 // ── 个人资料表单 ────────────────────────────────────────
 const realName = ref('')
@@ -301,6 +313,7 @@ const phoneError = computed(() => fieldError('phone'))
 if (authStore.user) hydrateProfileForm()
 
 onMounted(async () => {
+  void captchaSettings.load()
   try {
     await authStore.fetchMe()
   } catch {
@@ -466,17 +479,25 @@ async function handleSaveProfile() {
   resetProfileFormMeta()
 }
 
-async function handleSendCode() {
+async function handleSendCode(): Promise<void> {
   const email = authStore.user?.email
   if (!email) {
     toast.info('当前未绑定邮箱，请先在「换绑邮箱」中完成绑定')
     return
   }
-  const ok = await pwdCode.send(email)
-  if (ok) toast.success(`验证码已发送至 ${email}`)
-  else {
-    pwdMailCard.value?.markFailed()
-    if (pwdCode.errorKey.value) toast.error(formatMsg(pwdCode.errorKey.value))
+  if (pendingCaptcha || preparingCaptcha) return
+  preparingCaptcha = true
+
+  try {
+    if (await captchaSettings.isEnabled()) {
+      pendingCaptcha = { type: 'pwd', email }
+      captchaRef.value?.show()
+      return
+    }
+
+    await runSendAction({ type: 'pwd', email }, '', false)
+  } finally {
+    preparingCaptcha = false
   }
 }
 
@@ -546,19 +567,84 @@ async function handleUnbindEmail() {
   )
 }
 
-async function handleSendBindCode() {
+async function handleSendBindCode(): Promise<void> {
   const parsed = sendEmailCodeSchema.safeParse({ email: newEmail.value })
   if (!parsed.success) {
     toast.error(formatMsg(firstIssueMessage(parsed.error)))
     return
   }
-  const ok = await bindCode.send(parsed.data.email)
-  if (ok) toast.success(`验证码已发送至 ${parsed.data.email}`)
-  else {
+  if (pendingCaptcha || preparingCaptcha) return
+  preparingCaptcha = true
+
+  try {
+    if (await captchaSettings.isEnabled()) {
+      pendingCaptcha = { type: 'bind', email: parsed.data.email }
+      captchaRef.value?.show()
+      return
+    }
+
+    await runSendAction({ type: 'bind', email: parsed.data.email }, '', false)
+  } finally {
+    preparingCaptcha = false
+  }
+}
+
+async function runSendAction(
+  action: PendingCaptchaAction,
+  ticket: string,
+  captchaRequired: boolean,
+): Promise<void> {
+  if (action.type === 'pwd') {
+    const ok = await pwdCode.send(action.email, ticket, { captchaEnabled: captchaRequired })
+
+    if (ok) {
+      toast.success(`验证码已发送至 ${action.email}`)
+    } else {
+      pwdMailCard.value?.markFailed()
+      if (pwdCode.errorKey.value) toast.error(formatMsg(pwdCode.errorKey.value))
+      if (captchaRequired) captchaRef.value?.reset()
+    }
+
+    return
+  }
+
+  const ok = await bindCode.send(action.email, ticket, { captchaEnabled: captchaRequired })
+
+  if (ok) {
+    toast.success(`验证码已发送至 ${action.email}`)
+  } else {
     bindMailCard.value?.markFailed()
     if (bindSendError instanceof ApiError) toast.error(bindSendError.message)
     else if (bindCode.errorKey.value) toast.error(formatMsg(bindCode.errorKey.value))
+    if (captchaRequired) captchaRef.value?.reset()
   }
+}
+
+async function handleVerified(ticket: string): Promise<void> {
+  const action = pendingCaptcha
+  pendingCaptcha = null
+
+  if (!action) return
+
+  await runSendAction(action, ticket, true)
+}
+
+function handleCaptchaError(error: HvError): void {
+  const action = pendingCaptcha
+  pendingCaptcha = null
+
+  if (action?.type === 'pwd') pwdMailCard.value?.markFailed()
+  if (action?.type === 'bind') bindMailCard.value?.markFailed()
+
+  toast.error(t('captcha.error', { message: error.message }))
+}
+
+function handleCaptchaClose(): void {
+  const action = pendingCaptcha
+  pendingCaptcha = null
+
+  if (action?.type === 'pwd') pwdMailCard.value?.markFailed()
+  if (action?.type === 'bind') bindMailCard.value?.markFailed()
 }
 
 async function handleBindEmail() {
@@ -597,6 +683,13 @@ async function handleBindEmail() {
 
 <template>
   <BasicPage title="个人中心" description="集中管理个人资料、登录密码与绑定邮箱。">
+    <template #actions>
+      <RefreshButton
+        title="重新同步最新档案与角色信息"
+        :loading="refreshingUser"
+        @click="handleRefreshUser"
+      />
+    </template>
     <div class="flex w-full flex-col gap-6">
       <!-- 顶部身份名片 -->
       <Card class="border shadow-xs">
@@ -684,25 +777,12 @@ async function handleBindEmail() {
               </div>
             </div>
 
-            <div
-              class="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 pt-3 sm:justify-end sm:border-0 sm:pt-0"
-            >
+            <div class="flex shrink-0 items-center justify-end">
               <div
                 class="rounded-lg border bg-muted/30 px-3 py-1.5 transition-colors hover:bg-muted/50"
               >
                 <UserIdentifier :user="currentUser" />
               </div>
-
-              <Button
-                variant="outline"
-                size="icon"
-                class="size-8 shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
-                :disabled="refreshingUser"
-                title="重新同步最新档案与角色信息"
-                @click="handleRefreshUser"
-              >
-                <RefreshCwIcon class="size-3.5" :class="{ 'animate-spin': refreshingUser }" />
-              </Button>
             </div>
           </div>
         </CardContent>
@@ -1327,5 +1407,13 @@ async function handleBindEmail() {
         </Card>
       </div>
     </div>
+
+    <CaptchaVerify
+      ref="captchaRef"
+      :trigger="false"
+      @success="handleVerified"
+      @error="handleCaptchaError"
+      @close="handleCaptchaClose"
+    />
   </BasicPage>
 </template>

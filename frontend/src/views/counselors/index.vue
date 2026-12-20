@@ -7,8 +7,8 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
-import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -26,7 +26,6 @@ import { formatDate, orPlaceholder } from '@/lib/format'
 import { listCounselorAssignments } from '@/services/api/class-affairs.api'
 import type { CounselorAssignmentItem } from '@/services/types/class-affairs.type'
 import type { AssignmentRecordStatus } from '@/services/types/rbac.type'
-import { RefreshCwIcon } from '@lucide/vue'
 import { ref } from 'vue'
 
 const statusFilter = ref('EFFECTIVE')
@@ -70,10 +69,7 @@ function handleStatusChange(value: unknown): void {
     description="查看辅导员与班级的分配关系及历史，分配操作将在后续版本接入。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
     </template>
 
     <div class="space-y-4">

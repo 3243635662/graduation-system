@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { BasicPage } from '@/components/global-layout'
-import { Button } from '@/components/ui/button'
+import RefreshButton from '@/components/refresh-button.vue'
 import { listMyClasses } from '@/services/api/class-affairs.api'
 import type { MyClassItem } from '@/services/types/class-affairs.type'
-import { RefreshCwIcon } from '@lucide/vue'
 import { onMounted, onScopeDispose, ref } from 'vue'
 
 const rows = ref<MyClassItem[]>([])
@@ -61,9 +60,7 @@ onMounted(() => void reload())
 <template>
   <BasicPage title="我的班级" description="仅显示当前有效的辅导员分配与班级协管授权范围。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
     </template>
     <div v-if="error" class="rounded-md border border-destructive/30 p-4 text-sm text-destructive">
       {{ error }}

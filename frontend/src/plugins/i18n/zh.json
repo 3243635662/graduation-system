@@ -147,6 +147,13 @@
     "change": "修改",
     "backToSignIn": "返回登录"
   },
+  "captcha": {
+    "required": "请完成安全验证",
+    "failed": "人机验证未通过，请重新验证",
+    "unavailable": "人机验证服务暂时不可用，请稍后再试",
+    "error": "验证未完成：{message}",
+    "cancelled": "已取消安全验证"
+  },
   "homePage": {
     "searchKeyWords": "搜索菜单"
   },

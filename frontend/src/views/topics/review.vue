@@ -8,6 +8,7 @@
 import ConfirmDialog from '@/components/confirm-dialog.vue'
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -51,15 +52,7 @@ import type {
   TopicStatus,
 } from '@graduation/shared'
 import { PermissionCode } from '@graduation/shared'
-import {
-  CheckIcon,
-  EyeIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  SendIcon,
-  Undo2Icon,
-  XIcon,
-} from '@lucide/vue'
+import { CheckIcon, EyeIcon, SearchIcon, SendIcon, Undo2Icon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -252,10 +245,7 @@ function openDetail(row: TopicListItem): void {
 <template>
   <BasicPage title="课题审核" description="审核教师申报的课题版本，并管理课题发布与关闭。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
     </template>
 
     <div class="flex flex-col gap-4">

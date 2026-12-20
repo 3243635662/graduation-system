@@ -80,6 +80,8 @@ describe('envSchema validation', () => {
           VITE_SERVER_API_URL: '',
           VITE_SERVER_API_PREFIX: '/api',
           VITE_SERVER_API_TIMEOUT: 5000,
+          APP_ID: undefined,
+          APP_API_BASE: 'https://hv-api.captcha.1yidc.com',
         })
       }
     })
@@ -111,6 +113,15 @@ describe('envSchema validation', () => {
       expect(result.success).toBe(false)
       if (!result.success) {
         expect(result.error.issues[0].path).toContain('VITE_SERVER_API_TIMEOUT')
+      }
+    })
+
+    it('should fail when APP_API_BASE is not a valid URL', () => {
+      const result = EnvSchema.safeParse({ APP_API_BASE: 'not-a-url' })
+
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues[0].path).toContain('APP_API_BASE')
       }
     })
   })
@@ -191,6 +202,8 @@ describe('env module', () => {
     vi.stubEnv('VITE_SERVER_API_URL', 'https://api.example.com')
     vi.stubEnv('VITE_SERVER_API_PREFIX', '/v1')
     vi.stubEnv('VITE_SERVER_API_TIMEOUT', '9000')
+    vi.stubEnv('APP_ID', 'hv0123456789abcdef')
+    vi.stubEnv('APP_API_BASE', 'https://captcha.example.com')
 
     const { env, envError } = await import('@/utils/env')
 
@@ -199,10 +212,15 @@ describe('env module', () => {
       VITE_SERVER_API_URL: 'https://api.example.com',
       VITE_SERVER_API_PREFIX: '/v1',
       VITE_SERVER_API_TIMEOUT: 9000,
+      APP_ID: 'hv0123456789abcdef',
+      APP_API_BASE: 'https://captcha.example.com',
     })
   })
 
   it('does not report an error when no environment variables are configured', async () => {
+    vi.stubEnv('APP_ID', '')
+    vi.stubEnv('APP_API_BASE', 'https://hv-api.captcha.1yidc.com')
+
     const { env, envError } = await import('@/utils/env')
 
     expect(envError).toBeNull()
@@ -210,6 +228,8 @@ describe('env module', () => {
       VITE_SERVER_API_URL: '',
       VITE_SERVER_API_PREFIX: '/api',
       VITE_SERVER_API_TIMEOUT: 5000,
+      APP_ID: undefined,
+      APP_API_BASE: 'https://hv-api.captcha.1yidc.com',
     })
   })
 })

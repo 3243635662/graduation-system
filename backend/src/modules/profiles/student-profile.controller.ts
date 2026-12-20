@@ -155,13 +155,29 @@ export class StudentProfileController {
 
   @Post('activations/send')
   @RequirePermissions(PermissionCode.STUDENT_PROFILE_UPDATE)
-  @ApiOperation({ summary: '按授权组织范围批量发送激活码（学院/admin 只能发本院学生）' })
+  @ApiOperation({ summary: '按授权组织范围批量发送激活码（支持全部未激活、按班级或勾选指定学生）' })
   @ApiSuccessResponse({ description: '发送完成', dataSchema: { type: 'object' } })
   async sendActivations(
     @CurrentUser() authUser: AuthUserContext,
     @Body({ schema: sendActivationSchema }) body: SendActivationBody,
   ) {
-    return this.activation.sendBatch(authUser.userId, body.classIds)
+    return this.activation.sendBatch(authUser.userId, {
+      classIds: body.classIds,
+      profileIds: body.profileIds,
+    })
+  }
+
+  @Post(':id/activations/send')
+  @RequirePermissions(PermissionCode.STUDENT_PROFILE_UPDATE)
+  @ApiOperation({ summary: '向单个未激活学生发送激活码（重新生成并覆盖旧码）' })
+  @ApiSuccessResponse({ description: '发送完成', dataSchema: { type: 'object' } })
+  @ApiErrorResponse({ status: 403, code: 40300, message: '没有该组织范围的激活码发送权限' })
+  @ApiErrorResponse({ status: 404, code: 40400, message: '学生档案不存在' })
+  async sendActivation(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: idParamSchema }) params: IdParam,
+  ) {
+    return this.activation.sendSingle(authUser.userId, params.id)
   }
 
   @Patch(':id/email')

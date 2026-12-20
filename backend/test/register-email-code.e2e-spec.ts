@@ -23,6 +23,7 @@ import { AccessTokenGuard } from '../src/modules/auth/guards/access-token.guard.
 import { OriginGuard } from '../src/modules/auth/guards/origin.guard.js'
 import { TokenService } from '../src/modules/auth/services/token.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
+import { captchaSettingsTestProvider, captchaTestProvider } from './fixtures/captcha-service.js'
 import { CapturingEmailService } from './fixtures/capturing-email-service.js'
 import { createInMemoryPrisma } from './fixtures/in-memory-prisma.js'
 import { setupEmailCodeTestEnv, TEST_PEPPER } from './fixtures/test-env.js'
@@ -63,6 +64,8 @@ async function createApp(options: {
       EmailCodeService,
       // 控制器新增的换绑邮箱能力：本套用例不触发其接口，注册即可
       EmailChangeService,
+      captchaTestProvider,
+      captchaSettingsTestProvider,
       RedisService,
       { provide: PrismaService, useValue: options.prisma },
       { provide: EmailService, useValue: options.email },

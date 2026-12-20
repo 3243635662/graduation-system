@@ -1,9 +1,11 @@
 import { z } from 'zod'
 
+import { hvTicketSchema } from '../../../common/schemas/hv-ticket.schema.js'
 import { EMAIL_CODE_PATTERN, emailSchema } from './register.schema.js'
 
 export const sendResetPasswordCodeSchema = z.object({
   email: emailSchema,
+  hvTicket: hvTicketSchema,
 })
 
 export type SendResetPasswordCodeInput = z.infer<typeof sendResetPasswordCodeSchema>

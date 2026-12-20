@@ -2,6 +2,7 @@ import type {
   AuthResult,
   AuthUser,
   BindEmailInput,
+  CaptchaSettingsDto,
   SendBindEmailCodeInput,
   SendEmailCodeResult,
   UnbindEmailInput,
@@ -28,6 +29,8 @@ import { ApiSuccessResult } from '../../common/interceptors/api-success-result.j
 import { validationIssuesSchema } from '../../common/openapi/validation-issues.schema.js'
 import { RateLimit } from '../../common/rate-limit/rate-limit.decorator.js'
 import { RateLimitGuard } from '../../common/rate-limit/rate-limit.guard.js'
+import { CaptchaSettingsService } from '../captcha/captcha-settings.service.js'
+import { CAPTCHA_ERROR_CODE, CaptchaService } from '../captcha/captcha.service.js'
 import { AuthService } from './auth.service.js'
 import { getRefreshCookieOptions } from './config/auth.config.js'
 import { CurrentUser } from './decorators/current-user.decorator.js'
@@ -104,7 +107,23 @@ export class AuthController {
     private readonly tokenService: TokenService,
     private readonly emailCodeService: EmailCodeService,
     private readonly emailChangeService: EmailChangeService,
+    private readonly captchaService: CaptchaService,
+    private readonly captchaSettings: CaptchaSettingsService,
   ) {}
+
+  /** 全局行为验证码开关关闭时跳过票据核验 */
+  private async verifyCaptchaIfEnabled(hvTicket?: string): Promise<void> {
+    if (await this.captchaSettings.isEnabled()) {
+      await this.captchaService.verifyTicket(hvTicket)
+    }
+  }
+
+  /** 公开读取全局行为验证码开关（登录/注册等页面判断是否需要弹出验证码） */
+  @Get('captcha/status')
+  @ApiOperation({ summary: '查询全局行为验证码开关状态（公开）' })
+  async getCaptchaStatus(): Promise<CaptchaSettingsDto> {
+    return this.captchaSettings.getSettings()
+  }
 
   /**
    * 发送注册邮箱验证码
@@ -133,16 +152,28 @@ export class AuthController {
     message: '请求参数校验失败',
     dataSchema: validationIssuesSchema,
   })
+  @ApiErrorResponse({
+    status: 400,
+    code: CAPTCHA_ERROR_CODE.INVALID,
+    message: '人机验证未通过，请重新验证',
+  })
   @ApiErrorResponse({ status: 429, code: 42900, message: '验证码发送过于频繁，请稍后再试' })
   @ApiErrorResponse({
     status: 503,
     code: 50300,
     message: '验证码或邮件服务暂时不可用，请稍后重试',
   })
+  @ApiErrorResponse({
+    status: 503,
+    code: CAPTCHA_ERROR_CODE.UNAVAILABLE,
+    message: '人机验证服务暂时不可用，请稍后再试',
+  })
   async sendRegisterCode(
     @Body({ schema: sendRegisterCodeSchema }) body: SendRegisterCodeInput,
     @Req() request: Request,
   ): Promise<ApiSuccessResult<SendEmailCodeResult>> {
+    await this.verifyCaptchaIfEnabled(body.hvTicket)
+
     const result = await this.emailCodeService.requestRegisterCode({
       email: body.email,
       ip: getClientIp(request),
@@ -179,6 +210,11 @@ export class AuthController {
   @ApiErrorResponse({ status: 400, code: 40011, message: '邮箱验证码不正确' })
   @ApiErrorResponse({ status: 400, code: 40012, message: '验证码已过期，请重新获取' })
   @ApiErrorResponse({ status: 400, code: 40013, message: '验证码错误次数过多，请重新获取' })
+  @ApiErrorResponse({
+    status: 400,
+    code: CAPTCHA_ERROR_CODE.INVALID,
+    message: '人机验证未通过，请重新验证',
+  })
   @ApiErrorResponse({ status: 409, code: 40900, message: '该邮箱已被注册' })
   @ApiErrorResponse({ status: 429, code: 42900, message: '请求过于频繁，请稍后再试' })
   @ApiErrorResponse({
@@ -186,11 +222,18 @@ export class AuthController {
     code: 50300,
     message: '验证码服务暂时不可用，请稍后重试',
   })
+  @ApiErrorResponse({
+    status: 503,
+    code: CAPTCHA_ERROR_CODE.UNAVAILABLE,
+    message: '人机验证服务暂时不可用，请稍后再试',
+  })
   async register(
     @Body({ schema: registerSchema }) body: RegisterInput,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AuthResult> {
+    await this.verifyCaptchaIfEnabled(body.hvTicket)
+
     const result = await this.authService.register(body, getRequestMeta(request))
 
     this.setRefreshCookie(response, result.refreshToken)
@@ -224,16 +267,28 @@ export class AuthController {
     message: '请求参数校验失败',
     dataSchema: validationIssuesSchema,
   })
+  @ApiErrorResponse({
+    status: 400,
+    code: CAPTCHA_ERROR_CODE.INVALID,
+    message: '人机验证未通过，请重新验证',
+  })
   @ApiErrorResponse({ status: 429, code: 42900, message: '验证码发送过于频繁，请稍后再试' })
   @ApiErrorResponse({
     status: 503,
     code: 50300,
     message: '验证码或邮件服务暂时不可用，请稍后重试',
   })
+  @ApiErrorResponse({
+    status: 503,
+    code: CAPTCHA_ERROR_CODE.UNAVAILABLE,
+    message: '人机验证服务暂时不可用，请稍后再试',
+  })
   async sendResetPasswordCode(
     @Body({ schema: sendResetPasswordCodeSchema }) body: SendResetPasswordCodeInput,
     @Req() request: Request,
   ): Promise<ApiSuccessResult<SendEmailCodeResult>> {
+    await this.verifyCaptchaIfEnabled(body.hvTicket)
+
     const result = await this.emailCodeService.requestPasswordResetCode({
       email: body.email,
       ip: getClientIp(request),
@@ -370,14 +425,26 @@ export class AuthController {
     description: '必须先完成密码验证与解绑。验证码仅发送至新邮箱，错误次数与频率由 Redis 限制。',
   })
   @ApiSuccessResponse({ description: '验证码已受理', dataSchema: sendEmailCodeResultSchema })
+  @ApiErrorResponse({
+    status: 400,
+    code: CAPTCHA_ERROR_CODE.INVALID,
+    message: '人机验证未通过，请重新验证',
+  })
   @ApiErrorResponse({ status: 409, code: 40900, message: '该邮箱已被其他账号使用' })
   @ApiErrorResponse({ status: 429, code: 42900, message: '验证码发送过于频繁，请稍后再试' })
   @ApiErrorResponse({ status: 503, code: 50300, message: '验证码或邮件服务暂时不可用' })
+  @ApiErrorResponse({
+    status: 503,
+    code: CAPTCHA_ERROR_CODE.UNAVAILABLE,
+    message: '人机验证服务暂时不可用，请稍后再试',
+  })
   async sendBindEmailCode(
     @Body({ schema: sendBindEmailCodeSchema }) body: SendBindEmailCodeInput,
     @Req() request: Request,
     @CurrentUser() authUser: AuthUserContext,
   ): Promise<SendEmailCodeResult> {
+    await this.verifyCaptchaIfEnabled(body.hvTicket)
+
     return this.emailChangeService.requestBindCode(
       authUser.userId,
       body.changeToken,
@@ -423,8 +490,8 @@ export class AuthController {
   @ApiOperation({
     summary: '账号密码登录（邮箱 / 学号 / 工号三选一）',
     description:
-      '请求体为 { identifier, password }：identifier 可以是邮箱（含 @）、学号或工号，三者任选其一，' +
-      '示例：{ "identifier": "2021001001", "password": "********" }。' +
+      '请求体为 { identifier, password, hvTicket }：identifier 可以是邮箱（含 @）、学号或工号，三者任选其一，' +
+      '示例：{ "identifier": "2021001001", "password": "********", "hvTicket": "行为验证码票据" }。' +
       '账号不存在与密码错误返回同一错误信息，避免账号枚举。',
   })
   @ApiSuccessResponse({ description: '登录成功', dataSchema: authResultSchema })
@@ -434,14 +501,26 @@ export class AuthController {
     message: '请求参数校验失败',
     dataSchema: validationIssuesSchema,
   })
+  @ApiErrorResponse({
+    status: 400,
+    code: CAPTCHA_ERROR_CODE.INVALID,
+    message: '人机验证未通过，请重新验证',
+  })
   @ApiErrorResponse({ status: 401, code: 40100, message: '账号或密码错误' })
   @ApiErrorResponse({ status: 403, code: 40300, message: '账号已被禁用，请联系管理员' })
   @ApiErrorResponse({ status: 429, code: 42900, message: '请求过于频繁，请稍后再试' })
+  @ApiErrorResponse({
+    status: 503,
+    code: CAPTCHA_ERROR_CODE.UNAVAILABLE,
+    message: '人机验证服务暂时不可用，请稍后再试',
+  })
   async login(
     @Body({ schema: loginSchema }) body: LoginInput,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AuthResult> {
+    await this.verifyCaptchaIfEnabled(body.hvTicket)
+
     const result = await this.authService.login(body, getRequestMeta(request))
 
     this.setRefreshCookie(response, result.refreshToken)

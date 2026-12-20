@@ -7,8 +7,8 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
-import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -22,7 +22,6 @@ import { formatDate, formatDateTime, orPlaceholder } from '@/lib/format'
 import { listCoordinatorOverrides } from '@/services/api/class-affairs.api'
 import type { CoordinatorOverrideItem } from '@/services/types/class-affairs.type'
 import type { AssignmentRecordStatus } from '@/services/types/rbac.type'
-import { RefreshCwIcon } from '@lucide/vue'
 import { ref } from 'vue'
 
 const statusFilter = ref('EFFECTIVE')
@@ -67,10 +66,7 @@ function handleStatusChange(value: unknown): void {
     description="协管资格通常由班主任或辅导员任职自动推导，这里列出被特殊覆盖授权的例外记录。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
     </template>
 
     <div class="space-y-4">

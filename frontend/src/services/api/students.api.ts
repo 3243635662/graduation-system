@@ -1,6 +1,10 @@
 import { apiRequest } from '@/lib/api-client'
 import { toQueryParams } from '@/lib/query'
-import type { PaginatedData } from '@graduation/shared'
+import type {
+  PaginatedData,
+  SendStudentActivationInput,
+  SendStudentActivationResult,
+} from '@graduation/shared'
 
 import type {
   BindingCodeResult,
@@ -32,16 +36,20 @@ export function createStudent(input: CreateStudentProfileInput): Promise<Binding
   })
 }
 
-/** 按授权组织范围批量发送激活码 */
-export function sendStudentActivations(classIds?: string[]): Promise<{
-  total: number
-  sent: number
-  failed: number
-  errors: Array<{ studentNo: string; reason: string }>
-}> {
-  return apiRequest('/student-profiles/activations/send', {
+/** 批量发送激活码：不传目标发送全部未激活学生，也可按班级或勾选的 profileIds 发送 */
+export function sendStudentActivations(
+  input: SendStudentActivationInput = {},
+): Promise<SendStudentActivationResult> {
+  return apiRequest<SendStudentActivationResult>('/student-profiles/activations/send', {
     method: 'POST',
-    body: { classIds },
+    body: input,
+  })
+}
+
+/** 单独向某个未激活学生发送激活码 */
+export function sendStudentActivation(id: string): Promise<SendStudentActivationResult> {
+  return apiRequest<SendStudentActivationResult>(`/student-profiles/${id}/activations/send`, {
+    method: 'POST',
   })
 }
 

@@ -7,6 +7,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -36,7 +37,6 @@ import { useAuthStore } from '@/stores/auth'
 import {
   ArrowLeftIcon,
   FileSpreadsheetIcon,
-  RefreshCwIcon,
   SearchIcon,
   TriangleAlertIcon,
   UploadIcon,
@@ -259,10 +259,7 @@ watch(
         <ArrowLeftIcon />
         返回批次列表
       </Button>
-      <Button variant="outline" :disabled="batchLoading" @click="refreshAll">
-        <RefreshCwIcon />
-        刷新
-      </Button>
+      <RefreshButton :disabled="batchLoading" @click="refreshAll" />
       <Button
         v-if="canImport"
         :disabled="batch !== null && !batch.importable"

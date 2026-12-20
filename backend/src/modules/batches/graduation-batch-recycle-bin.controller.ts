@@ -25,11 +25,18 @@ import { EmailCodeService } from '../auth/email-code/email-code.service.js'
 import { AccessTokenGuard } from '../auth/guards/access-token.guard.js'
 import type { AuthUserContext } from '../auth/types/auth-user.type.js'
 import { getClientIp } from '../auth/utils/client-ip.util.js'
+import { CaptchaSettingsService } from '../captcha/captcha-settings.service.js'
+import { CAPTCHA_ERROR_CODE, CaptchaService } from '../captcha/captcha.service.js'
 import { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
 import { PermissionsGuard } from '../rbac/authorization/permissions.guard.js'
 import { RequirePermissions } from '../rbac/authorization/require-permissions.decorator.js'
 import { OrganizationService } from '../rbac/organizations/organization.service.js'
-import { purgeBatchSchema, type PurgeBatchBody } from './graduation-batch.schema.js'
+import {
+  purgeBatchSchema,
+  sendPurgeCodeSchema,
+  type PurgeBatchBody,
+  type SendPurgeCodeBody,
+} from './graduation-batch.schema.js'
 import { GraduationBatchService } from './graduation-batch.service.js'
 
 /** 超级管理员邮箱只从服务端环境变量读取，绝不接受前端传入 */
@@ -65,6 +72,8 @@ export class GraduationBatchRecycleBinController {
     private readonly scopeService: OrganizationScopeService,
     private readonly organizationService: OrganizationService,
     private readonly emailCodeService: EmailCodeService,
+    private readonly captchaService: CaptchaService,
+    private readonly captchaSettings: CaptchaSettingsService,
   ) {}
 
   @Get()
@@ -97,13 +106,27 @@ export class GraduationBatchRecycleBinController {
   @HttpCode(200)
   @ApiOperation({ summary: '发送永久删除确认码到超级管理员邮箱' })
   @ApiSuccessResponse({ description: '发送成功', dataSchema: { type: 'object' } })
+  @ApiErrorResponse({
+    status: 400,
+    code: CAPTCHA_ERROR_CODE.INVALID,
+    message: '人机验证未通过，请重新验证',
+  })
   @ApiErrorResponse({ status: 429, code: 42900, message: '验证码发送过于频繁' })
+  @ApiErrorResponse({
+    status: 503,
+    code: CAPTCHA_ERROR_CODE.UNAVAILABLE,
+    message: '人机验证服务暂时不可用，请稍后再试',
+  })
   async sendPurgeCode(
     @CurrentUser() authUser: AuthUserContext,
     @Param({ schema: idParamSchema }) params: IdParam,
+    @Body({ schema: sendPurgeCodeSchema }) body: SendPurgeCodeBody,
     @Req() req: Request,
   ) {
     await this.assertSchoolWide(authUser.userId)
+    if (await this.captchaSettings.isEnabled()) {
+      await this.captchaService.verifyTicket(body.hvTicket)
+    }
 
     const email = requireSuperAdminEmail()
 

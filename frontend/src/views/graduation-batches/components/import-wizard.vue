@@ -7,6 +7,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -42,7 +43,6 @@ import {
   CheckCircle2Icon,
   DownloadIcon,
   FileSpreadsheetIcon,
-  RefreshCwIcon,
   TriangleAlertIcon,
   UploadIcon,
   XIcon,
@@ -432,10 +432,7 @@ onBeforeUnmount(() => {
         <ArrowLeftIcon />
         返回名单
       </Button>
-      <Button variant="outline" :disabled="batchLoading" @click="loadBatch">
-        <RefreshCwIcon />
-        刷新批次
-      </Button>
+      <RefreshButton label="刷新批次" :disabled="batchLoading" @click="loadBatch" />
     </template>
 
     <div class="flex flex-col gap-4">

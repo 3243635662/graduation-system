@@ -5,14 +5,25 @@ import type { PrismaService } from '../../prisma/prisma.service.js'
 import type { AuditService } from '../audit/audit.service.js'
 import type { EmailService } from '../auth/email/email.service.js'
 import type { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
+import type { OrganizationService } from '../rbac/organizations/organization.service.js'
 import { StudentActivationService } from './student-activation.service.js'
 import { hashBindingCode } from './student-binding-code.js'
 
-function createHarness(scope: 'ALL' | 'SUBTREE' | 'NONE' = 'ALL') {
+function createHarness(
+  scope: 'ALL' | 'SUBTREE' | 'NONE' = 'ALL',
+  orgUnitIds: string[] = ['class-1'],
+) {
   const updates: Array<Record<string, unknown>> = []
   const sent: Array<Record<string, unknown>> = []
   const audits: Array<Record<string, unknown>> = []
-  const profiles = [
+  const profiles: Array<{
+    id: string
+    studentNo: string
+    name: string
+    email: string | null
+    userId: string | null
+    classId: string | null
+  }> = [
     {
       id: 'p1',
       studentNo: '20240001',
@@ -43,9 +54,12 @@ function createHarness(scope: 'ALL' | 'SUBTREE' | 'NONE' = 'ALL') {
         ? { kind: 'ALL' }
         : scope === 'NONE'
           ? { kind: 'NONE' }
-          : { kind: 'SUBTREE', orgUnitIds: ['class-1'] },
+          : { kind: 'SUBTREE', orgUnitIds },
     ),
     assertOrgUnitAccess: vi.fn(async () => undefined),
+  }
+  const organizationService = {
+    hasSchoolNode: vi.fn(async (ids: string[]) => ids.includes('school-root')),
   }
   const email = {
     sendStudentActivationCode: vi.fn(async (options: Record<string, unknown>) => {
@@ -57,11 +71,22 @@ function createHarness(scope: 'ALL' | 'SUBTREE' | 'NONE' = 'ALL') {
   const service = new StudentActivationService(
     prisma as unknown as PrismaService,
     scopeService as unknown as OrganizationScopeService,
+    organizationService as unknown as OrganizationService,
     email as unknown as EmailService,
     audit as unknown as AuditService,
   )
 
-  return { service, prisma, email, audit, sent, updates, audits, scopeService }
+  return {
+    service,
+    prisma,
+    email,
+    audit,
+    sent,
+    updates,
+    audits,
+    scopeService,
+    organizationService,
+  }
 }
 
 describe('StudentActivationService', () => {
@@ -75,6 +100,99 @@ describe('StudentActivationService', () => {
     expect(h.updates[0]?.['bindingCodeHash']).toBe(hashBindingCode(code))
     expect(h.updates[0]?.['bindingCodeHash']).not.toBe(code)
     expect(h.audits[0]).toMatchObject({ action: 'student.activation.batch_send' })
+    // 全部未激活：不限制此前是否发送过激活码，也不要求已有绑定码
+    expect(h.prisma.studentProfile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: null, email: { not: null } },
+      }),
+    )
+  })
+
+  it('学校管理员批量发送包含未分班学生', async () => {
+    const h = createHarness('SUBTREE', ['school-root', 'class-1'])
+
+    await h.service.sendBatch('school-admin')
+
+    expect(h.organizationService.hasSchoolNode).toHaveBeenCalled()
+    expect(h.prisma.studentProfile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: null, email: { not: null } },
+      }),
+    )
+  })
+
+  it('院系范围批量发送仅限授权班级', async () => {
+    const h = createHarness('SUBTREE', ['class-1'])
+
+    await h.service.sendBatch('dept-admin')
+
+    expect(h.prisma.studentProfile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: null, email: { not: null }, classId: { in: ['class-1'] } },
+      }),
+    )
+  })
+
+  it('按勾选的学生发送，并覆盖旧激活码哈希', async () => {
+    const h = createHarness()
+
+    const result = await h.service.sendBatch('admin-1', { profileIds: ['p1'] })
+
+    expect(result).toMatchObject({ total: 1, sent: 1, failed: 0 })
+    expect(h.email.sendStudentActivationCode).toHaveBeenCalledOnce()
+    expect(h.updates[0]?.['bindingCodeHash']).toBeTruthy()
+    expect(h.updates[0]?.['activationSentAt']).toBeInstanceOf(Date)
+  })
+
+  it('单独发送写入单人审计并记录目标', async () => {
+    const h = createHarness()
+
+    const result = await h.service.sendSingle('admin-1', 'p1')
+
+    expect(result).toMatchObject({ total: 1, sent: 1, failed: 0 })
+    expect(h.audits[0]).toMatchObject({
+      action: 'student.activation.single_send',
+      targetId: 'p1',
+    })
+  })
+
+  it('勾选已激活账号时计入失败并说明原因', async () => {
+    const h = createHarness()
+    h.prisma.studentProfile.findMany.mockResolvedValueOnce([
+      {
+        id: 'p1',
+        studentNo: '20240001',
+        name: '张三',
+        email: 'a@example.test',
+        userId: 'user-1',
+        classId: 'class-1',
+      },
+    ])
+
+    const result = await h.service.sendBatch('admin-1', { profileIds: ['p1'] })
+
+    expect(result).toMatchObject({ total: 1, sent: 0, failed: 1 })
+    expect(result.errors[0]).toMatchObject({ studentNo: '20240001', reason: '该学生已激活账号' })
+    expect(h.email.sendStudentActivationCode).not.toHaveBeenCalled()
+  })
+
+  it('越权勾选授权范围外的学生时拒绝发送', async () => {
+    const h = createHarness('SUBTREE', ['class-1'])
+    h.prisma.studentProfile.findMany.mockResolvedValueOnce([
+      {
+        id: 'p2',
+        studentNo: '20240002',
+        name: '李四',
+        email: 'b@example.test',
+        userId: null,
+        classId: 'class-2',
+      },
+    ])
+
+    await expect(h.service.sendBatch('dept-admin', { profileIds: ['p2'] })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    )
+    expect(h.email.sendStudentActivationCode).not.toHaveBeenCalled()
   })
 
   it('邮件发送失败时不更新哈希，计入失败数', async () => {

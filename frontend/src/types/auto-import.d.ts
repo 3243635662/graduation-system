@@ -12,6 +12,8 @@ declare global {
   const API_TIMEOUT: typeof import('../constants/app-config').API_TIMEOUT
   const ASSIGNMENT_RECORD_STATUS_LABEL: typeof import('../constants/rbac-labels').ASSIGNMENT_RECORD_STATUS_LABEL
   const ASSIGNMENT_RECORD_STATUS_OPTIONS: typeof import('../constants/rbac-labels').ASSIGNMENT_RECORD_STATUS_OPTIONS
+  const CAPTCHA_API_BASE: typeof import('../constants/captcha').CAPTCHA_API_BASE
+  const CAPTCHA_APP_ID: typeof import('../constants/captcha').CAPTCHA_APP_ID
   const CONTENT_LAYOUTS: typeof import('../constants/themes').CONTENT_LAYOUTS
   const DATA_SCOPE_LABEL: typeof import('../constants/rbac-labels').DATA_SCOPE_LABEL
   const DEFAULT_PAGE_SIZE: typeof import('../constants/app').DEFAULT_PAGE_SIZE
@@ -101,6 +103,7 @@ declare global {
   const useAttrs: typeof import('vue').useAttrs
   const useAuth: typeof import('../composables/use-auth').useAuth
   const useAuthStore: typeof import('../stores/auth').useAuthStore
+  const useCaptchaSettingsStore: typeof import('../stores/captcha-settings').useCaptchaSettingsStore
   const useCreateSystemMutation: typeof import('../composables/use-system-config-query').useCreateSystemMutation
   const useCssModule: typeof import('vue').useCssModule
   const useCssVars: typeof import('vue').useCssVars
@@ -144,6 +147,9 @@ declare global {
   // @ts-ignore
   export type { Component, Slot, Slots, ComponentPublicInstance, ComputedRef, DirectiveBinding, ExtractDefaultPropTypes, ExtractPropTypes, ExtractPublicPropTypes, InjectionKey, PropType, Ref, ShallowRef, MaybeRef, MaybeRefOrGetter, VNode, WritableComputedRef } from 'vue'
   import('vue')
+  // @ts-ignore
+  export type { EmailCodeSender, EmailCodeSendOptions } from '../composables/use-email-code'
+  import('../composables/use-email-code')
   // @ts-ignore
   export type { FieldErrorItem } from '../composables/use-field-errors'
   import('../composables/use-field-errors')

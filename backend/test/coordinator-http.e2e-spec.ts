@@ -9,7 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AppModule } from '../src/app.module.js'
 import { configureGlobalEnhancers } from '../src/common/configure-global-enhancers.js'
 import { RedisService } from '../src/common/redis/redis.service.js'
+import { CaptchaService } from '../src/modules/captcha/captcha.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
+import { fakeCaptchaService } from './fixtures/captcha-service.js'
 
 /**
  * 协管员 HTTP 端到端验收
@@ -99,7 +101,10 @@ describe('协管员 HTTP E2E（真实数据库）', () => {
   }
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile()
+    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(CaptchaService)
+      .useValue(fakeCaptchaService)
+      .compile()
 
     app = moduleFixture.createNestApplication()
     configureGlobalEnhancers(app)

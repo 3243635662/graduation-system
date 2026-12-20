@@ -9,6 +9,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -33,7 +34,6 @@ import {
   DownloadIcon,
   HardDriveIcon,
   InfoIcon,
-  RefreshCwIcon,
   Trash2Icon,
 } from '@lucide/vue'
 import { computed, ref } from 'vue'
@@ -172,6 +172,9 @@ async function confirmDelete(): Promise<void> {
     title="文件记录"
     description="底层物理文件台账：查看并清理本地磁盘或七牛云上的持久化文件对象。"
   >
+    <template #actions>
+      <RefreshButton :loading="refreshing" @click="refresh" />
+    </template>
     <div class="flex flex-col gap-4">
       <Alert>
         <InfoIcon class="size-4" />
@@ -182,10 +185,6 @@ async function confirmDelete(): Promise<void> {
 
       <div class="flex items-center justify-between gap-3">
         <p class="text-sm text-muted-foreground">共 {{ total }} 条记录</p>
-        <Button variant="outline" size="sm" :disabled="refreshing" @click="refresh">
-          <RefreshCwIcon :class="{ 'animate-spin': refreshing }" />
-          刷新
-        </Button>
       </div>
 
       <DataTable

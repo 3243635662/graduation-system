@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { hvTicketSchema } from '../../../common/schemas/hv-ticket.schema.js'
 import { EMAIL_CODE_PATTERN, emailSchema } from './register.schema.js'
 
 /** 换绑令牌：服务端随机生成的 32 字节十六进制字符串 */
@@ -22,6 +23,7 @@ export const unbindEmailSchema = z.object({
 export const sendBindEmailCodeSchema = z.object({
   email: emailSchema,
   changeToken: changeTokenSchema,
+  hvTicket: hvTicketSchema,
 })
 
 /** 第四步：校验验证码并绑定新邮箱 */

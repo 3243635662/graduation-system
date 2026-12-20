@@ -8,7 +8,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { AppModule } from '../src/app.module.js'
 import { configureGlobalEnhancers } from '../src/common/configure-global-enhancers.js'
 import { EmailCodeService } from '../src/modules/auth/email-code/email-code.service.js'
+import { CaptchaService } from '../src/modules/captcha/captcha.service.js'
 import { PrismaService } from '../src/prisma/prisma.service.js'
+import { fakeCaptchaService } from './fixtures/captcha-service.js'
 
 /**
  * 批次回收站端到端测试（独立测试库）。
@@ -86,6 +88,8 @@ describe('毕业批次回收站 (e2e)', () => {
     const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(EmailCodeService)
       .useValue(emailCodeStub)
+      .overrideProvider(CaptchaService)
+      .useValue(fakeCaptchaService)
       .compile()
 
     app = moduleFixture.createNestApplication()
@@ -169,6 +173,7 @@ describe('毕业批次回收站 (e2e)', () => {
     await request(app.getHttpServer())
       .post(`${api}/graduation-batch-recycle-bin/${batchId}/purge-code`)
       .set({ Authorization: `Bearer ${token}` })
+      .send({ hvTicket: 'e2e-ticket' })
       .expect(200)
 
     expect(emailCodeStub.requestBatchPurgeCode).toHaveBeenCalled()

@@ -7,6 +7,7 @@ import type {
   RegisterInput,
   ResetPasswordInput,
   SendBindEmailCodeInput,
+  SendEmailCodeInput,
   SendEmailCodeResult,
   UnbindEmailInput,
   VerifyEmailChangePasswordInput,
@@ -33,20 +34,20 @@ export function register(input: RegisterInput): Promise<AuthResult> {
  *
  * 返回的 resendAfter 用于前端倒计时展示；真正的发送频率由服务端 Redis 强制限制。
  */
-export function sendRegisterCode(email: string): Promise<SendEmailCodeResult> {
+export function sendRegisterCode(input: SendEmailCodeInput): Promise<SendEmailCodeResult> {
   return apiRequest<SendEmailCodeResult>('/auth/email-codes/register', {
     method: 'POST',
-    body: { email },
+    body: input,
   })
 }
 
 /**
  * 发送修改/重置密码邮箱验证码
  */
-export function sendResetPasswordCode(email: string): Promise<SendEmailCodeResult> {
+export function sendResetPasswordCode(input: SendEmailCodeInput): Promise<SendEmailCodeResult> {
   return apiRequest<SendEmailCodeResult>('/auth/email-codes/reset-password', {
     method: 'POST',
-    body: { email },
+    body: input,
   })
 }
 

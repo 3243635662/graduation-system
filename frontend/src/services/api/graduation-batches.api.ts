@@ -90,10 +90,10 @@ export function restoreGraduationBatch(id: string): Promise<GraduationBatchDetai
   })
 }
 
-export function requestBatchPurgeCode(id: string) {
+export function requestBatchPurgeCode(id: string, hvTicket: string) {
   return apiRequest<{ expiresIn: number; resendAfter: number }>(
     `/graduation-batch-recycle-bin/${id}/purge-code`,
-    { method: 'POST' },
+    { method: 'POST', body: { hvTicket } },
   )
 }
 

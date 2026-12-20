@@ -10,6 +10,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -46,7 +47,6 @@ import {
   FileSpreadsheetIcon,
   GraduationCapIcon,
   PlusIcon,
-  RefreshCwIcon,
   SearchIcon,
   Trash2Icon,
   UsersIcon,
@@ -246,10 +246,7 @@ async function submitTransition(): Promise<void> {
     description="维护毕业批次及其状态流转，并管理批次内的学生名单与导入任务。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
       <Button v-if="canCreate" @click="createOpen = true">
         <PlusIcon />
         新建批次

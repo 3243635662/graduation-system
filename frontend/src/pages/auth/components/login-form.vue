@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CaptchaVerify from '@/components/human-verify.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -8,11 +9,13 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAuth } from '@/composables/use-auth'
 import { useFieldErrors } from '@/composables/use-field-errors'
 import { ApiError } from '@/lib/api-response'
+import { useCaptchaSettingsStore } from '@/stores/captcha-settings'
+import type { HvError } from '@/types/hv'
 import { loginFieldSchemas, loginSchema, type LoginFormValues } from '@/validators/auth.schema'
 import { lazyValidate } from '@/validators/lazy-validate'
 import { ArrowRightIcon, EyeIcon, EyeOffIcon, IdCardIcon, LockIcon } from '@lucide/vue'
 import { useForm } from '@tanstack/vue-form'
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -22,14 +25,20 @@ const router = useRouter()
 const { login } = useAuth()
 const { t } = useI18n()
 const translateErrors = useFieldErrors()
+const captchaSettings = useCaptchaSettingsStore()
 
 const loading = ref(false)
+const preparing = ref(false)
 const showPassword = ref(false)
 const rememberMe = ref(false)
 const submitError = ref('')
+const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
+let pendingCredentials: LoginFormValues | null = null
 
 function resolveErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback
+  if (error.code === 40020) return t('captcha.failed')
+  if (error.code === 50301) return t('captcha.unavailable')
   if (error.issues.length > 0) return error.issues.map((issue) => issue.message).join('；')
   if (error.status !== undefined && [502, 503, 504].includes(error.status)) {
     return t('loginForm.serviceUnavailable')
@@ -60,19 +69,61 @@ const form = useForm({
     },
   },
   onSubmit: async ({ value }) => {
-    if (loading.value) return
+    if (loading.value || pendingCredentials || preparing.value) return
 
-    loading.value = true
     submitError.value = ''
+    preparing.value = true
 
     try {
-      await login(value)
-    } catch (error) {
-      submitError.value = resolveErrorMessage(error, t('loginForm.failed'))
+      if (await captchaSettings.isEnabled()) {
+        pendingCredentials = value
+        captchaRef.value?.show()
+        return
+      }
+
+      await submitLogin(value, '')
     } finally {
-      loading.value = false
+      preparing.value = false
     }
   },
+})
+
+async function submitLogin(credentials: LoginFormValues, ticket: string): Promise<void> {
+  if (loading.value) return
+
+  loading.value = true
+  submitError.value = ''
+
+  try {
+    await login({ ...credentials, hvTicket: ticket })
+  } catch (error) {
+    submitError.value = resolveErrorMessage(error, t('loginForm.failed'))
+    captchaRef.value?.reset()
+  } finally {
+    loading.value = false
+  }
+}
+
+async function handleVerified(ticket: string): Promise<void> {
+  const credentials = pendingCredentials
+  pendingCredentials = null
+
+  if (!credentials) return
+
+  await submitLogin(credentials, ticket)
+}
+
+function handleCaptchaError(error: HvError): void {
+  pendingCredentials = null
+  submitError.value = t('captcha.error', { message: error.message })
+}
+
+function handleCaptchaClose(): void {
+  pendingCredentials = null
+}
+
+onMounted(() => {
+  void captchaSettings.load()
 })
 </script>
 
@@ -282,5 +333,13 @@ const form = useForm({
         </button>
       </div>
     </form>
+
+    <CaptchaVerify
+      ref="captchaRef"
+      :trigger="false"
+      @success="handleVerified"
+      @error="handleCaptchaError"
+      @close="handleCaptchaClose"
+    />
   </div>
 </template>

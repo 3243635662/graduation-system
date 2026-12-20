@@ -6,6 +6,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -23,7 +24,7 @@ import type {
   StudentImportRowListQuery,
   StudentImportRowStatus,
 } from '@/services/types/graduation-batch.type'
-import { ArrowLeftIcon, DownloadIcon, RefreshCwIcon, TriangleAlertIcon } from '@lucide/vue'
+import { ArrowLeftIcon, DownloadIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -152,10 +153,7 @@ watch(
       <Button v-if="backBatchId" variant="outline" @click="goToRoster(backBatchId)">
         返回名单
       </Button>
-      <Button variant="outline" :disabled="jobLoading" @click="refreshAll">
-        <RefreshCwIcon />
-        刷新
-      </Button>
+      <RefreshButton :disabled="jobLoading" @click="refreshAll" />
       <Button :disabled="downloadingReport" @click="handleDownloadErrorReport">
         <Spinner v-if="downloadingReport" />
         <DownloadIcon v-else />

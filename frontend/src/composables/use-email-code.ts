@@ -10,16 +10,29 @@ const FALLBACK_COOLDOWN_SECONDS = 60
 /** 错误码与 i18n key 的映射，避免组件里散落判断逻辑 */
 const SEND_ERROR_KEY: Record<number, string> = {
   40014: 'registerForm.emailCode.notInRoster',
+  40020: 'captcha.failed',
   42900: 'registerForm.emailCode.tooMany',
   50300: 'registerForm.emailCode.sendFailed',
+  50301: 'captcha.unavailable',
 }
 
 const REGISTER_ERROR_KEY: Record<number, string> = {
   40011: 'registerForm.emailCode.wrongCode',
   40012: 'registerForm.emailCode.expired',
   40013: 'registerForm.emailCode.exhausted',
+  40020: 'captcha.failed',
   42900: 'registerForm.emailCode.tooMany',
   50300: 'registerForm.emailCode.sendFailed',
+  50301: 'captcha.unavailable',
+}
+
+/** 发送实现：邮箱已规范化，票据为行为验证码通过后拿到的一次性票据 */
+export type EmailCodeSender = (email: string, hvTicket: string) => Promise<SendEmailCodeResult>
+
+/** 发送验证码时的行为验证码开关选项 */
+export interface EmailCodeSendOptions {
+  /** false 表示全局已关闭行为验证码，此时允许不携带票据 */
+  captchaEnabled?: boolean
 }
 
 function toErrorKey(error: unknown, map: Record<number, string>, fallback: string): string {
@@ -48,7 +61,7 @@ export function resolveRegisterErrorKey(error: unknown): string | null {
  * 只负责交互层：倒计时仅为展示，真正的发送限制由后端 Redis 强制实施，
  * 因此前端倒计时被篡改也无法绕过服务端限流。
  */
-export function useEmailCode(customSendFn?: (email: string) => Promise<SendEmailCodeResult>) {
+export function useEmailCode(customSendFn?: EmailCodeSender) {
   const sending = ref(false)
   const secondsLeft = ref(0)
   const sent = ref(false)
@@ -86,7 +99,11 @@ export function useEmailCode(customSendFn?: (email: string) => Promise<SendEmail
   const canSend = computed(() => !sending.value && secondsLeft.value === 0)
 
   /** 发送验证码；返回是否成功，便于调用方决定是否聚焦输入框 */
-  async function send(email: string): Promise<boolean> {
+  async function send(
+    email: string,
+    hvTicket: string,
+    options: EmailCodeSendOptions = {},
+  ): Promise<boolean> {
     if (!canSend.value) return false
 
     errorKey.value = null
@@ -99,11 +116,21 @@ export function useEmailCode(customSendFn?: (email: string) => Promise<SendEmail
       return false
     }
 
+    const ticket = hvTicket.trim()
+
+    if (options.captchaEnabled !== false && !ticket) {
+      errorKey.value = 'captcha.required'
+
+      return false
+    }
+
     sending.value = true
 
     try {
-      const sender = customSendFn ?? sendRegisterCode
-      const result = await sender(parsed.data.email)
+      const sender: EmailCodeSender =
+        customSendFn ??
+        ((value, ticketValue) => sendRegisterCode({ email: value, hvTicket: ticketValue }))
+      const result = await sender(parsed.data.email, ticket)
 
       sent.value = true
       startCountdown(result.resendAfter || FALLBACK_COOLDOWN_SECONDS)

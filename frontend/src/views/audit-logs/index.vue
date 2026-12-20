@@ -7,6 +7,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -30,7 +31,7 @@ import { useListQuery } from '@/composables/use-list-query'
 import { formatDateTime, orPlaceholder } from '@/lib/format'
 import { listAuditLogs } from '@/services/api/audit-logs.api'
 import type { AuditLogItem, AuditResult, AuditSource } from '@graduation/shared'
-import { RefreshCwIcon, SearchIcon } from '@lucide/vue'
+import { SearchIcon } from '@lucide/vue'
 import { computed, ref, shallowRef } from 'vue'
 
 type AuditFilters = {
@@ -112,10 +113,7 @@ const afterJson = computed(() =>
 <template>
   <BasicPage title="审计日志" description="按组织数据范围查看关键操作记录，日志只读且不可修改。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
     </template>
 
     <div class="space-y-4">

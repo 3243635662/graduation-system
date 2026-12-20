@@ -1,18 +1,23 @@
 <script setup lang="ts">
+import CaptchaVerify from '@/components/human-verify.vue'
 import MailSendCard from '@/components/mail-send-card.vue'
 import { Button } from '@/components/ui/button'
 import { useEmailCode } from '@/composables/use-email-code'
 import { sendResetPasswordCode } from '@/services/api/auth.api'
+import { useCaptchaSettingsStore } from '@/stores/captcha-settings'
+import type { HvError } from '@/types/hv'
 import { sendEmailCodeSchema } from '@/validators/auth.schema'
 import { GraduationCapIcon, ShieldCheckIcon, SparklesIcon } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import AuthShell from './components/auth-shell.vue'
 
 const router = useRouter()
 const { t } = useI18n()
+const captchaSettings = useCaptchaSettingsStore()
 
 // computed 让特性卡文案随语言切换即时更新
 const features = computed(() => [
@@ -35,8 +40,23 @@ const features = computed(() => [
 
 const card = ref<InstanceType<typeof MailSendCard> | null>(null)
 const email = ref('')
+const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
+let pendingEmail: string | null = null
+let preparing = false
 
-const { sending, send } = useEmailCode(sendResetPasswordCode)
+const { sending, send, errorKey } = useEmailCode((value, hvTicket) =>
+  sendResetPasswordCode({ email: value, hvTicket }),
+)
+
+async function runSend(value: string, ticket: string, captchaRequired: boolean): Promise<void> {
+  const ok = await send(value, ticket, { captchaEnabled: captchaRequired })
+  // SMTP 失败时回滚乐观的成功态
+  if (!ok) {
+    card.value?.markFailed()
+    if (errorKey.value) toast.error(t(errorKey.value))
+    if (captchaRequired) captchaRef.value?.reset()
+  }
+}
 
 async function handleSend(value: string): Promise<void> {
   if (!sendEmailCodeSchema.safeParse({ email: value }).success) {
@@ -44,16 +64,48 @@ async function handleSend(value: string): Promise<void> {
     return
   }
 
+  if (pendingEmail || preparing) return
+
   email.value = value
-  const ok = await send(value)
-  // SMTP 失败时回滚乐观的成功态
-  if (!ok) card.value?.markFailed()
+  preparing = true
+
+  try {
+    if (await captchaSettings.isEnabled()) {
+      pendingEmail = value
+      captchaRef.value?.show()
+      return
+    }
+
+    await runSend(value, '', false)
+  } finally {
+    preparing = false
+  }
 }
 
-async function handleResend(value: string): Promise<void> {
-  const ok = await send(value)
-  if (!ok) card.value?.markFailed()
+async function handleVerified(ticket: string): Promise<void> {
+  const value = pendingEmail
+  pendingEmail = null
+
+  if (!value) return
+
+  await runSend(value, ticket, true)
 }
+
+function handleCaptchaError(error: HvError): void {
+  const hadPending = Boolean(pendingEmail)
+  pendingEmail = null
+  if (hadPending) card.value?.markFailed()
+  toast.error(t('captcha.error', { message: error.message }))
+}
+
+function handleCaptchaClose(): void {
+  if (pendingEmail) card.value?.markFailed()
+  pendingEmail = null
+}
+
+onMounted(() => {
+  void captchaSettings.load()
+})
 </script>
 
 <template>
@@ -94,7 +146,15 @@ async function handleResend(value: string): Promise<void> {
         :wait-label="$t('forgotPasswordPage.wait')"
         :change-label="$t('forgotPasswordPage.change')"
         @send="handleSend"
-        @resend="handleResend"
+        @resend="handleSend"
+      />
+
+      <CaptchaVerify
+        ref="captchaRef"
+        :trigger="false"
+        @success="handleVerified"
+        @error="handleCaptchaError"
+        @close="handleCaptchaClose"
       />
 
       <Button

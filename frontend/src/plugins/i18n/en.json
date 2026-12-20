@@ -147,6 +147,13 @@
     "change": "Change",
     "backToSignIn": "Back to sign in"
   },
+  "captcha": {
+    "required": "Please complete the security verification",
+    "failed": "Verification failed, please try again",
+    "unavailable": "Verification service is temporarily unavailable, please try again later",
+    "error": "Verification not completed: {message}",
+    "cancelled": "Security verification cancelled"
+  },
   "homePage": {
     "searchKeyWords": "Search Menu"
   },

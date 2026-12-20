@@ -10,6 +10,7 @@
  * - 撤销走 DELETE，后端会先写不可变历史再删除当前授权。
  */
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -289,9 +290,12 @@ onMounted(() => {
     description="为用户分配角色并限定组织范围；撤销会写入不可变历史，可随时回溯。"
   >
     <template #actions>
-      <Button variant="outline" :disabled="listLoading || !selectedUser" @click="refreshSelected">
-        刷新授权
-      </Button>
+      <RefreshButton
+        label="刷新授权"
+        :loading="listLoading"
+        :disabled="!selectedUser"
+        @click="refreshSelected"
+      />
       <Button v-if="canAssign" :disabled="!selectedUser" @click="openAssign">
         <ShieldCheckIcon />
         分配角色

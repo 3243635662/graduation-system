@@ -8,6 +8,7 @@
 import ConfirmDialog from '@/components/confirm-dialog.vue'
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -51,16 +52,7 @@ import type {
   UpdateTopicInput,
 } from '@graduation/shared'
 import { PermissionCode } from '@graduation/shared'
-import {
-  EyeIcon,
-  PencilIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  SendIcon,
-  Undo2Icon,
-  XIcon,
-} from '@lucide/vue'
+import { EyeIcon, PencilIcon, PlusIcon, SearchIcon, SendIcon, Undo2Icon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -285,10 +277,7 @@ function openDetail(row: TopicListItem): void {
 <template>
   <BasicPage title="我的课题" description="管理本人申报的毕业设计课题，跟踪审核进度与版本变更。">
     <template #actions>
-      <Button variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCwIcon :class="refreshing && 'animate-spin'" />
-        刷新
-      </Button>
+      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
       <Button v-permission="PermissionCode.GRADUATION_TOPIC_CREATE" @click="openCreate">
         <PlusIcon />
         新建课题
