@@ -78,6 +78,9 @@ import {
   toYearOrNull,
 } from '@/validators/rbac.schema'
 import {
+  ArrowLeftIcon,
+  Building2Icon,
+  ChevronRightIcon,
   ListChecksIcon,
   MailIcon,
   MoreHorizontalIcon,
@@ -86,7 +89,7 @@ import {
   UploadIcon,
   XIcon,
 } from '@lucide/vue'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
@@ -101,13 +104,214 @@ type StudentFilters = Omit<StudentListQuery, 'page' | 'pageSize'>
 
 const keyword = ref('')
 const statusFilter = ref('ALL')
+const selectedClassId = ref('')
+const classSearch = ref('')
+const selectedDepartmentId = ref('')
+const selectedMajorId = ref('')
+const gradeYearFilter = ref('ALL')
+const organizationPickerScrollPosition = ref(0)
+const classPickerScrollPosition = ref(0)
 /** 后端只提供 unassignedOnly，因此这里只能区分「全部」与「只看未分班」 */
 const assignFilter = ref<'ALL' | 'UNASSIGNED' | 'UNBOUND'>('ALL')
 
-const { classOptions } = useOrganizationOptions()
+const {
+  classOptions,
+  loading: classOptionsLoading,
+  error: classOptionsError,
+  reload: reloadClassOptions,
+} = useOrganizationOptions()
 const { submitting, submit } = useSubmitAction()
+const route = useRoute()
+const router = useRouter()
+
+const selectedClass = computed(
+  () => classOptions.value.find((item) => item.id === selectedClassId.value) ?? null,
+)
+interface ClassScopeOption {
+  id: string
+  name: string
+  type: 'DEPARTMENT' | 'MAJOR'
+  path: string
+  departmentId: string | null
+}
+
+const classScopeOptions = computed(() => {
+  const options = new Map<string, ClassScopeOption>()
+
+  for (const item of classOptions.value) {
+    const department = item.ancestors.find((ancestor) => ancestor.type === 'DEPARTMENT')
+
+    item.ancestors.forEach((ancestor, index) => {
+      if (ancestor.type !== 'DEPARTMENT' && ancestor.type !== 'MAJOR') return
+
+      options.set(ancestor.id, {
+        id: ancestor.id,
+        name: ancestor.name,
+        type: ancestor.type,
+        path: item.ancestors
+          .slice(0, index + 1)
+          .map((pathNode) => pathNode.name)
+          .join(' / '),
+        departmentId: ancestor.type === 'DEPARTMENT' ? ancestor.id : (department?.id ?? null),
+      })
+    })
+  }
+
+  return [...options.values()]
+})
+const departmentOptions = computed(() =>
+  classScopeOptions.value.filter((item) => item.type === 'DEPARTMENT'),
+)
+const majorOptions = computed(() =>
+  classScopeOptions.value.filter(
+    (item) =>
+      item.type === 'MAJOR' &&
+      (!selectedDepartmentId.value || item.departmentId === selectedDepartmentId.value),
+  ),
+)
+const selectedDepartment = computed(
+  () => departmentOptions.value.find((item) => item.id === selectedDepartmentId.value) ?? null,
+)
+const selectedMajor = computed(
+  () => majorOptions.value.find((item) => item.id === selectedMajorId.value) ?? null,
+)
+const needsDepartmentSelection = computed(
+  () => departmentOptions.value.length > 0 && !selectedDepartmentId.value,
+)
+const needsMajorSelection = computed(
+  () =>
+    departmentOptions.value.length === 0 && majorOptions.value.length > 1 && !selectedMajorId.value,
+)
+const classBrowserTitle = computed(() => {
+  if (needsDepartmentSelection.value) return '先选择学院'
+  if (needsMajorSelection.value) return '先选择专业'
+
+  return '按届别筛选班级'
+})
+const classBrowserDescription = computed(() => {
+  if (needsDepartmentSelection.value) return '先进入学院，再按专业和届别缩小班级范围。'
+  if (needsMajorSelection.value) return '先进入授权专业，再按届别筛选班级。'
+
+  return selectedDepartment.value
+    ? `正在查看 ${selectedDepartment.value.name} 下的班级，可继续按专业、届别或班级名筛选。`
+    : '可按届别或班级名称筛选，再进入班级查看学生。'
+})
+const visibleDepartmentOptions = computed(() => {
+  const normalized = classSearch.value.trim().toLocaleLowerCase()
+
+  if (!normalized) return departmentOptions.value
+
+  return departmentOptions.value.filter((item) =>
+    `${item.name} ${item.path}`.toLocaleLowerCase().includes(normalized),
+  )
+})
+const visibleMajorOptions = computed(() => {
+  const normalized = classSearch.value.trim().toLocaleLowerCase()
+
+  if (!normalized) return majorOptions.value
+
+  return majorOptions.value.filter((item) =>
+    `${item.name} ${item.path}`.toLocaleLowerCase().includes(normalized),
+  )
+})
+const classesInScope = computed(() =>
+  classOptions.value.filter((item) => {
+    const departmentMatches =
+      !selectedDepartmentId.value ||
+      item.ancestors.some(
+        (ancestor) => ancestor.type === 'DEPARTMENT' && ancestor.id === selectedDepartmentId.value,
+      )
+    const majorMatches =
+      !selectedMajorId.value ||
+      item.ancestors.some(
+        (ancestor) => ancestor.type === 'MAJOR' && ancestor.id === selectedMajorId.value,
+      )
+
+    return departmentMatches && majorMatches
+  }),
+)
+const cohortOptions = computed(() => {
+  const years = [
+    ...new Set(
+      classesInScope.value.flatMap((item) => (item.gradeYear === null ? [] : [item.gradeYear])),
+    ),
+  ]
+
+  // oxlint-disable-next-line unicorn/no-array-sort -- Vue's configured lib target lacks ES2023 toSorted.
+  return years.sort((left, right) => right - left)
+})
+const visibleClassOptions = computed(() => {
+  const normalized = classSearch.value.trim().toLocaleLowerCase()
+
+  return classesInScope.value.filter((item) => {
+    const matchesYear =
+      gradeYearFilter.value === 'ALL' ||
+      (gradeYearFilter.value === 'UNSET'
+        ? item.gradeYear === null
+        : String(item.gradeYear) === gradeYearFilter.value)
+
+    return (
+      matchesYear &&
+      (!normalized || `${item.name} ${item.path}`.toLocaleLowerCase().includes(normalized))
+    )
+  })
+})
+
+function classCountInScope(scopeId: string): number {
+  return classOptions.value.filter((item) =>
+    item.ancestors.some((ancestor) => ancestor.id === scopeId),
+  ).length
+}
+
+function scrollToPosition(top: number): void {
+  const scrollingElement = document.scrollingElement
+
+  if (scrollingElement) scrollingElement.scrollTop = top
+  else window.scrollTo(0, top)
+}
+
+async function selectDepartment(departmentId: string): Promise<void> {
+  organizationPickerScrollPosition.value = window.scrollY
+  selectedDepartmentId.value = departmentId
+  selectedMajorId.value = ''
+  gradeYearFilter.value = 'ALL'
+  classSearch.value = ''
+  await nextTick()
+  scrollToPosition(0)
+}
+
+function filterByMajor(majorId: string): void {
+  selectedMajorId.value = majorId === 'ALL' ? '' : majorId
+  gradeYearFilter.value = 'ALL'
+  classSearch.value = ''
+}
+
+async function selectMajor(majorId: string): Promise<void> {
+  organizationPickerScrollPosition.value = window.scrollY
+  filterByMajor(majorId)
+  await nextTick()
+  scrollToPosition(0)
+}
+
+async function returnToOrganizations(): Promise<void> {
+  selectedDepartmentId.value = ''
+  selectedMajorId.value = ''
+  gradeYearFilter.value = 'ALL'
+  classSearch.value = ''
+  await nextTick()
+  scrollToPosition(organizationPickerScrollPosition.value)
+}
+
+async function returnToMajorPicker(): Promise<void> {
+  selectedMajorId.value = ''
+  gradeYearFilter.value = 'ALL'
+  classSearch.value = ''
+  await nextTick()
+  scrollToPosition(organizationPickerScrollPosition.value)
+}
 
 const filters = (): StudentFilters => ({
+  classId: selectedClassId.value || undefined,
   keyword: keyword.value.trim() || undefined,
   enrollmentStatus:
     statusFilter.value === 'ALL' ? undefined : (statusFilter.value as EnrollmentStatus),
@@ -131,7 +335,68 @@ const {
 } = useListQuery<StudentProfileItem, StudentFilters>({
   fetcher: (params) => studentsApi.listStudents(params),
   filters,
+  immediate: false,
 })
+
+watch(
+  [() => route.query.classId, classOptionsLoading, classOptions],
+  ([routeClassId, optionsLoading, options]) => {
+    const id = typeof routeClassId === 'string' ? routeClassId : ''
+
+    if (!id) {
+      selectedClassId.value = ''
+      return
+    }
+
+    if (optionsLoading) return
+
+    if (options.some((item) => item.id === id)) {
+      if (selectedClassId.value !== id) {
+        selectedClassId.value = id
+        void search()
+      }
+
+      return
+    }
+
+    selectedClassId.value = ''
+    const nextQuery = { ...route.query }
+    delete nextQuery.classId
+    void router.replace({ query: nextQuery })
+  },
+  { immediate: true },
+)
+
+async function selectClass(classId: string): Promise<void> {
+  if (!classOptions.value.some((item) => item.id === classId)) return
+
+  classPickerScrollPosition.value = window.scrollY
+  selectedClassId.value = classId
+  keyword.value = ''
+  statusFilter.value = 'ALL'
+  assignFilter.value = 'ALL'
+  clearSelection()
+  selectionMode.value = false
+  await router.replace({ query: { ...route.query, classId } })
+  await nextTick()
+  scrollToPosition(0)
+  void search()
+}
+
+async function returnToClasses(): Promise<void> {
+  selectedClassId.value = ''
+  clearSelection()
+  selectionMode.value = false
+  const nextQuery = { ...route.query }
+  delete nextQuery.classId
+  await router.replace({ query: nextQuery })
+  await nextTick()
+  scrollToPosition(classPickerScrollPosition.value)
+}
+
+function reloadSelectedClass(): void {
+  if (selectedClassId.value) void reload()
+}
 
 const columns: DataTableColumn[] = [
   { key: 'studentNo', title: '学号', width: '15%' },
@@ -259,7 +524,7 @@ function openCreate(): void {
     name: '',
     email: '',
     bindingCode: '',
-    classId: '',
+    classId: selectedClassId.value,
     enrollmentYear: '',
   }
   createOpen.value = true
@@ -311,7 +576,7 @@ async function submitCreate(): Promise<void> {
     classId: '',
     enrollmentYear: '',
   }
-  void reload()
+  reloadSelectedClass()
   showBindingCode(result)
 }
 
@@ -321,7 +586,7 @@ async function handleResetBindingCode(row: StudentProfileItem): Promise<void> {
     const result = await studentsApi.resetStudentBindingCode(row.id)
 
     toast.success('绑定码已重置')
-    void reload()
+    reloadSelectedClass()
     showBindingCode(result)
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '重置失败')
@@ -332,8 +597,6 @@ async function handleResetBindingCode(row: StudentProfileItem): Promise<void> {
 // 花名册页面级导入（?view=import）
 // ——————————————————————————————————————————————
 
-const route = useRoute()
-const router = useRouter()
 const isImportView = computed(() => route.query.view === 'import')
 
 function openImportView(): void {
@@ -357,6 +620,7 @@ function sendImportedActivations(): void {
 
 type ActivationTarget =
   | { mode: 'all' }
+  | { mode: 'class'; classId: string; className: string }
   | { mode: 'selected'; profileIds: string[] }
   | { mode: 'single'; profileId: string; studentNo: string; email: string | null }
 
@@ -382,6 +646,10 @@ const activationDescription = computed(() => {
     return `将向 ${target.studentNo}（${target.email ?? '未填写邮箱'}）发送新的激活码；此前已发送过的账号会重新生成并覆盖原激活码。`
   }
 
+  if (target.mode === 'class') {
+    return `将向「${target.className}」班级内全部未激活学生发送激活码；此前已发送过的账号会重新生成并覆盖原激活码。`
+  }
+
   if (target.mode === 'selected') {
     return `将向已选中的 ${target.profileIds.length} 个未激活学生发送激活码；此前已发送过的账号会重新生成并覆盖原激活码。`
   }
@@ -394,7 +662,13 @@ const activationSendLabel = computed(() =>
 )
 
 function openActivationDialog(): void {
-  activationTarget.value = { mode: 'all' }
+  activationTarget.value = selectedClass.value
+    ? {
+        mode: 'class',
+        classId: selectedClass.value.id,
+        className: selectedClass.value.name,
+      }
+    : { mode: 'all' }
   activationResult.value = null
   activationOpen.value = true
 }
@@ -429,7 +703,11 @@ async function handleSendActivations(): Promise<void> {
       target.mode === 'single'
         ? await studentsApi.sendStudentActivation(target.profileId)
         : await studentsApi.sendStudentActivations(
-            target.mode === 'selected' ? { profileIds: target.profileIds } : {},
+            target.mode === 'selected'
+              ? { profileIds: target.profileIds }
+              : target.mode === 'class'
+                ? { classIds: [target.classId] }
+                : {},
           )
 
     activationResult.value = result
@@ -446,7 +724,7 @@ async function handleSendActivations(): Promise<void> {
       selectedKeys.value = selectedKeys.value.filter((id) => id !== target.profileId)
     }
 
-    void reload()
+    reloadSelectedClass()
   } catch (error) {
     activationDialog.value?.markFailed()
     toast.error(error instanceof Error ? error.message : '发送失败')
@@ -472,7 +750,7 @@ async function submitEmail(): Promise<void> {
     await studentsApi.correctStudentEmail(emailTarget.value.id, emailValue.value)
     toast.success('档案邮箱已修正，请重新发送激活码')
     emailOpen.value = false
-    void reload()
+    reloadSelectedClass()
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '修改失败')
   }
@@ -527,7 +805,7 @@ async function submitEdit(): Promise<void> {
       success: '学生档案已更新',
       onSuccess: () => {
         editOpen.value = false
-        void reload()
+        reloadSelectedClass()
       },
     },
   )
@@ -575,7 +853,7 @@ async function submitTransfer(): Promise<void> {
       success: target.classId ? '转班成功' : '分班成功',
       onSuccess: () => {
         transferOpen.value = false
-        void reload()
+        reloadSelectedClass()
       },
     },
   )
@@ -608,7 +886,7 @@ async function submitStatus(): Promise<void> {
     success: '学籍状态已更新',
     onSuccess: () => {
       statusOpen.value = false
-      void reload()
+      reloadSelectedClass()
     },
   })
 }
@@ -619,7 +897,7 @@ async function submitStatus(): Promise<void> {
     v-if="isImportView"
     type="STUDENT_ROSTER"
     @back="exitImportView"
-    @completed="reload"
+    @completed="reloadSelectedClass"
   >
     <template #result-actions>
       <Button variant="secondary" @click="sendImportedActivations">
@@ -635,8 +913,14 @@ async function submitStatus(): Promise<void> {
     description="维护学生学号、班级归属与学籍状态，分班与转班均保留历史。"
   >
     <template #actions>
-      <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
+      <RefreshButton
+        v-if="selectedClass"
+        :disabled="loading"
+        :loading="refreshing"
+        @click="refresh"
+      />
       <Button
+        v-if="selectedClass"
         :variant="selectionMode ? 'secondary' : 'outline'"
         :disabled="loading"
         :aria-pressed="selectionMode"
@@ -658,11 +942,15 @@ async function submitStatus(): Promise<void> {
               <UploadIcon data-icon="inline-start" />
               导入花名册
             </DropdownMenuItem>
-            <DropdownMenuItem :disabled="loading" @click="openActivationDialog">
+            <DropdownMenuItem
+              v-if="selectedClass"
+              :disabled="loading"
+              @click="openActivationDialog"
+            >
               <MailIcon data-icon="inline-start" />
               批量发送激活码
             </DropdownMenuItem>
-            <DropdownMenuItem :disabled="loading" @click="openCreate">
+            <DropdownMenuItem v-if="selectedClass" :disabled="loading" @click="openCreate">
               <PlusIcon data-icon="inline-start" />
               新建学生档案
             </DropdownMenuItem>
@@ -671,7 +959,245 @@ async function submitStatus(): Promise<void> {
       </DropdownMenu>
     </template>
 
-    <div class="flex flex-col gap-4">
+    <section v-if="!selectedClass" class="space-y-4" aria-labelledby="class-browser-title">
+      <header
+        class="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-end sm:justify-between"
+      >
+        <div>
+          <h2 id="class-browser-title" class="text-base font-semibold tracking-tight">
+            {{ classBrowserTitle }}
+          </h2>
+          <p class="mt-1 text-sm text-muted-foreground">{{ classBrowserDescription }}</p>
+        </div>
+        <div class="relative w-full sm:max-w-xs">
+          <SearchIcon
+            class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            v-model="classSearch"
+            class="pl-9"
+            :placeholder="
+              needsDepartmentSelection ? '搜索学院' : needsMajorSelection ? '搜索专业' : '搜索班级'
+            "
+            :aria-label="
+              needsDepartmentSelection ? '搜索学院' : needsMajorSelection ? '搜索专业' : '搜索班级'
+            "
+          />
+        </div>
+      </header>
+
+      <div
+        v-if="classOptionsLoading"
+        class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+        aria-busy="true"
+      >
+        <div v-for="index in 6" :key="index" class="rounded-xl border bg-card p-4">
+          <Skeleton class="size-9 rounded-lg" />
+          <Skeleton class="mt-4 h-4 w-32" />
+          <Skeleton class="mt-2 h-3 w-full" />
+          <Skeleton class="mt-5 h-3 w-20" />
+        </div>
+      </div>
+
+      <div
+        v-else-if="classOptionsError"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-sm text-destructive"
+        role="alert"
+      >
+        <span>加载授权班级失败：{{ classOptionsError }}</span>
+        <Button variant="outline" size="sm" @click="reloadClassOptions">重试</Button>
+      </div>
+
+      <div
+        v-else-if="classOptions.length === 0"
+        class="rounded-xl border border-dashed bg-muted/20 px-5 py-12 text-center"
+      >
+        <Building2Icon class="mx-auto size-8 text-muted-foreground/60" />
+        <p class="mt-3 text-sm font-medium">当前授权范围内没有可管理的班级</p>
+        <p class="mt-1 text-xs text-muted-foreground">请联系上级管理员检查组织范围与班级状态。</p>
+      </div>
+
+      <div v-else-if="needsDepartmentSelection" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <button
+          v-for="item in visibleDepartmentOptions"
+          :key="item.id"
+          type="button"
+          class="group flex min-h-32 w-full items-start gap-3 rounded-xl border bg-card p-4 text-left shadow-sm transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          @click="selectDepartment(item.id)"
+        >
+          <span
+            class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary"
+          >
+            <Building2Icon class="size-5" />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-semibold">{{ item.name }}</span>
+            <span class="mt-1.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
+              {{ item.path }}
+            </span>
+            <span class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary">
+              {{ classCountInScope(item.id) }} 个班级
+              <ChevronRightIcon class="size-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </span>
+        </button>
+        <div
+          v-if="visibleDepartmentOptions.length === 0"
+          class="col-span-full rounded-xl border border-dashed px-5 py-12 text-center text-sm text-muted-foreground"
+        >
+          没有匹配的学院，请调整搜索内容。
+        </div>
+      </div>
+
+      <div v-else-if="needsMajorSelection" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <button
+          v-for="item in visibleMajorOptions"
+          :key="item.id"
+          type="button"
+          class="group flex min-h-32 w-full items-start gap-3 rounded-xl border bg-card p-4 text-left shadow-sm transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          @click="selectMajor(item.id)"
+        >
+          <span
+            class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary"
+          >
+            <Building2Icon class="size-5" />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-semibold">{{ item.name }}</span>
+            <span class="mt-1.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
+              {{ item.path }}
+            </span>
+            <span class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary">
+              {{ classCountInScope(item.id) }} 个班级
+              <ChevronRightIcon class="size-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </span>
+        </button>
+        <div
+          v-if="visibleMajorOptions.length === 0"
+          class="col-span-full rounded-xl border border-dashed px-5 py-12 text-center text-sm text-muted-foreground"
+        >
+          没有匹配的专业，请调整搜索内容。
+        </div>
+      </div>
+
+      <div v-else class="space-y-4">
+        <div class="flex flex-col gap-2 rounded-xl border bg-card p-3 sm:flex-row sm:items-center">
+          <Button
+            v-if="selectedDepartment || (majorOptions.length > 1 && selectedMajor)"
+            variant="ghost"
+            size="sm"
+            class="justify-start"
+            @click="selectedDepartment ? returnToOrganizations() : returnToMajorPicker()"
+          >
+            <ArrowLeftIcon data-icon="inline-start" />
+            {{ selectedDepartment ? '选择其他学院' : '选择其他专业' }}
+          </Button>
+          <div v-if="selectedDepartment" class="min-w-0 sm:mr-auto">
+            <p class="truncate text-sm font-medium">{{ selectedDepartment.name }}</p>
+            <p class="truncate text-xs text-muted-foreground">{{ selectedDepartment.path }}</p>
+          </div>
+          <Select
+            v-if="selectedDepartment && majorOptions.length > 1"
+            :model-value="selectedMajorId || 'ALL'"
+            @update:model-value="filterByMajor(String($event ?? 'ALL'))"
+          >
+            <SelectTrigger class="w-full sm:w-[200px]" aria-label="按专业筛选">
+              <SelectValue placeholder="全部专业" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">全部专业</SelectItem>
+              <SelectItem v-for="major in majorOptions" :key="major.id" :value="major.id">
+                {{ major.name }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <Select
+            v-if="
+              cohortOptions.length > 0 || classesInScope.some((item) => item.gradeYear === null)
+            "
+            v-model="gradeYearFilter"
+          >
+            <SelectTrigger class="w-full sm:w-[160px]" aria-label="按届别筛选">
+              <SelectValue placeholder="全部届别" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">全部届别</SelectItem>
+              <SelectItem v-for="year in cohortOptions" :key="year" :value="String(year)">
+                {{ year }} 届
+              </SelectItem>
+              <SelectItem
+                v-if="classesInScope.some((item) => item.gradeYear === null)"
+                value="UNSET"
+              >
+                未设置届别
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <Badge variant="secondary" class="justify-center font-normal sm:ml-1">
+            {{ visibleClassOptions.length }} 个班级
+          </Badge>
+        </div>
+
+        <div
+          v-if="visibleClassOptions.length === 0"
+          class="rounded-xl border border-dashed px-5 py-12 text-center text-sm text-muted-foreground"
+        >
+          没有匹配的班级，请调整届别或搜索内容。
+        </div>
+
+        <div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <button
+            v-for="item in visibleClassOptions"
+            :key="item.id"
+            type="button"
+            class="group flex min-h-32 w-full items-start gap-3 rounded-xl border bg-card p-4 text-left shadow-sm transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @click="selectClass(item.id)"
+          >
+            <span
+              class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary"
+            >
+              <Building2Icon class="size-5" />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-semibold">{{ item.name }}</span>
+              <span class="mt-1.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
+                {{ item.path }}
+              </span>
+              <span class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary">
+                查看本班学生
+                <ChevronRightIcon
+                  class="size-3.5 transition-transform group-hover:translate-x-0.5"
+                />
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <div v-else class="flex flex-col gap-4">
+      <div
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/25 px-4 py-3"
+      >
+        <div class="flex min-w-0 items-center gap-3">
+          <span
+            class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary"
+          >
+            <Building2Icon class="size-4.5" />
+          </span>
+          <div class="min-w-0">
+            <p class="truncate text-sm font-semibold">{{ selectedClass?.name }}</p>
+            <p class="truncate text-xs text-muted-foreground">{{ selectedClass?.path }}</p>
+          </div>
+          <Badge variant="secondary" class="ml-1 shrink-0 font-normal">{{ total }} 条记录</Badge>
+        </div>
+        <Button variant="ghost" size="sm" @click="returnToClasses">
+          <ArrowLeftIcon data-icon="inline-start" />
+          切换班级
+        </Button>
+      </div>
+
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div class="relative flex-1 sm:max-w-xs">
           <SearchIcon
@@ -717,7 +1243,7 @@ async function submitStatus(): Promise<void> {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">全部状态</SelectItem>
-            <SelectItem value="UNASSIGNED">只看未分班</SelectItem>
+            <SelectItem v-if="!selectedClass" value="UNASSIGNED">只看未分班</SelectItem>
             <SelectItem value="UNBOUND">只看未绑定账号</SelectItem>
           </SelectContent>
         </Select>

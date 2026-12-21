@@ -18,19 +18,6 @@ export const emailSchema = z
   .pipe(z.email('邮箱格式不正确'))
 
 /**
- * 真实姓名。
- *
- * 毕设系统统一使用真名，不使用昵称或显示名：
- * 允许中文、英文、间隔号与空格，2-50 个字符。
- */
-export const realNameSchema = z
-  .string()
-  .trim()
-  .min(2, '真实姓名至少 2 个字符')
-  .max(50, '真实姓名最多 50 个字符')
-  .regex(/^[\u4e00-\u9fa5A-Za-z·\s]+$/, '真实姓名只能包含中文、英文字母、间隔号或空格')
-
-/**
  * 学生注册 Schema
  *
  * 密码不做 trim，避免改变用户实际密码。
@@ -39,17 +26,16 @@ export const realNameSchema = z
  */
 export const registerSchema = z
   .object({
-    realName: realNameSchema,
     email: emailSchema,
     emailCode: z.string().trim().regex(EMAIL_CODE_PATTERN, '邮箱验证码必须是 6 位数字'),
     password: z.string().min(8, '密码至少 8 位').max(128, '密码最多 128 位'),
     confirmPassword: z.string().min(1, '请再次输入密码'),
     /**
-     * 学校花名册绑定信息。两者必须同时提供：
-     * 只有学号和姓名不足以证明身份，必须携带一次性绑定码。
+     * 学校花名册绑定信息。注册必须用学号和激活码证明身份；
+     * 用户姓名由后端从匹配的花名册记录中读取。
      */
-    studentNo: z.string().trim().min(1).max(32).optional(),
-    bindingCode: z.string().trim().min(6).max(64).optional(),
+    studentNo: z.string().trim().min(1).max(32),
+    bindingCode: z.string().trim().min(6).max(64),
     /** 行为验证码一次性票据 */
     hvTicket: hvTicketSchema,
   })
@@ -59,14 +45,6 @@ export const registerSchema = z
         code: 'custom',
         path: ['confirmPassword'],
         message: '两次输入的密码不一致',
-      })
-    }
-
-    if ((data.studentNo === undefined) !== (data.bindingCode === undefined)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['bindingCode'],
-        message: '学号与绑定码必须同时提供',
       })
     }
   })

@@ -291,39 +291,25 @@ export class AuthService {
     }
 
     // 绑定码先做只读校验，避免校验失败却白白消耗邮箱验证码
-    const bindingCodeHash = input.bindingCode ? hashBindingCode(input.bindingCode) : null
+    if (!input.studentNo || !input.bindingCode) {
+      throw new BadRequestException('注册必须提供学号和激活码')
+    }
 
-    if (input.studentNo && bindingCodeHash) {
-      const candidate = await this.prisma.studentProfile.findFirst({
-        where: {
-          studentNo: input.studentNo.trim(),
-          bindingCodeHash,
-          userId: null,
-          name: input.realName.trim(),
-          // 注册邮箱必须与花名册登记邮箱完全一致
-          email: input.email.trim().toLowerCase(),
-        },
-        select: { id: true },
-      })
+    const bindingCodeHash = hashBindingCode(input.bindingCode)
 
-      if (!candidate) {
-        throw new BadRequestException('学号、姓名、邮箱或激活码校验失败')
-      }
-    } else {
-      // 邮箱白名单：只有花名册登记过的邮箱才允许注册，且必须走学号 + 激活码流程
-      const roster = await this.prisma.studentProfile.findFirst({
-        where: {
-          email: input.email.trim().toLowerCase(),
-          userId: null,
-        },
-        select: { studentNo: true },
-      })
+    const rosterCandidate = await this.prisma.studentProfile.findFirst({
+      where: {
+        studentNo: input.studentNo.trim(),
+        bindingCodeHash,
+        userId: null,
+        // 注册邮箱必须与花名册登记邮箱完全一致
+        email: input.email.trim().toLowerCase(),
+      },
+      select: { id: true, name: true },
+    })
 
-      if (!roster) {
-        throw new BadRequestException('该邮箱未在学生花名册中登记，无法注册学生账号')
-      }
-
-      throw new BadRequestException('该邮箱已登记在花名册中，请使用学号与激活码注册')
+    if (!rosterCandidate) {
+      throw new BadRequestException('学号、邮箱或激活码校验失败')
     }
 
     // 原子校验并消费验证码；Redis 不可用时抛出 503，绝不降级放行
@@ -360,7 +346,8 @@ export class AuthService {
         data: {
           email: input.email,
           passwordHash,
-          realName: input.realName,
+          // 姓名以激活码验证通过的花名册记录为准，不接受客户端提供的姓名。
+          realName: rosterCandidate.name,
           emailVerifiedAt: new Date(),
           status: 'ACTIVE',
         },
@@ -383,21 +370,20 @@ export class AuthService {
       })
 
       // 绑定一次性码关联花名册档案；条件写入天然防并发重复绑定
-      if (input.studentNo && bindingCodeHash) {
-        const bound = await tx.studentProfile.updateMany({
-          where: {
-            studentNo: input.studentNo.trim(),
-            name: input.realName.trim(),
-            email: input.email.trim().toLowerCase(),
-            bindingCodeHash,
-            userId: null,
-          },
-          data: { userId: user.id, bindingCodeHash: null, boundAt: new Date() },
-        })
+      const bound = await tx.studentProfile.updateMany({
+        where: {
+          id: rosterCandidate.id,
+          studentNo: input.studentNo.trim(),
+          name: rosterCandidate.name,
+          email: input.email.trim().toLowerCase(),
+          bindingCodeHash,
+          userId: null,
+        },
+        data: { userId: user.id, bindingCodeHash: null, boundAt: new Date() },
+      })
 
-        if (bound.count !== 1) {
-          throw new BadRequestException('身份绑定码不正确或已被使用')
-        }
+      if (bound.count !== 1) {
+        throw new BadRequestException('身份绑定码不正确或已被使用')
       }
 
       const session = await tx.authSession.create({

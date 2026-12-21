@@ -14,7 +14,16 @@ const router = createRouter({
   history: createWebHistory(),
   routes: setupLayouts(routes),
 
-  scrollBehavior() {
+  scrollBehavior(to, from) {
+    // 学生班级筛选只切换当前页内容；位置由学生档案页单独保存/恢复。
+    if (
+      to.path === '/students' &&
+      from.path === '/students' &&
+      to.query.classId !== from.query.classId
+    ) {
+      return false
+    }
+
     return { left: 0, top: 0, behavior: 'smooth' }
   },
 })

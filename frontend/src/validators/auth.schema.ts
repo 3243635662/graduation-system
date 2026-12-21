@@ -53,7 +53,7 @@ export type LoginFormValues = z.infer<typeof loginSchema>
  * 真实姓名
  *
  * 毕设系统统一使用真名，不使用昵称或显示名：
- * 允许中文、英文字母、间隔号与空格，2-50 个字符（与后端 realNameSchema 对齐）。
+ * 允许中文、英文字母、间隔号与空格，2-50 个字符（与后端用户资料校验对齐）。
  */
 const realNameSchema = z
   .string()
@@ -74,8 +74,7 @@ const confirmPasswordSchema = z.string().min(1, 'validation.confirmPasswordRequi
 /**
  * 花名册绑定字段（选填）。
  *
- * 学号与绑定码必须同时提供：只填学号不足以证明身份，
- * 服务端会再校验一次性绑定码，不能靠姓名匹配代替。
+ * 注册必须同时提供学号与激活码；姓名由服务端从花名册记录中读取。
  */
 const studentNoSchema = z
   .string()
@@ -87,16 +86,18 @@ const bindingCodeSchema = z
   .trim()
   .regex(/^[A-Za-z0-9_-]{0,64}$/, 'validation.bindingCodeFormat')
 
+const requiredStudentNoSchema = studentNoSchema.min(1, 'validation.required')
+const requiredBindingCodeSchema = bindingCodeSchema.min(6, 'validation.required')
+
 /** 注册整表校验：提交时统一校验，并处理跨字段规则 */
 export const registerSchema = z
   .object({
-    realName: realNameSchema,
     email: emailSchema,
     emailCode: emailCodeSchema,
     password: registerPasswordSchema,
     confirmPassword: confirmPasswordSchema,
-    studentNo: studentNoSchema,
-    bindingCode: bindingCodeSchema,
+    studentNo: requiredStudentNoSchema,
+    bindingCode: requiredBindingCodeSchema,
   })
   .superRefine((data, ctx) => {
     if (data.password !== data.confirmPassword) {
@@ -106,28 +107,16 @@ export const registerSchema = z
         message: 'validation.passwordMismatch',
       })
     }
-
-    const hasStudentNo = Boolean(data.studentNo)
-    const hasBindingCode = Boolean(data.bindingCode)
-
-    if (hasStudentNo !== hasBindingCode) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['bindingCode'],
-        message: 'validation.bindingCodeRequiredWithStudentNo',
-      })
-    }
   })
 
 /** 注册表单的字段级规则（配合 `lazyValidate` 使用） */
 export const registerFieldSchemas = {
-  realName: realNameSchema,
   email: emailSchema,
   emailCode: emailCodeSchema,
   password: registerPasswordSchema,
   confirmPassword: confirmPasswordSchema,
-  studentNo: studentNoSchema,
-  bindingCode: bindingCodeSchema,
+  studentNo: requiredStudentNoSchema,
+  bindingCode: requiredBindingCodeSchema,
 } as const
 
 export type RegisterFormValues = z.infer<typeof registerSchema>

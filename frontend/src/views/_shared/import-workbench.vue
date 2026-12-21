@@ -622,7 +622,7 @@ function formatFileSize(bytes: number): string {
       </Button>
     </template>
 
-    <div class="flex flex-col gap-6">
+    <div v-auto-animate="{ duration: 220, easing: 'ease-in-out' }" class="flex flex-col gap-6">
       <!-- 步骤条 -->
       <Card>
         <CardContent class="py-5">
@@ -1194,7 +1194,11 @@ function formatFileSize(bytes: number): string {
                   >
                 </EmptyHeader>
               </Empty>
-              <ul v-else class="flex flex-col gap-2">
+              <ul
+                v-else
+                v-auto-animate="{ duration: 180, easing: 'ease-out' }"
+                class="flex flex-col gap-2"
+              >
                 <li
                   v-for="row in invalidRows"
                   :key="row.id"

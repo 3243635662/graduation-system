@@ -6,7 +6,6 @@ import { useRegisterSteps } from '../use-register-steps'
 
 function values(overrides: Partial<RegisterFormValues> = {}): RegisterFormValues {
   return {
-    realName: '',
     email: '',
     emailCode: '',
     password: '',
@@ -41,7 +40,7 @@ describe('useRegisterSteps', () => {
     expect(steps.step.value).toBe(1)
   })
 
-  it('密码不一致时不能进入资料步骤', () => {
+  it('密码不一致时不能提交第二步', () => {
     const steps = useRegisterSteps(
       ref(
         values({
@@ -49,6 +48,8 @@ describe('useRegisterSteps', () => {
           emailCode: '123456',
           password: 'password123',
           confirmPassword: 'different123',
+          studentNo: '20240001',
+          bindingCode: 'BIND-CODE-001',
         }),
       ),
     )
@@ -58,7 +59,7 @@ describe('useRegisterSteps', () => {
     expect(steps.step.value).toBe(1)
   })
 
-  it('姓名必填，学籍字段可同时留空', () => {
+  it('密码和花名册信息完整时可以完成第二步', () => {
     const steps = useRegisterSteps(
       ref(
         values({
@@ -66,30 +67,28 @@ describe('useRegisterSteps', () => {
           emailCode: '123456',
           password: 'password123',
           confirmPassword: 'password123',
-          realName: '张三',
+          studentNo: '20240001',
+          bindingCode: 'BIND-CODE-001',
         }),
       ),
     )
     steps.next()
-    steps.next()
 
-    expect(steps.step.value).toBe(2)
+    expect(steps.step.value).toBe(1)
     expect(steps.next()).toBe(true)
   })
 
-  it('学号与激活码必须成对填写', () => {
+  it('学号和激活码都是必填字段', () => {
     const current = values({
       email: 'student@example.com',
       emailCode: '123456',
       password: 'password123',
       confirmPassword: 'password123',
-      realName: '张三',
       studentNo: '20240001',
     })
     const state = ref(current)
     const steps = useRegisterSteps(state)
 
-    steps.next()
     steps.next()
     expect(steps.next()).toBe(false)
 

@@ -225,8 +225,9 @@ onMounted(() => {
                 />
               </div>
               <FieldError
+                smooth
                 :errors="translateErrors(state.meta.errors)"
-                class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                class="text-[11px] leading-tight"
               />
             </Field>
           </template>
@@ -272,8 +273,9 @@ onMounted(() => {
                 </button>
               </div>
               <FieldError
+                smooth
                 :errors="translateErrors(state.meta.errors)"
-                class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                class="text-[11px] leading-tight"
               />
             </Field>
           </template>
@@ -301,12 +303,21 @@ onMounted(() => {
       </div>
 
       <!-- 错误提示 -->
-      <div
-        v-if="submitError"
-        class="animate-auth-feedback p-2.5 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs motion-reduce:animate-none"
+      <Transition
+        enter-active-class="transition-[max-height,opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+        enter-from-class="max-h-0 -translate-y-1 opacity-0"
+        enter-to-class="max-h-24 translate-y-0 opacity-100"
+        leave-active-class="transition-[max-height,opacity,transform] duration-150 ease-in motion-reduce:transition-none"
+        leave-from-class="max-h-24 translate-y-0 opacity-100"
+        leave-to-class="max-h-0 -translate-y-1 opacity-0"
       >
-        {{ submitError }}
-      </div>
+        <div
+          v-if="submitError"
+          class="overflow-hidden rounded-xl border border-destructive/20 bg-destructive/10 p-2.5 text-xs text-destructive"
+        >
+          {{ submitError }}
+        </div>
+      </Transition>
 
       <!-- 渐变提交按钮 -->
       <Button

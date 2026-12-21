@@ -35,6 +35,7 @@ const registerFeatures = computed(() => [
     :hero-highlight="$t('authShell.signUp.hero.highlight')"
     :hero-tagline="$t('authShell.signUp.hero.tagline')"
     :features="registerFeatures"
+    lock-content
   >
     <RegisterForm />
   </AuthShell>

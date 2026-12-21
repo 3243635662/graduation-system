@@ -10,6 +10,7 @@
  * 让注册/换绑等「发码后输入验证码」的场景也复用全部动效。
  */
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
 
 /**
@@ -42,6 +43,10 @@ const props = withDefaults(
     cooldown?: number
     /** 是否正在发送（父级请求进行中） */
     sending?: boolean
+    /** 等待父级确认邮件请求成功后再切换成功态 */
+    awaitConfirmation?: boolean
+    /** 加载按钮文案 */
+    sendingLabel?: string
     /** 紧凑模式：嵌入表单，高度自适应、无定宽 */
     compact?: boolean
     /** 成功态是否展示信封动画 */
@@ -62,6 +67,8 @@ const props = withDefaults(
     changeLabel: '修改',
     cooldown: 20,
     sending: false,
+    awaitConfirmation: false,
+    sendingLabel: '发送中…',
     compact: false,
     showEnvelope: true,
     showResend: true,
@@ -92,6 +99,7 @@ const planeEl = ref<HTMLElement | null>(null)
 let cooldownTimer: ReturnType<typeof setInterval> | null = null
 let stateTimer: ReturnType<typeof setTimeout> | null = null
 let shakeTimer: ReturnType<typeof setTimeout> | null = null
+let pendingSubmitter: HTMLElement | null = null
 
 const prefersReduced = computed(
   () =>
@@ -175,7 +183,15 @@ function handleSend(event?: Event): void {
 
   const value = email.value.trim()
   const submitter = (event as SubmitEvent | undefined)?.submitter
-  flyPlane(submitter instanceof HTMLElement ? submitter : null)
+  pendingSubmitter = submitter instanceof HTMLElement ? submitter : null
+
+  if (props.awaitConfirmation) {
+    emit('send', value)
+    return
+  }
+
+  flyPlane(pendingSubmitter)
+  pendingSubmitter = null
 
   stateTimer = setTimeout(
     () => {
@@ -205,15 +221,31 @@ function markInvalid(): void {
 
 /** 发信请求失败时由父级调用：撤销成功态并标红 */
 function markFailed(): void {
+  pendingSubmitter = null
   markInvalid()
+}
+
+/** 父级确认邮件请求成功后调用，成功动画与倒计时从此时开始 */
+function markSent(): void {
+  clearTimers()
+  flyPlane(pendingSubmitter)
+  pendingSubmitter = null
+  sent.value = true
+  invalid.value = false
+  startCooldown()
+  emit('sent')
 }
 
 function handleResend(event: Event): void {
   if (!ready.value || props.sending) return
   const source = event.target instanceof HTMLElement ? event.target.closest('button') : null
-  flyPlane(source)
+  pendingSubmitter = source
   emit('resend', email.value.trim())
-  startCooldown()
+  if (!props.awaitConfirmation) {
+    flyPlane(source)
+    pendingSubmitter = null
+    startCooldown()
+  }
 }
 
 function handleChange(): void {
@@ -233,7 +265,7 @@ function onInput(value: string | number): void {
 
 onBeforeUnmount(clearTimers)
 
-defineExpose({ markInvalid, markFailed })
+defineExpose({ markInvalid, markFailed, markSent })
 </script>
 
 <template>
@@ -273,7 +305,7 @@ defineExpose({ markInvalid, markFailed })
           />
           <div
             v-else
-            class="relative h-[52px] rounded-xl bg-background shadow-[inset_0_0_0_1px_var(--border)] transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_var(--primary),0_0_0_4px_var(--primary/12%)]"
+            class="relative h-[52px] rounded-xl bg-background shadow-[inset_0_0_0_1px_var(--border)] transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_var(--primary)] focus-within:ring-4 focus-within:ring-primary/12"
             :class="invalid ? 'shadow-[inset_0_0_0_1px_var(--destructive)]' : ''"
           >
             <label
@@ -290,7 +322,7 @@ defineExpose({ markInvalid, markFailed })
               type="email"
               autocomplete="email"
               spellcheck="false"
-              :readonly="emailReadonly"
+              :readonly="emailReadonly || sending"
               :class="hideLabel ? 'px-[15px] py-0' : 'px-[15px] pb-1.5 pt-[21px]'"
               class="absolute inset-0 h-full w-full rounded-xl border-0 bg-transparent text-sm text-foreground outline-none"
               :aria-invalid="invalid"
@@ -302,7 +334,11 @@ defineExpose({ markInvalid, markFailed })
             class="h-12 rounded-[14px] text-sm font-semibold transition-transform hover:-translate-y-px active:scale-[.97,.93]"
             :disabled="sending"
           >
-            {{ submitLabel }}
+            <template v-if="sending">
+              <Spinner class="size-4" />
+              {{ sendingLabel }}
+            </template>
+            <template v-else>{{ submitLabel }}</template>
           </Button>
         </form>
 
@@ -349,7 +385,7 @@ defineExpose({ markInvalid, markFailed })
             ]"
             class="font-semibold"
           >
-            {{ successTitle }}
+            {{ sending ? sendingLabel : successTitle }}
           </p>
           <div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
             <span class="max-w-[180px] truncate">{{ email }}</span>
@@ -376,33 +412,37 @@ defineExpose({ markInvalid, markFailed })
             :disabled="!ready || sending"
             @click="handleResend($event)"
           >
-            <span class="relative inline-flex size-[26px] shrink-0 items-center justify-center">
-              <svg viewBox="0 0 26 26" class="absolute size-[26px] -rotate-90" aria-hidden="true">
-                <circle
-                  class="stroke-muted"
-                  cx="13"
-                  cy="13"
-                  r="10"
-                  fill="none"
-                  stroke-width="2.4"
-                />
-                <circle
-                  class="stroke-primary stroke-linecap-round transition-[stroke-dashoffset] duration-1000 ease-linear"
-                  cx="13"
-                  cy="13"
-                  r="10"
-                  fill="none"
-                  stroke-width="2.4"
-                  :stroke-dasharray="RING_CIRCUMFERENCE"
-                  :stroke-dashoffset="ringOffset"
-                />
-              </svg>
-              <span v-if="!ready" class="text-[10px] font-bold tabular-nums">{{
-                secondsLeft
-              }}</span>
-              <span v-else class="text-[10px] font-bold text-primary">↻</span>
-            </span>
-            {{ waitText }}
+            <Spinner v-if="sending" class="size-4" />
+            <span v-if="sending">{{ sendingLabel }}</span>
+            <template v-else>
+              <span class="relative inline-flex size-[26px] shrink-0 items-center justify-center">
+                <svg viewBox="0 0 26 26" class="absolute size-[26px] -rotate-90" aria-hidden="true">
+                  <circle
+                    class="stroke-muted"
+                    cx="13"
+                    cy="13"
+                    r="10"
+                    fill="none"
+                    stroke-width="2.4"
+                  />
+                  <circle
+                    class="stroke-primary stroke-linecap-round transition-[stroke-dashoffset] duration-1000 ease-linear"
+                    cx="13"
+                    cy="13"
+                    r="10"
+                    fill="none"
+                    stroke-width="2.4"
+                    :stroke-dasharray="RING_CIRCUMFERENCE"
+                    :stroke-dashoffset="ringOffset"
+                  />
+                </svg>
+                <span v-if="!ready" class="text-[10px] font-bold tabular-nums">{{
+                  secondsLeft
+                }}</span>
+                <span v-else class="text-[10px] font-bold text-primary">↻</span>
+              </span>
+              {{ waitText }}
+            </template>
           </Button>
         </div>
       </Transition>
@@ -419,6 +459,6 @@ defineExpose({ markInvalid, markFailed })
         </svg>
       </span>
     </div>
-    <p class="sr-only" role="status">{{ sent ? successTitle : '' }}</p>
+    <p class="sr-only" role="status">{{ sending ? sendingLabel : sent ? successTitle : '' }}</p>
   </div>
 </template>

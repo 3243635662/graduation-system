@@ -112,8 +112,9 @@ export class EmailService implements OnModuleInit {
         text: mail.text,
         html: mail.html,
       })
-    } catch {
-      this.logger.error('学生激活码邮件发送失败')
+    } catch (error) {
+      // 只记录错误摘要：不含授权码、不含激活码、不含正文
+      this.logger.error(`学生激活码邮件发送失败：${this.describeError(error)}`)
       throw createServiceUnavailable('激活码邮件发送失败，请稍后重试')
     }
   }

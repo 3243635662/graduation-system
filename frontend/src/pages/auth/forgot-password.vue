@@ -41,8 +41,9 @@ const features = computed(() => [
 const card = ref<InstanceType<typeof MailSendCard> | null>(null)
 const email = ref('')
 const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
-let pendingEmail: string | null = null
-let preparing = false
+const pendingEmail = ref<string | null>(null)
+const preparing = ref(false)
+const captchaSending = ref(false)
 
 const { sending, send, errorKey } = useEmailCode((value, hvTicket) =>
   sendResetPasswordCode({ email: value, hvTicket }),
@@ -50,8 +51,9 @@ const { sending, send, errorKey } = useEmailCode((value, hvTicket) =>
 
 async function runSend(value: string, ticket: string, captchaRequired: boolean): Promise<void> {
   const ok = await send(value, ticket, { captchaEnabled: captchaRequired })
-  // SMTP 失败时回滚乐观的成功态
-  if (!ok) {
+  if (ok) {
+    card.value?.markSent()
+  } else {
     card.value?.markFailed()
     if (errorKey.value) toast.error(t(errorKey.value))
     if (captchaRequired) captchaRef.value?.reset()
@@ -64,27 +66,29 @@ async function handleSend(value: string): Promise<void> {
     return
   }
 
-  if (pendingEmail || preparing) return
+  if (pendingEmail.value || preparing.value) return
 
   email.value = value
-  preparing = true
+  preparing.value = true
 
   try {
     if (await captchaSettings.isEnabled()) {
-      pendingEmail = value
+      pendingEmail.value = value
+      captchaSending.value = true
       captchaRef.value?.show()
       return
     }
 
     await runSend(value, '', false)
   } finally {
-    preparing = false
+    preparing.value = false
   }
 }
 
 async function handleVerified(ticket: string): Promise<void> {
-  const value = pendingEmail
-  pendingEmail = null
+  const value = pendingEmail.value
+  pendingEmail.value = null
+  captchaSending.value = false
 
   if (!value) return
 
@@ -92,15 +96,17 @@ async function handleVerified(ticket: string): Promise<void> {
 }
 
 function handleCaptchaError(error: HvError): void {
-  const hadPending = Boolean(pendingEmail)
-  pendingEmail = null
+  const hadPending = Boolean(pendingEmail.value)
+  pendingEmail.value = null
+  captchaSending.value = false
   if (hadPending) card.value?.markFailed()
   toast.error(t('captcha.error', { message: error.message }))
 }
 
 function handleCaptchaClose(): void {
-  if (pendingEmail) card.value?.markFailed()
-  pendingEmail = null
+  if (pendingEmail.value) card.value?.markFailed()
+  pendingEmail.value = null
+  captchaSending.value = false
 }
 
 onMounted(() => {
@@ -138,7 +144,9 @@ onMounted(() => {
       <MailSendCard
         ref="card"
         v-model="email"
-        :sending="sending"
+        await-confirmation
+        :sending="sending || captchaSending || preparing"
+        :sending-label="$t('registerForm.emailCode.sending')"
         :cooldown="60"
         :submit-label="$t('forgotPasswordPage.send')"
         :success-title="$t('forgotPasswordPage.successTitle')"

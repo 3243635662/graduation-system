@@ -10,21 +10,21 @@ defineProps<LayoutHeaderProps>()
   <header
     :class="
       cn(
-        'flex w-full min-w-0 flex-col md:flex-row gap-2 justify-between py-2',
-        sticky ? 'sticky top-14 z-40 bg-background' : '',
+        'flex w-full min-w-0 flex-col justify-between gap-3 border-b border-border/60 py-3 md:flex-row md:items-end',
+        sticky ? 'sticky top-14 z-40 bg-background/92 backdrop-blur-xl' : '',
       )
     "
   >
-    <main>
-      <h1 class="text-2xl font-bold">
+    <div class="min-w-0">
+      <h1 class="text-2xl font-semibold tracking-tight md:text-[1.7rem]">
         {{ title }}
       </h1>
-      <p v-if="description" class="text-muted-foreground">
+      <p v-if="description" class="mt-1 max-w-3xl text-sm leading-relaxed text-muted-foreground">
         {{ description }}
       </p>
-    </main>
+    </div>
 
-    <aside class="flex items-center gap-2 flex-wrap">
+    <aside class="flex shrink-0 flex-wrap items-center gap-2">
       <slot name="actions" />
     </aside>
   </header>

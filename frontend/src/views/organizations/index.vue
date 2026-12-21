@@ -55,7 +55,7 @@ import {
   UploadIcon,
   XIcon,
 } from '@lucide/vue'
-import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
@@ -80,46 +80,19 @@ function exitImportView(): void {
 }
 
 const { tree, loading, refreshing, error, reload, refresh } = useOrganizationOptions()
+const treeLoading = computed(() => loading.value || refreshing.value)
 const { submitting, submit } = useSubmitAction()
 
-/**
- * 树视图骨架屏与通用 DataTable 保持同一节奏：
- * 请求在 180ms 内完成就不显示骨架；等待期间既不显示骨架也不显示空态，
- * 避免本地秒回接口出现「空态 → 骨架 → 空态」的闪动。
- */
-const TREE_SKELETON_DELAY_MS = 180
-const showTreeSkeleton = ref(false)
-const treeSettling = ref(loading.value)
-let treeSkeletonTimer: ReturnType<typeof setTimeout> | undefined
-
-watch(
-  loading,
-  (value) => {
-    if (treeSkeletonTimer !== undefined) {
-      clearTimeout(treeSkeletonTimer)
-      treeSkeletonTimer = undefined
-    }
-
-    if (value) {
-      treeSettling.value = true
-      treeSkeletonTimer = setTimeout(() => {
-        showTreeSkeleton.value = true
-        treeSkeletonTimer = undefined
-      }, TREE_SKELETON_DELAY_MS)
-
-      return
-    }
-
-    showTreeSkeleton.value = false
-    treeSettling.value = false
-  },
-  { immediate: true },
-)
-
-onScopeDispose(() => {
-  if (treeSkeletonTimer !== undefined) clearTimeout(treeSkeletonTimer)
-})
-
+/** 保持树节点加载反馈即时可见，避免首屏留白。 */
+const treeSkeletonRows = [
+  { depth: 0, hasChildren: true, nameWidth: 'w-24', codeWidth: 'w-16', badge: true },
+  { depth: 1, hasChildren: true, nameWidth: 'w-28', codeWidth: 'w-20', badge: true },
+  { depth: 2, hasChildren: true, nameWidth: 'w-20', codeWidth: 'w-24', badge: true },
+  { depth: 3, hasChildren: false, nameWidth: 'w-24', codeWidth: 'w-16', badge: false },
+  { depth: 3, hasChildren: false, nameWidth: 'w-20', codeWidth: 'w-20', badge: false },
+  { depth: 2, hasChildren: true, nameWidth: 'w-28', codeWidth: 'w-16', badge: true },
+  { depth: 1, hasChildren: true, nameWidth: 'w-24', codeWidth: 'w-24', badge: true },
+]
 type ViewMode = 'tree' | 'table'
 
 const viewMode = ref<ViewMode>('tree')
@@ -581,13 +554,36 @@ function handleView(node: OrganizationFlatNode): void {
           </CardHeader>
 
           <CardContent class="min-h-0 flex-1 p-0">
-            <div v-if="showTreeSkeleton" class="flex flex-col gap-2 px-4 pb-4">
-              <Skeleton v-for="index in 6" :key="index" class="h-9 w-full" />
-            </div>
+            <ul
+              v-if="treeLoading"
+              class="flex flex-col px-4 pb-3"
+              role="status"
+              aria-label="正在加载组织架构"
+              aria-busy="true"
+            >
+              <li
+                v-for="(row, index) in treeSkeletonRows"
+                :key="index"
+                class="flex min-h-10 items-center gap-2 pr-2"
+                :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+              >
+                <Skeleton v-if="row.hasChildren" class="size-5 shrink-0 rounded" />
+                <span v-else class="size-5 shrink-0" aria-hidden="true" />
+                <Skeleton class="size-5 shrink-0 rounded-sm" />
+                <div class="min-w-0 flex-1 space-y-1.5 py-1">
+                  <div class="flex items-center gap-1.5">
+                    <Skeleton class="h-3.5" :class="row.nameWidth" />
+                    <Skeleton v-if="row.badge" class="h-4 w-8 rounded-full" />
+                  </div>
+                  <Skeleton class="h-2.5" :class="row.codeWidth" />
+                </div>
+                <Skeleton class="size-5 shrink-0 rounded" />
+              </li>
+            </ul>
 
             <p v-else-if="error" class="px-4 pb-4 text-xs text-destructive">{{ error }}</p>
 
-            <Empty v-else-if="treeRows.length === 0 && !treeSettling" class="px-4 py-8">
+            <Empty v-else-if="treeRows.length === 0" class="px-4 py-8">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <Building2Icon />
@@ -695,6 +691,7 @@ function handleView(node: OrganizationFlatNode): void {
           :path-nodes="selectedPathNodes"
           :parent-name="parentName"
           :submitting="submitting"
+          :loading="treeLoading"
           :can-create-child="canCreateChild"
           @select-path="selectNode"
           @save="submitEdit"

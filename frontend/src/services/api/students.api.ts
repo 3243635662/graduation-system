@@ -43,6 +43,8 @@ export function sendStudentActivations(
   return apiRequest<SendStudentActivationResult>('/student-profiles/activations/send', {
     method: 'POST',
     body: input,
+    // 批量 SMTP 发信耗时较长，放宽超时避免前端误报失败
+    timeout: 120_000,
   })
 }
 
@@ -50,6 +52,7 @@ export function sendStudentActivations(
 export function sendStudentActivation(id: string): Promise<SendStudentActivationResult> {
   return apiRequest<SendStudentActivationResult>(`/student-profiles/${id}/activations/send`, {
     method: 'POST',
+    timeout: 30_000,
   })
 }
 

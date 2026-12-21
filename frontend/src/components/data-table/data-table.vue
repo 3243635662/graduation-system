@@ -86,8 +86,8 @@ const emit = defineEmits<{
 defineSlots<Record<string, (props: DataTableCellSlotProps<TRow>) => unknown>>()
 
 /**
- * 骨架屏延迟显示：本地接口常常十几毫秒返回，立刻显示骨架会「一闪而过」。
- * 请求在延迟窗口内完成就完全不显示骨架；超过窗口才显示。
+ * 首次加载时延迟显示骨架：本地接口常常十几毫秒返回，立刻显示会「一闪而过」。
+ * 已成功加载过的表格保留当前内容，只显示轻量更新反馈。
  *
  * settling 表示正在等待结果但还没到骨架阈值：这段时间内既不显示骨架也不显示空态，
  * 避免首屏出现「空态 → 骨架 → 空态」的闪动。
@@ -96,6 +96,8 @@ const SKELETON_DELAY_MS = 180
 
 const showSkeleton = ref(false)
 const settling = ref(props.loading)
+const hasLoadedOnce = ref(props.rows.length > 0 || (!props.loading && !props.error))
+const hasObservedLoading = ref(props.loading)
 let skeletonTimer: ReturnType<typeof setTimeout> | undefined
 
 watch(
@@ -107,6 +109,7 @@ watch(
     }
 
     if (value) {
+      hasObservedLoading.value = true
       settling.value = true
       skeletonTimer = setTimeout(() => {
         showSkeleton.value = true
@@ -116,6 +119,7 @@ watch(
       return
     }
 
+    if (hasObservedLoading.value && !props.error) hasLoadedOnce.value = true
     showSkeleton.value = false
     settling.value = false
   },
@@ -127,6 +131,8 @@ onScopeDispose(() => {
 })
 
 const paginationVisible = computed(() => props.showPagination && props.total > 0)
+const refreshingRows = computed(() => props.loading && hasLoadedOnce.value)
+const showInitialSkeleton = computed(() => showSkeleton.value && !hasLoadedOnce.value)
 
 /**
  * 复制一份可变数组再交给 v-for
@@ -224,7 +230,16 @@ function alignClass(align: DataTableColumn['align']): string {
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg border bg-card">
+  <div class="overflow-hidden rounded-lg border bg-card" :aria-busy="loading || undefined">
+    <div
+      v-if="refreshingRows"
+      class="h-0.5 w-full bg-muted/50"
+      role="status"
+      aria-label="正在更新表格数据"
+    >
+      <div class="h-full w-full animate-pulse bg-primary/70" />
+    </div>
+
     <div class="w-full overflow-x-auto">
       <Table :class="tableClass">
         <TableHeader>
@@ -256,7 +271,7 @@ function alignClass(align: DataTableColumn['align']): string {
         </TableHeader>
 
         <TableBody>
-          <template v-if="showSkeleton">
+          <template v-if="showInitialSkeleton">
             <TableRow
               v-for="index in skeletonRows"
               :key="`skeleton-${index}`"
@@ -286,7 +301,7 @@ function alignClass(align: DataTableColumn['align']): string {
           </TableRow>
 
           <TableEmpty
-            v-else-if="rows.length === 0 && !settling"
+            v-else-if="rows.length === 0 && (!settling || hasLoadedOnce)"
             :colspan="columns.length + (selectable ? 1 : 0)"
           >
             <Empty class="border-0 p-0 md:p-0">

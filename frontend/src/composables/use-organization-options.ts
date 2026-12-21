@@ -8,21 +8,39 @@ export interface OrganizationOption {
   name: string
   type: OrganizationType
   status: OrganizationNode['status']
+  gradeYear: number | null
   /** 从根到当前节点的完整名称，用于区分同名节点 */
   path: string
   depth: number
+  /** 从根到父节点的路径，用于按学院 / 专业组织班级入口 */
+  ancestors: Array<Pick<OrganizationNode, 'id' | 'name' | 'type'>>
 }
 
 /** 可作为「工作人员正式组织归属」的节点类型（班级不行） */
 const STAFF_ORGANIZATION_TYPES: OrganizationType[] = ['SCHOOL', 'DEPARTMENT', 'MAJOR']
 
-function flatten(nodes: OrganizationNode[], parentPath = '', depth = 0): OrganizationOption[] {
+function flatten(
+  nodes: OrganizationNode[],
+  parentPath = '',
+  depth = 0,
+  ancestors: OrganizationOption['ancestors'] = [],
+): OrganizationOption[] {
   return nodes.flatMap((node) => {
     const path = parentPath ? `${parentPath} / ${node.name}` : node.name
+    const descendants = [...ancestors, { id: node.id, name: node.name, type: node.type }]
 
     return [
-      { id: node.id, name: node.name, type: node.type, status: node.status, path, depth },
-      ...flatten(node.children ?? [], path, depth + 1),
+      {
+        id: node.id,
+        name: node.name,
+        type: node.type,
+        status: node.status,
+        gradeYear: node.gradeYear ?? null,
+        path,
+        depth,
+        ancestors,
+      },
+      ...flatten(node.children ?? [], path, depth + 1, descendants),
     ]
   })
 }
@@ -68,7 +86,7 @@ export function useOrganizationOptions() {
     ),
   )
 
-  /** 手动刷新至少保持 350ms 的旋转反馈，避免本地秒回时看起来没反应 */
+  /** 手动刷新反馈至少保持 500ms，让组织树与详情骨架都能被看见 */
   const refreshing = ref(false)
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -89,7 +107,7 @@ export function useOrganizationOptions() {
           refreshing.value = false
           refreshTimer = undefined
         },
-        Math.max(0, 350 - (Date.now() - started)),
+        Math.max(0, 500 - (Date.now() - started)),
       )
     }
   }

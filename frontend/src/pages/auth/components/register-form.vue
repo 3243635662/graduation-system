@@ -43,7 +43,6 @@ import {
   InfoIcon,
   LockIcon,
   MailIcon,
-  UserIcon,
 } from '@lucide/vue'
 import { useForm } from '@tanstack/vue-form'
 import { computed, onMounted, ref, shallowRef } from 'vue'
@@ -65,6 +64,7 @@ const submitErrorKey = shallowRef<string | null>(null)
 const submitErrorText = shallowRef('')
 
 const { sending: sendingCode, errorKey: codeErrorKey, send: sendCode } = useEmailCode()
+const captchaSending = shallowRef(false)
 
 const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
 type PendingCaptchaAction =
@@ -96,7 +96,6 @@ function resolveErrorMessage(error: unknown, fallbackKey: string): { key: string
 
 const form = useForm({
   defaultValues: {
-    realName: '',
     email: '',
     emailCode: '',
     password: '',
@@ -120,16 +119,13 @@ const form = useForm({
     submitErrorKey.value = null
     submitErrorText.value = ''
 
-    // 空串表示未绑定花名册，转成 undefined 以符合后端「两者要么都填、要么都不填」的契约
-    const hasBinding = Boolean(value.studentNo && value.bindingCode)
     const payload: Omit<RegisterInput, 'hvTicket'> = {
-      realName: value.realName,
       email: value.email,
       emailCode: value.emailCode,
       password: value.password,
       confirmPassword: value.confirmPassword,
-      studentNo: hasBinding ? value.studentNo : undefined,
-      bindingCode: hasBinding ? value.bindingCode : undefined,
+      studentNo: value.studentNo,
+      bindingCode: value.bindingCode,
     }
 
     preparing.value = true
@@ -174,7 +170,9 @@ async function submitRegister(
 async function runSendCode(email: string, ticket: string, captchaRequired: boolean): Promise<void> {
   const ok = await sendCode(email, ticket, { captchaEnabled: captchaRequired })
 
-  if (!ok) {
+  if (ok) {
+    mailCard.value?.markSent()
+  } else {
     mailCard.value?.markFailed()
     submitErrorKey.value = codeErrorKey.value
     if (captchaRequired) captchaRef.value?.reset()
@@ -188,6 +186,7 @@ async function handleVerified(ticket: string): Promise<void> {
   if (!action) return
 
   if (action.type === 'sendCode') {
+    captchaSending.value = false
     await runSendCode(action.email, ticket, true)
     return
   }
@@ -200,6 +199,7 @@ function handleCaptchaError(error: HvError): void {
   pendingCaptcha = null
 
   if (action?.type === 'sendCode') mailCard.value?.markFailed()
+  captchaSending.value = false
 
   submitErrorKey.value = null
   submitErrorText.value = t('captcha.error', { message: error.message })
@@ -210,27 +210,19 @@ function handleCaptchaClose(): void {
   pendingCaptcha = null
 
   if (action?.type === 'sendCode') mailCard.value?.markFailed()
+  captchaSending.value = false
 }
 
 /** 字段级惰性校验：只在用户改动过、失焦后才提示 */
 const fieldValidators = {
-  realName: lazyValidate(registerFieldSchemas.realName),
   email: lazyValidate(registerFieldSchemas.email),
   emailCode: lazyValidate(registerFieldSchemas.emailCode),
   password: lazyValidate(registerFieldSchemas.password),
   confirmPassword: lazyValidate(registerFieldSchemas.confirmPassword, (value) =>
     value === form.state.values.password ? [] : [{ message: 'validation.passwordMismatch' }],
   ),
-  studentNo: lazyValidate(registerFieldSchemas.studentNo, (value) =>
-    form.state.values.bindingCode && !value
-      ? [{ message: 'validation.bindingCodeRequiredWithStudentNo' }]
-      : [],
-  ),
-  bindingCode: lazyValidate(registerFieldSchemas.bindingCode, (value) =>
-    form.state.values.studentNo && !value
-      ? [{ message: 'validation.bindingCodeRequiredWithStudentNo' }]
-      : [],
-  ),
+  studentNo: lazyValidate(registerFieldSchemas.studentNo),
+  bindingCode: lazyValidate(registerFieldSchemas.bindingCode),
 }
 
 const currentEmail = form.useStore((state) => state.values.email)
@@ -261,6 +253,7 @@ function handleSendCode(value: string): void {
     try {
       if (await captchaSettings.isEnabled()) {
         pendingCaptcha = { type: 'sendCode', email: parsed.data.email }
+        captchaSending.value = true
         captchaRef.value?.show()
         return
       }
@@ -378,7 +371,7 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
       </p>
     </div>
 
-    <!-- 标准 Stepper：三列等宽、圆圈各自居中；连接线绝对定位不占布局宽度 -->
+    <!-- 两步注册：邮箱验证后集中填写账号与校园身份信息 -->
     <Stepper :model-value="step + 1" class="mb-3">
       <StepperItem
         v-for="item in stepItems"
@@ -420,8 +413,10 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
             <MailSendCard
               ref="mailCard"
               compact
+              await-confirmation
               :model-value="currentEmail ?? ''"
-              :sending="sendingCode"
+              :sending="sendingCode || captchaSending || preparing"
+              :sending-label="t('registerForm.emailCode.sending')"
               :cooldown="60"
               :submit-label="t('registerForm.emailCode.send')"
               :success-title="t('registerForm.emailCode.sent')"
@@ -447,14 +442,16 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                       :model-value="email"
                       type="email"
                       autocomplete="email"
+                      :disabled="sendingCode || captchaSending || preparing"
                       :placeholder="$t('registerForm.emailPlaceholder')"
                       :aria-invalid="invalid"
                       @update:model-value="(value: string | number) => onInput(String(value))"
                     />
                   </InputGroup>
                   <FieldError
+                    smooth
                     :errors="translateErrors(form.getFieldMeta('email')?.errors ?? [])"
-                    class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                    class="text-[11px] leading-tight"
                   />
                 </Field>
               </template>
@@ -463,7 +460,10 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                 <form.Field name="emailCode" :validators="fieldValidators.emailCode">
                   <template #default="{ field, state }">
                     <Field :data-invalid="state.meta.errors.length > 0 || Boolean(codeError)">
-                      <FieldLabel :for="field.name" class="sr-only">
+                      <FieldLabel
+                        :for="field.name"
+                        class="mb-1 block text-xs font-semibold text-foreground"
+                      >
                         {{ t('registerForm.emailCode.label') }}
                       </FieldLabel>
                       <InputOTP
@@ -485,20 +485,30 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                             v-for="index in 6"
                             :key="index"
                             :index="index - 1"
-                            class="h-9 min-w-0 flex-1 px-0 text-xs"
+                            class="h-11 min-w-0 flex-1 rounded-md border-2 border-input bg-background px-0 font-mono text-lg font-bold tracking-wide text-foreground shadow-sm data-[active=true]:border-primary data-[active=true]:ring-2 data-[active=true]:ring-primary/25"
                           />
                         </InputOTPGroup>
                       </InputOTP>
                       <FieldError
+                        smooth
                         :errors="translateErrors(state.meta.errors)"
-                        class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                        class="text-[11px] leading-tight"
                       />
-                      <div
-                        v-if="codeError"
-                        class="animate-auth-feedback px-2.5 py-1.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-[11px] motion-reduce:animate-none"
+                      <Transition
+                        enter-active-class="transition-[max-height,opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+                        enter-from-class="max-h-0 -translate-y-1 opacity-0"
+                        enter-to-class="max-h-20 translate-y-0 opacity-100"
+                        leave-active-class="transition-[max-height,opacity,transform] duration-150 ease-in motion-reduce:transition-none"
+                        leave-from-class="max-h-20 translate-y-0 opacity-100"
+                        leave-to-class="max-h-0 -translate-y-1 opacity-0"
                       >
-                        {{ codeError }}
-                      </div>
+                        <div
+                          v-if="codeError"
+                          class="overflow-hidden rounded-lg border border-destructive/20 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive"
+                        >
+                          {{ codeError }}
+                        </div>
+                      </Transition>
                     </Field>
                   </template>
                 </form.Field>
@@ -506,8 +516,8 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
             </MailSendCard>
           </template>
 
-          <!-- 第二步：账号安全 -->
-          <template v-else-if="step === 1">
+          <!-- 第二步：设置密码并填写花名册身份信息 -->
+          <template v-else>
             <form.Field name="password" :validators="fieldValidators.password">
               <template #default="{ field, state }">
                 <Field :data-invalid="state.meta.errors.length > 0">
@@ -549,8 +559,9 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                     </button>
                   </div>
                   <FieldError
+                    smooth
                     :errors="translateErrors(state.meta.errors)"
-                    class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                    class="text-[11px] leading-tight"
                   />
                 </Field>
               </template>
@@ -597,50 +608,13 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                     </button>
                   </div>
                   <FieldError
+                    smooth
                     :errors="translateErrors(state.meta.errors)"
-                    class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                    class="text-[11px] leading-tight"
                   />
                 </Field>
               </template>
             </form.Field>
-          </template>
-
-          <!-- 第三步：姓名与学籍（学籍选填） -->
-          <template v-else>
-            <form.Field name="realName" :validators="fieldValidators.realName">
-              <template #default="{ field, state }">
-                <Field :data-invalid="state.meta.errors.length > 0">
-                  <FieldLabel :for="field.name" class="sr-only">
-                    {{ $t('registerForm.realNameLabel') }}
-                  </FieldLabel>
-                  <div class="relative group">
-                    <div
-                      class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground group-focus-within:text-primary transition-colors"
-                    >
-                      <UserIcon class="w-4 h-4" />
-                    </div>
-                    <Input
-                      :id="field.name"
-                      :model-value="field.state.value"
-                      type="text"
-                      autocomplete="name"
-                      :placeholder="$t('registerForm.realNamePlaceholder')"
-                      class="w-full h-10 pl-9 pr-3 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
-                      :aria-invalid="state.meta.errors.length > 0"
-                      @update:model-value="
-                        (value: string | number) => field.handleChange(String(value))
-                      "
-                      @blur="field.handleBlur"
-                    />
-                  </div>
-                  <FieldError
-                    :errors="translateErrors(state.meta.errors)"
-                    class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
-                  />
-                </Field>
-              </template>
-            </form.Field>
-
             <div class="grid grid-cols-2 gap-2">
               <form.Field name="studentNo" :validators="fieldValidators.studentNo">
                 <template #default="{ field, state }">
@@ -662,8 +636,9 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                       @blur="field.handleBlur"
                     />
                     <FieldError
+                      smooth
                       :errors="translateErrors(state.meta.errors)"
-                      class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                      class="text-[11px] leading-tight"
                     />
                   </Field>
                 </template>
@@ -689,8 +664,9 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                       @blur="field.handleBlur"
                     />
                     <FieldError
+                      smooth
                       :errors="translateErrors(state.meta.errors)"
-                      class="animate-auth-feedback text-[11px] leading-tight motion-reduce:animate-none"
+                      class="text-[11px] leading-tight"
                     />
                   </Field>
                 </template>
@@ -707,12 +683,21 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
         </FieldGroup>
       </Transition>
 
-      <div
-        v-if="submitError"
-        class="animate-auth-feedback p-2.5 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs motion-reduce:animate-none"
+      <Transition
+        enter-active-class="transition-[max-height,opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+        enter-from-class="max-h-0 -translate-y-1 opacity-0"
+        enter-to-class="max-h-24 translate-y-0 opacity-100"
+        leave-active-class="transition-[max-height,opacity,transform] duration-150 ease-in motion-reduce:transition-none"
+        leave-from-class="max-h-24 translate-y-0 opacity-100"
+        leave-to-class="max-h-0 -translate-y-1 opacity-0"
       >
-        {{ submitError }}
-      </div>
+        <div
+          v-if="submitError"
+          class="overflow-hidden rounded-xl border border-destructive/20 bg-destructive/10 p-2.5 text-xs text-destructive"
+        >
+          {{ submitError }}
+        </div>
+      </Transition>
 
       <div class="flex gap-2">
         <Button

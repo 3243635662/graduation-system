@@ -71,14 +71,13 @@ export interface AuthResult {
  * emailCode 为邮箱验证码（6 位数字），必须先通过发送验证码接口获取。
  */
 export interface RegisterInput {
-  realName: string
   email: string
   emailCode: string
   password: string
   confirmPassword: string
-  /** 花名册绑定信息：学号与绑定码必须同时提供 */
-  studentNo?: string
-  bindingCode?: string
+  /** 花名册绑定信息，姓名由后端从匹配记录中读取 */
+  studentNo: string
+  bindingCode: string
   /** 行为验证码一次性票据（注册提交时重新验证获得） */
   hvTicket: string
 }

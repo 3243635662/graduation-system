@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * 批量邮件发送对话框（全站通用）。
+ * 批量/单独邮件发送对话框（全站通用）。
  *
- * 与学生激活码批量发送等场景共用：打开后点发送 → 纸飞机飞出 →
- * 信封开合 + 统计结果 → 环形倒计时重发。组件不写死任何业务接口，
- * 通过 `send` 事件把请求交给父级，结果由 `result` prop 回传展示。
+ * 状态流转严格由真实请求结果驱动：
+ * - idle：准备就绪，展示发送按钮；
+ * - sending：请求进行中（展示“正在发送…”与飞出的纸飞机动画，不再提前显示“发送完成”）；
+ * - done：后端响应返回后进入完成/部分成功/失败态，同时启动环形倒计时，倒计时归零后允许重新发送。
  */
 import { Button } from '@/components/ui/button'
 import {
@@ -15,12 +16,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { Spinner } from '@/components/ui/spinner'
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+  type ComponentPublicInstance,
+} from 'vue'
 
 export interface MailBatchResult {
   total: number
   sent: number
   failed: number
+  errors?: Array<{ studentNo: string; reason: string }>
 }
 
 const props = withDefaults(
@@ -62,22 +72,34 @@ const ready = shallowRef(false)
 
 const rootEl = ref<HTMLElement | null>(null)
 const planeEl = ref<HTMLElement | null>(null)
-const actionBtn = ref<HTMLElement | null>(null)
+const actionBtn = ref<HTMLElement | ComponentPublicInstance | null>(null)
 
 let cooldownTimer: ReturnType<typeof setInterval> | null = null
-let stateTimer: ReturnType<typeof setTimeout> | null = null
 
 const RING_CIRCUMFERENCE = 62.8
 const ringOffset = computed(() =>
   secondsLeft.value === 0
     ? '0'
-    : (RING_CIRCUMFERENCE * (1 - secondsLeft.value / props.cooldown)).toFixed(1),
+    : (RING_CIRCUMFERENCE * (1 - secondsLeft.value / Math.max(1, props.cooldown))).toFixed(1),
 )
 const waitText = computed(() =>
   secondsLeft.value > 0
     ? props.waitLabel.replace('__SECONDS__', String(secondsLeft.value))
     : props.resendLabel,
 )
+const resultTitle = computed(() => {
+  const res = props.result
+  if (!res) return props.successTitle
+  if (res.sent === 0 && res.failed > 0) return '发送失败'
+  if (res.sent > 0 && res.failed > 0) return '部分发送完成'
+  return props.successTitle
+})
+const resultTitleClass = computed(() => {
+  const res = props.result
+  if (res && res.sent === 0 && res.failed > 0) return 'text-destructive'
+  if (res && res.sent > 0 && res.failed > 0) return 'text-amber-600 dark:text-amber-400'
+  return ''
+})
 const prefersReduced = computed(
   () =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -88,14 +110,17 @@ function clearTimers(): void {
     clearInterval(cooldownTimer)
     cooldownTimer = null
   }
-  if (stateTimer) {
-    clearTimeout(stateTimer)
-    stateTimer = null
-  }
 }
 
 function startCooldown(): void {
-  if (cooldownTimer) clearInterval(cooldownTimer)
+  clearTimers()
+
+  if (props.cooldown <= 0) {
+    secondsLeft.value = 0
+    ready.value = true
+    return
+  }
+
   secondsLeft.value = props.cooldown
   ready.value = false
 
@@ -105,56 +130,84 @@ function startCooldown(): void {
     if (secondsLeft.value <= 0) {
       secondsLeft.value = 0
       ready.value = true
-      if (cooldownTimer) clearInterval(cooldownTimer)
-      cooldownTimer = null
+      clearTimers()
     }
   }, 1000)
 }
 
+function resolveDomElement(
+  target: HTMLElement | ComponentPublicInstance | null,
+): HTMLElement | null {
+  if (!target) return null
+  if (target instanceof HTMLElement) return target
+  const el = target.$el
+  return el instanceof HTMLElement ? el : null
+}
+
 function flyPlane(): void {
-  if (prefersReduced.value || !planeEl.value || !rootEl.value || !actionBtn.value) return
+  const fromEl = resolveDomElement(actionBtn.value)
+  if (prefersReduced.value || !planeEl.value || !rootEl.value || !fromEl) return
 
-  const box = rootEl.value.getBoundingClientRect()
-  const from = (actionBtn.value as HTMLElement).getBoundingClientRect()
-  const x = from.left + from.width / 2 - box.left - box.width / 2
-  const y = from.top + from.height / 2 - box.top - box.height / 2
+  try {
+    const box = rootEl.value.getBoundingClientRect()
+    const from = fromEl.getBoundingClientRect()
+    const x = from.left + from.width / 2 - box.left - box.width / 2
+    const y = from.top + from.height / 2 - box.top - box.height / 2
 
-  planeEl.value.animate(
-    [
-      { opacity: 0, transform: `translate(${x}px, ${y}px) rotate(10deg) scale(.6)` },
-      {
-        opacity: 1,
-        transform: `translate(${x + 10}px, ${y - 18}px) rotate(-6deg) scale(1.1)`,
-        offset: 0.2,
-      },
-      {
-        opacity: 1,
-        transform: `translate(${x + 70}px, ${y - 70}px) rotate(-18deg) scale(1)`,
-        offset: 0.6,
-      },
-      { opacity: 0, transform: `translate(${x + 150}px, ${y - 150}px) rotate(-30deg) scale(.55)` },
-    ],
-    { duration: 1000, easing: 'cubic-bezier(.3,.1,.4,1)' },
-  )
+    planeEl.value.animate(
+      [
+        { opacity: 0, transform: `translate(${x}px, ${y}px) rotate(10deg) scale(.6)` },
+        {
+          opacity: 1,
+          transform: `translate(${x + 10}px, ${y - 18}px) rotate(-6deg) scale(1.1)`,
+          offset: 0.2,
+        },
+        {
+          opacity: 1,
+          transform: `translate(${x + 70}px, ${y - 70}px) rotate(-18deg) scale(1)`,
+          offset: 0.6,
+        },
+        {
+          opacity: 0,
+          transform: `translate(${x + 150}px, ${y - 150}px) rotate(-30deg) scale(.55)`,
+        },
+      ],
+      { duration: 1000, easing: 'cubic-bezier(.3,.1,.4,1)' },
+    )
+  } catch {
+    // 动画异常绝不能阻断真实发信请求
+  }
 }
 
 function handleSend(): void {
   if (props.sending || phase.value === 'sending') return
+  if (phase.value === 'done' && !ready.value) return
 
+  clearTimers()
   phase.value = 'sending'
+  ready.value = false
+  secondsLeft.value = 0
   flyPlane()
-
-  // 乐观进入完成态，父级请求失败时可用 markFailed() 回滚
-  stateTimer = setTimeout(
-    () => {
-      phase.value = 'done'
-      startCooldown()
-    },
-    prefersReduced.value ? 0 : 420,
-  )
 
   emit('send')
 }
+
+/** 仅当父级请求真正结束后才切到 done 并启动倒计时 */
+watch(
+  () => props.sending,
+  (isSending, wasSending) => {
+    if (wasSending && !isSending && phase.value === 'sending') {
+      if (props.result) {
+        phase.value = 'done'
+        startCooldown()
+      } else {
+        phase.value = 'idle'
+        ready.value = false
+        secondsLeft.value = 0
+      }
+    }
+  },
+)
 
 /** 父级请求失败时调用：回到空闲态 */
 function markFailed(): void {
@@ -198,6 +251,7 @@ defineExpose({ markFailed })
         ref="rootEl"
         class="relative flex min-h-[220px] flex-col items-center justify-center py-2"
       >
+        <!-- 空闲态 -->
         <template v-if="phase === 'idle'">
           <div class="flex flex-col items-center gap-2 text-center">
             <div class="flex size-16 items-center justify-center rounded-2xl bg-primary/10">
@@ -235,6 +289,16 @@ defineExpose({ markFailed })
           </div>
         </template>
 
+        <!-- 发送中态 -->
+        <template v-else-if="phase === 'sending'">
+          <div class="flex flex-col items-center gap-3 text-center">
+            <Spinner class="size-8 text-primary" />
+            <p class="text-sm font-medium">正在发送邮件，请稍候…</p>
+            <p class="text-xs text-muted-foreground">正在通过邮件服务器投递，请勿关闭窗口</p>
+          </div>
+        </template>
+
+        <!-- 完成态（含全部成功 / 部分成功 / 失败） -->
         <template v-else>
           <svg class="h-[60px] w-[72px] overflow-visible" viewBox="0 0 72 60" aria-hidden="true">
             <rect class="fill-primary/20" x="6" y="16" width="60" height="40" rx="6" />
@@ -265,7 +329,7 @@ defineExpose({ markFailed })
             />
           </svg>
 
-          <p class="mt-3 text-base font-semibold">{{ successTitle }}</p>
+          <p class="mt-3 text-base font-semibold" :class="resultTitleClass">{{ resultTitle }}</p>
 
           <div v-if="result" class="mt-3 grid w-full grid-cols-3 gap-2">
             <div class="rounded-lg bg-muted/60 p-2 text-center">
@@ -289,6 +353,15 @@ defineExpose({ markFailed })
               <div class="text-[10px] text-muted-foreground">失败</div>
             </div>
           </div>
+
+          <ul
+            v-if="result?.errors && result.errors.length > 0"
+            class="mt-3 max-h-24 w-full space-y-1 overflow-y-auto rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-left text-xs text-destructive"
+          >
+            <li v-for="(err, idx) in result.errors" :key="`${err.studentNo}-${idx}`">
+              {{ err.studentNo }}：{{ err.reason }}
+            </li>
+          </ul>
         </template>
 
         <!-- 飞出的纸飞机 -->
@@ -314,8 +387,19 @@ defineExpose({ markFailed })
         >
           {{ sendLabel }}
         </Button>
+        <template v-else-if="phase === 'sending'">
+          <Button class="w-full" disabled>
+            <Spinner class="size-4" />
+            发送中…
+          </Button>
+        </template>
         <template v-else>
-          <Button variant="outline" :disabled="!ready || sending" @click="handleSend">
+          <Button
+            ref="actionBtn"
+            variant="outline"
+            :disabled="!ready || sending"
+            @click="handleSend"
+          >
             <span class="relative inline-flex size-[22px] shrink-0 items-center justify-center">
               <svg viewBox="0 0 26 26" class="absolute size-[22px] -rotate-90" aria-hidden="true">
                 <circle

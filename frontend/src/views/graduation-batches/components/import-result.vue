@@ -261,7 +261,10 @@ watch(
               <Separator />
               <div class="flex flex-col gap-2">
                 <p class="text-sm font-medium">解析错误（{{ job.parseErrors.length }}）</p>
-                <ul class="flex max-h-64 flex-col gap-2 overflow-y-auto">
+                <ul
+                  v-auto-animate="{ duration: 180, easing: 'ease-out' }"
+                  class="flex max-h-64 flex-col gap-2 overflow-y-auto"
+                >
                   <li
                     v-for="(item, index) in job.parseErrors"
                     :key="`${item.code}-${index}`"

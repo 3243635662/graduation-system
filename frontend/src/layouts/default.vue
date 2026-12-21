@@ -25,7 +25,7 @@ const { contentLayout } = storeToRefs(themeStore)
       class="w-full min-w-0 max-w-full transition-[width] duration-200 ease-linear peer-data-[state=collapsed]:w-[calc(100%-var(--sidebar-width-icon)-1rem)] peer-data-[state=expanded]:w-[calc(100%-var(--sidebar-width))]"
     >
       <header
-        class="flex items-center gap-3 sm:gap-4 h-14 p-4 shrink-0 transition-[width,height] ease-linear border-b sticky top-0 z-40 bg-background"
+        class="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 border-b border-border/70 bg-background/90 px-4 backdrop-blur-xl transition-[width,height] ease-linear sm:gap-4"
       >
         <SidebarTrigger class="-ml-1" />
         <Separator orientation="vertical" class="h-4" />
@@ -40,7 +40,12 @@ const { contentLayout } = storeToRefs(themeStore)
       </header>
 
       <main
-        :class="cn('p-4 grow relative', contentLayout === 'centered' ? 'container mx-auto ' : '')"
+        :class="
+          cn(
+            'relative grow p-4 sm:p-5 lg:p-6',
+            contentLayout === 'centered' ? 'container mx-auto' : '',
+          )
+        "
       >
         <router-view />
       </main>

@@ -70,16 +70,21 @@ describe('auth store', () => {
 
     const store = useAuthStore()
     await store.register({
-      realName: '张三',
       email: 'student@example.com',
       emailCode: '123456',
       password: 'password123',
       confirmPassword: 'password123',
+      studentNo: '20230001',
+      bindingCode: 'ABCD1234',
       hvTicket: 'ticket-1',
     })
 
     expect(authApi.register).toHaveBeenCalledWith(
-      expect.objectContaining({ realName: '张三', emailCode: '123456' }),
+      expect.objectContaining({
+        studentNo: '20230001',
+        bindingCode: 'ABCD1234',
+        emailCode: '123456',
+      }),
     )
     expect(store.isAuthenticated).toBe(true)
     expect(store.accessToken).toBe('access-2')
@@ -92,11 +97,12 @@ describe('auth store', () => {
 
     await expect(
       store.register({
-        realName: '张三',
         email: 'student@example.com',
         emailCode: '000000',
         password: 'password123',
         confirmPassword: 'password123',
+        studentNo: '20230001',
+        bindingCode: 'ABCD1234',
         hvTicket: 'ticket-1',
       }),
     ).rejects.toThrow('邮箱验证码不正确')

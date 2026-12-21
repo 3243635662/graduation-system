@@ -5,8 +5,7 @@ import { computed, shallowRef, type Ref } from 'vue'
 /**
  * 分步注册的流程状态与校验。
  *
- * 步骤顺序按体验安排：先验证邮箱并尽早开始倒计时，再设密码，
- * 最后填姓名与可选的学籍信息。
+ * 两步完成注册：先验证邮箱，再填写密码与花名册身份信息。
  *
  * 校验独立于字段的惰性提示：用户点「下一步」时必须真正阻止空值前进，
  * 因此这里用字段 schema 直接判断，不复用 lazyValidate 的「空值不提示」逻辑。
@@ -15,8 +14,7 @@ export type RegisterValues = RegisterFormValues
 
 const stepFields = [
   ['email', 'emailCode'],
-  ['password', 'confirmPassword'],
-  ['realName', 'studentNo', 'bindingCode'],
+  ['password', 'confirmPassword', 'studentNo', 'bindingCode'],
 ] as const satisfies ReadonlyArray<ReadonlyArray<keyof RegisterValues>>
 
 export const REGISTER_STEP_COUNT = stepFields.length
@@ -29,7 +27,6 @@ export interface RegisterStepOption {
 export const registerSteps: readonly RegisterStepOption[] = [
   { titleKey: 'registerForm.stepIdentity', descriptionKey: 'registerForm.stepIdentityDesc' },
   { titleKey: 'registerForm.stepSecurity', descriptionKey: 'registerForm.stepSecurityDesc' },
-  { titleKey: 'registerForm.stepProfile', descriptionKey: 'registerForm.stepProfileDesc' },
 ]
 
 function isFieldValid(values: RegisterValues, name: keyof RegisterValues): boolean {
@@ -40,11 +37,6 @@ function isFieldValid(values: RegisterValues, name: keyof RegisterValues): boole
 
   // 跨字段规则与整表保持一致
   if (name === 'confirmPassword') return values.confirmPassword === values.password
-
-  if (name === 'studentNo' || name === 'bindingCode') {
-    if (!values.studentNo && !values.bindingCode) return true
-    return Boolean(values.studentNo && values.bindingCode)
-  }
 
   return true
 }

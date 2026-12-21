@@ -138,7 +138,8 @@ const bindMailCard = shallowRef<InstanceType<typeof MailSendCard> | null>(null)
 const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
 type PendingCaptchaAction = { type: 'pwd'; email: string } | { type: 'bind'; email: string }
 let pendingCaptcha: PendingCaptchaAction | null = null
-let preparingCaptcha = false
+const preparingCaptcha = ref(false)
+const activeMailAction = ref<'pwd' | 'bind' | null>(null)
 
 // ── 个人资料表单 ────────────────────────────────────────
 const realName = ref('')
@@ -485,8 +486,9 @@ async function handleSendCode(): Promise<void> {
     toast.info('当前未绑定邮箱，请先在「换绑邮箱」中完成绑定')
     return
   }
-  if (pendingCaptcha || preparingCaptcha) return
-  preparingCaptcha = true
+  if (pendingCaptcha || preparingCaptcha.value) return
+  preparingCaptcha.value = true
+  activeMailAction.value = 'pwd'
 
   try {
     if (await captchaSettings.isEnabled()) {
@@ -497,7 +499,10 @@ async function handleSendCode(): Promise<void> {
 
     await runSendAction({ type: 'pwd', email }, '', false)
   } finally {
-    preparingCaptcha = false
+    preparingCaptcha.value = false
+    if (!pendingCaptcha && !pwdCode.sending.value && activeMailAction.value === 'pwd') {
+      activeMailAction.value = null
+    }
   }
 }
 
@@ -573,8 +578,9 @@ async function handleSendBindCode(): Promise<void> {
     toast.error(formatMsg(firstIssueMessage(parsed.error)))
     return
   }
-  if (pendingCaptcha || preparingCaptcha) return
-  preparingCaptcha = true
+  if (pendingCaptcha || preparingCaptcha.value) return
+  preparingCaptcha.value = true
+  activeMailAction.value = 'bind'
 
   try {
     if (await captchaSettings.isEnabled()) {
@@ -585,7 +591,10 @@ async function handleSendBindCode(): Promise<void> {
 
     await runSendAction({ type: 'bind', email: parsed.data.email }, '', false)
   } finally {
-    preparingCaptcha = false
+    preparingCaptcha.value = false
+    if (!pendingCaptcha && !bindCode.sending.value && activeMailAction.value === 'bind') {
+      activeMailAction.value = null
+    }
   }
 }
 
@@ -598,6 +607,7 @@ async function runSendAction(
     const ok = await pwdCode.send(action.email, ticket, { captchaEnabled: captchaRequired })
 
     if (ok) {
+      pwdMailCard.value?.markSent()
       toast.success(`验证码已发送至 ${action.email}`)
     } else {
       pwdMailCard.value?.markFailed()
@@ -605,12 +615,14 @@ async function runSendAction(
       if (captchaRequired) captchaRef.value?.reset()
     }
 
+    if (activeMailAction.value === 'pwd') activeMailAction.value = null
     return
   }
 
   const ok = await bindCode.send(action.email, ticket, { captchaEnabled: captchaRequired })
 
   if (ok) {
+    bindMailCard.value?.markSent()
     toast.success(`验证码已发送至 ${action.email}`)
   } else {
     bindMailCard.value?.markFailed()
@@ -618,6 +630,7 @@ async function runSendAction(
     else if (bindCode.errorKey.value) toast.error(formatMsg(bindCode.errorKey.value))
     if (captchaRequired) captchaRef.value?.reset()
   }
+  if (activeMailAction.value === 'bind') activeMailAction.value = null
 }
 
 async function handleVerified(ticket: string): Promise<void> {
@@ -635,6 +648,7 @@ function handleCaptchaError(error: HvError): void {
 
   if (action?.type === 'pwd') pwdMailCard.value?.markFailed()
   if (action?.type === 'bind') bindMailCard.value?.markFailed()
+  activeMailAction.value = null
 
   toast.error(t('captcha.error', { message: error.message }))
 }
@@ -645,6 +659,7 @@ function handleCaptchaClose(): void {
 
   if (action?.type === 'pwd') pwdMailCard.value?.markFailed()
   if (action?.type === 'bind') bindMailCard.value?.markFailed()
+  activeMailAction.value = null
 }
 
 async function handleBindEmail() {
@@ -1004,10 +1019,12 @@ async function handleBindEmail() {
                 <MailSendCard
                   ref="pwdMailCard"
                   compact
+                  await-confirmation
                   email-readonly
                   hide-label
                   :model-value="boundEmail"
-                  :sending="pwdSending"
+                  :sending="pwdSending || activeMailAction === 'pwd'"
+                  :sending-label="t('registerForm.emailCode.sending')"
                   :cooldown="120"
                   submit-label="获取验证码"
                   success-title="验证码已发送"
@@ -1299,8 +1316,10 @@ async function handleBindEmail() {
                   <MailSendCard
                     ref="bindMailCard"
                     compact
+                    await-confirmation
                     :model-value="newEmail"
-                    :sending="bindSending"
+                    :sending="bindSending || activeMailAction === 'bind'"
+                    :sending-label="t('registerForm.emailCode.sending')"
                     :cooldown="120"
                     submit-label="获取验证码"
                     success-title="验证码已发送"

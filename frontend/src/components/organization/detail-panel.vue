@@ -14,6 +14,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { ORGANIZATION_TYPE_LABEL } from '@/constants/rbac-labels'
 import { formatGradeYear, type OrganizationFlatNode } from '@/lib/organization-tree'
@@ -31,6 +32,7 @@ const props = defineProps<{
   pathNodes: OrganizationFlatNode[]
   parentName: string
   submitting: boolean
+  loading?: boolean
   canCreateChild: boolean
 }>()
 
@@ -71,7 +73,14 @@ function handleSave(): void {
 </script>
 
 <template>
-  <Card class="h-fit">
+  <Card class="h-fit" :aria-busy="loading || undefined">
+    <div
+      v-if="loading"
+      class="h-0.5 w-full animate-pulse bg-primary/70"
+      role="status"
+      aria-label="正在加载组织详情"
+    />
+
     <CardHeader class="pb-3">
       <div class="flex items-start justify-between gap-2">
         <div>
@@ -96,7 +105,51 @@ function handleSave(): void {
     </CardHeader>
 
     <CardContent>
-      <Empty v-if="!node" class="py-10">
+      <div v-if="loading" class="flex flex-col gap-5" aria-hidden="true">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0 flex-1 space-y-2">
+            <Skeleton class="h-5 w-40 max-w-full" />
+            <Skeleton class="h-3.5 w-56 max-w-full" />
+          </div>
+          <Skeleton class="h-8 w-24 shrink-0" />
+        </div>
+
+        <Separator />
+
+        <div class="space-y-2">
+          <Skeleton class="h-3.5 w-14" />
+          <Skeleton class="h-4 w-48 max-w-full" />
+        </div>
+
+        <Separator />
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="space-y-2">
+            <Skeleton class="h-3.5 w-10" />
+            <Skeleton class="h-9 w-full" />
+          </div>
+          <div class="space-y-2">
+            <Skeleton class="h-3.5 w-10" />
+            <Skeleton class="h-9 w-full" />
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          <Skeleton class="h-9 w-20" />
+          <Skeleton class="h-9 w-28" />
+        </div>
+
+        <Separator />
+
+        <div class="grid grid-cols-3 gap-x-3 gap-y-3">
+          <template v-for="index in 6" :key="index">
+            <Skeleton class="h-3.5 w-14" />
+            <Skeleton class="col-span-2 h-3.5 w-full" />
+          </template>
+        </div>
+      </div>
+
+      <Empty v-else-if="!node" class="py-10">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <Building2Icon />

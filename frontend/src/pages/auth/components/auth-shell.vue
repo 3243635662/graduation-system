@@ -21,6 +21,7 @@ const props = withDefaults(
     heroTagline?: string
     features?: FeatureItem[]
     securityNotice?: string
+    lockContent?: boolean
   }>(),
   {
     features: () => [],
@@ -130,13 +131,20 @@ const bgSrcset = computed(() => {
       </div>
     </header>
 
-    <!-- 中间核心区：内容超高时只在这里内部滚动，用 m-auto 居中且不会裁掉顶部 -->
+    <!-- 中间核心区：注册页锁定展示内容；其他认证页可在此区域滚动 -->
     <main
-      class="relative z-20 mx-auto flex w-full max-w-7xl min-h-0 flex-1 overflow-y-auto px-6 py-2 sm:px-10 lg:px-12"
+      class="relative z-20 mx-auto flex w-full max-w-7xl min-h-0 flex-1 px-6 py-2 sm:px-10 lg:px-12"
+      :class="lockContent ? 'overflow-hidden' : 'overflow-y-auto'"
     >
-      <div class="m-auto grid w-full items-center gap-8 lg:grid-cols-12 lg:gap-12">
+      <div
+        class="grid w-full items-center gap-8 lg:grid-cols-12 lg:gap-12"
+        :class="lockContent ? 'h-full min-h-0' : 'm-auto'"
+      >
         <!-- 左侧文案与 3 个玻璃特性卡 -->
-        <section class="flex flex-col justify-center py-2 lg:col-span-7">
+        <section
+          class="flex flex-col justify-center py-2 lg:col-span-7"
+          :class="lockContent ? 'hidden lg:flex' : ''"
+        >
           <div class="space-y-3 sm:space-y-4">
             <h1
               class="animate-auth-rise text-3xl leading-[1.12] font-extrabold tracking-tight text-media-foreground drop-shadow-lg motion-reduce:animate-none sm:text-4xl lg:text-5xl"
@@ -185,6 +193,7 @@ const bgSrcset = computed(() => {
         <!-- 右侧表单卡片插槽 -->
         <section
           class="flex animate-auth-rise justify-center [animation-delay:240ms] motion-reduce:animate-none lg:col-span-5 lg:justify-end"
+          :class="lockContent ? 'h-full min-h-0 items-center' : ''"
         >
           <slot />
         </section>

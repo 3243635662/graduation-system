@@ -3,7 +3,9 @@ import { PermissionCode } from '@graduation/shared'
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common'
 
@@ -56,6 +58,8 @@ function forbidden(): ForbiddenException {
  */
 @Injectable()
 export class StudentActivationService {
+  private readonly logger = new Logger(StudentActivationService.name)
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scopeService: OrganizationScopeService,
@@ -199,9 +203,17 @@ export class StudentActivationService {
         continue
       }
 
-      if (!profile.email) {
+      const targetEmail = profile.email?.trim() ?? ''
+
+      if (!targetEmail) {
         result.failed += 1
         result.errors.push({ studentNo: profile.studentNo, reason: '档案缺少邮箱' })
+        continue
+      }
+
+      if (!EMAIL_PATTERN.test(targetEmail)) {
+        result.failed += 1
+        result.errors.push({ studentNo: profile.studentNo, reason: '档案邮箱格式无效' })
         continue
       }
 
@@ -210,7 +222,7 @@ export class StudentActivationService {
 
       try {
         await this.email.sendStudentActivationCode({
-          to: profile.email,
+          to: targetEmail,
           code,
           studentNo: profile.studentNo,
           displayName: profile.name,
@@ -226,9 +238,14 @@ export class StudentActivationService {
         })
 
         result.sent += 1
-      } catch {
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.logger.warn(`学生激活码发送失败（学号 ${profile.studentNo}）：${message}`)
         result.failed += 1
-        result.errors.push({ studentNo: profile.studentNo, reason: '邮件发送失败' })
+        result.errors.push({
+          studentNo: profile.studentNo,
+          reason: error instanceof HttpException ? error.message : '邮件发送失败',
+        })
       }
     }
 

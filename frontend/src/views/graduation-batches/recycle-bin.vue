@@ -93,8 +93,8 @@ const purgeOpen = ref(false)
 const purgeTarget = ref<RecycledGraduationBatchItem | null>(null)
 const purgeCode = ref('')
 const captchaRef = ref<InstanceType<typeof CaptchaVerify> | null>(null)
-let captchaPending = false
-let preparingCaptcha = false
+const captchaPending = ref(false)
+const preparingCaptcha = ref(false)
 
 // email 参数只用于满足 composable 的交互校验；真实收件人由后端从环境变量读取
 const purgeCodeFlow = useEmailCode(async (_email, hvTicket) => {
@@ -133,34 +133,34 @@ async function sendCode(): Promise<void> {
     return
   }
 
-  if (captchaPending || preparingCaptcha) return
-  preparingCaptcha = true
+  if (captchaPending.value || preparingCaptcha.value) return
+  preparingCaptcha.value = true
 
   try {
     if (await captchaSettings.isEnabled()) {
-      captchaPending = true
+      captchaPending.value = true
       captchaRef.value?.show()
       return
     }
 
     await runPurgeSend('', false)
   } finally {
-    preparingCaptcha = false
+    preparingCaptcha.value = false
   }
 }
 
 async function handleCaptchaSuccess(ticket: string): Promise<void> {
-  captchaPending = false
+  captchaPending.value = false
   await runPurgeSend(ticket, true)
 }
 
 function handleCaptchaError(err: HvError): void {
-  captchaPending = false
+  captchaPending.value = false
   toast.error(t('captcha.error', { message: err.message }))
 }
 
 function handleCaptchaClose(): void {
-  captchaPending = false
+  captchaPending.value = false
 }
 
 function handleRestore(row: RecycledGraduationBatchItem): void {
@@ -346,9 +346,13 @@ function submitPurge(): void {
                   <InputOTPSlot v-for="index in 6" :key="index" :index="index - 1" class="w-8" />
                 </InputOTPGroup>
               </InputOTP>
-              <Button variant="outline" :disabled="!purgeCodeFlow.canSend.value" @click="sendCode">
+              <Button
+                variant="outline"
+                :disabled="!purgeCodeFlow.canSend.value || captchaPending || preparingCaptcha"
+                @click="sendCode"
+              >
                 {{
-                  purgeCodeFlow.sending.value
+                  purgeCodeFlow.sending.value || captchaPending || preparingCaptcha
                     ? '发送中…'
                     : purgeCodeFlow.secondsLeft.value > 0
                       ? `${purgeCodeFlow.secondsLeft.value}s 后重发`

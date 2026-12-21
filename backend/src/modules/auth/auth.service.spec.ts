@@ -123,26 +123,24 @@ describe('AuthService', () => {
 
   describe('register', () => {
     const registerInput = {
-      realName: '张三',
       email: 'student@example.com',
       emailCode: '123456',
       password: 'password123',
       confirmPassword: 'password123',
+      studentNo: '20240001',
+      bindingCode: 'BIND-CODE-001',
     }
 
     it('创建用户、关联 STUDENT 角色并建立会话', async () => {
       prisma.user.findUnique.mockResolvedValue(null)
-      prisma.studentProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
+      prisma.studentProfile.findFirst.mockResolvedValue({ id: 'profile-1', name: '张三' })
       prisma.studentProfile.updateMany.mockResolvedValue({ count: 1 })
       prisma.role.findUnique.mockResolvedValue(studentRole)
       prisma.user.create.mockResolvedValue(baseUser)
       prisma.userRole.create.mockResolvedValue({})
       prisma.authSession.create.mockResolvedValue({ id: 'session-1' })
 
-      const result = await service.register(
-        { ...registerInput, studentNo: '20240001', bindingCode: 'BIND-CODE-001' },
-        {},
-      )
+      const result = await service.register(registerInput, {})
 
       expect(result.user.roles).toEqual([studentRole])
       expect(result.refreshToken).toBeTruthy()
@@ -159,21 +157,21 @@ describe('AuthService', () => {
         email: 'student@example.com',
         code: '123456',
       })
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ realName: '张三' }) }),
+      )
     })
 
     it('携带学号与绑定码注册时关联花名册档案', async () => {
       prisma.user.findUnique.mockResolvedValue(null)
-      prisma.studentProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
+      prisma.studentProfile.findFirst.mockResolvedValue({ id: 'profile-1', name: '张三' })
       prisma.studentProfile.updateMany.mockResolvedValue({ count: 1 })
       prisma.role.findUnique.mockResolvedValue(studentRole)
       prisma.user.create.mockResolvedValue(baseUser)
       prisma.userRole.create.mockResolvedValue({})
       prisma.authSession.create.mockResolvedValue({ id: 'session-1' })
 
-      const result = await service.register(
-        { ...registerInput, studentNo: '20240001', bindingCode: 'BIND-CODE-001' },
-        {},
-      )
+      const result = await service.register(registerInput, {})
 
       expect(result.user.roles).toEqual([studentRole])
       expect(prisma.studentProfile.updateMany).toHaveBeenCalledWith(
@@ -189,10 +187,7 @@ describe('AuthService', () => {
       prisma.studentProfile.findFirst.mockResolvedValue(null)
 
       await expect(
-        service.register(
-          { ...registerInput, studentNo: '20240001', bindingCode: 'WRONG-CODE-001' },
-          {},
-        ),
+        service.register({ ...registerInput, bindingCode: 'WRONG-CODE-001' }, {}),
       ).rejects.toBeInstanceOf(BadRequestException)
 
       expect(emailCodeService.verifyAndConsumeRegisterCode).not.toHaveBeenCalled()
@@ -209,11 +204,13 @@ describe('AuthService', () => {
       expect(prisma.user.create).not.toHaveBeenCalled()
     })
 
-    it('邮箱已登记在花名册但未携带激活码时拒绝注册', async () => {
+    it('未提供激活码时拒绝注册', async () => {
       prisma.user.findUnique.mockResolvedValue(null)
-      prisma.studentProfile.findFirst.mockResolvedValue({ studentNo: '20240001' })
+      prisma.studentProfile.findFirst.mockResolvedValue(null)
 
-      await expect(service.register(registerInput, {})).rejects.toBeInstanceOf(BadRequestException)
+      await expect(
+        service.register({ ...registerInput, bindingCode: '' }, {}),
+      ).rejects.toBeInstanceOf(BadRequestException)
 
       expect(emailCodeService.verifyAndConsumeRegisterCode).not.toHaveBeenCalled()
       expect(prisma.user.create).not.toHaveBeenCalled()
@@ -221,17 +218,12 @@ describe('AuthService', () => {
 
     it('验证码校验失败时不创建用户', async () => {
       prisma.user.findUnique.mockResolvedValue(null)
-      prisma.studentProfile.findFirst.mockResolvedValue({ id: 'profile-1' })
+      prisma.studentProfile.findFirst.mockResolvedValue({ id: 'profile-1', name: '张三' })
       emailCodeService.verifyAndConsumeRegisterCode.mockRejectedValue(
         new BadRequestException({ code: 40011, data: null, message: '邮箱验证码不正确' }),
       )
 
-      await expect(
-        service.register(
-          { ...registerInput, studentNo: '20240001', bindingCode: 'BIND-CODE-001' },
-          {},
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException)
+      await expect(service.register(registerInput, {})).rejects.toBeInstanceOf(BadRequestException)
       expect(prisma.user.create).not.toHaveBeenCalled()
       expect(prisma.$transaction).not.toHaveBeenCalled()
     })
