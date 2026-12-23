@@ -14,17 +14,23 @@ export interface ImportRowVerdict {
 export interface ImportPreviewContext {
   actorUserId: string
   batchId: string | null
+  /** 已存在行是否按表格覆盖更新；目前仅教职工导入支持 */
+  overwriteExisting?: boolean
 }
 
 export interface ImportConfirmContext {
   actorUserId: string
   batchId: string | null
   jobId: string
+  /** 已存在行是否按表格覆盖更新；目前仅教职工导入支持 */
+  overwriteExisting?: boolean
 }
 
 export interface ImportConfirmResult {
   insertedRows: number
   skippedRows: number
+  /** 覆盖模式下按表格更新的已存在行数 */
+  updatedRows?: number
 }
 
 /**

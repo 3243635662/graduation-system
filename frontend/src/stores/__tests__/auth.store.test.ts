@@ -74,14 +74,14 @@ describe('auth store', () => {
       emailCode: '123456',
       password: 'password123',
       confirmPassword: 'password123',
-      studentNo: '20230001',
+      identityNo: '20230001',
       bindingCode: 'ABCD1234',
       hvTicket: 'ticket-1',
     })
 
     expect(authApi.register).toHaveBeenCalledWith(
       expect.objectContaining({
-        studentNo: '20230001',
+        identityNo: '20230001',
         bindingCode: 'ABCD1234',
         emailCode: '123456',
       }),
@@ -101,7 +101,7 @@ describe('auth store', () => {
         emailCode: '000000',
         password: 'password123',
         confirmPassword: 'password123',
-        studentNo: '20230001',
+        identityNo: '20230001',
         bindingCode: 'ABCD1234',
         hvTicket: 'ticket-1',
       }),

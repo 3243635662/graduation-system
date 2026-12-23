@@ -40,6 +40,7 @@ function userRow(overrides: Record<string, unknown> = {}) {
     realName: '张三',
     email: 'zhangsan@example.test',
     status: 'ACTIVE',
+    emailVerifiedAt: NOW,
     lastLoginAt: null,
     createdAt: NOW,
     deletedAt: null,
@@ -150,13 +151,33 @@ function createHarness(
 describe('UsersService.list', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('账号查询默认只包含 ACTIVE、未删除用户', async () => {
+  it('账号查询默认只包含已完成注册、未删除用户，且不默认按状态过滤', async () => {
     const harness = createHarness()
 
     await harness.service.list('actor-1', { page: 1, pageSize: 10 })
 
-    expect(JSON.stringify(harness.whereCalls[0])).toContain('"deletedAt":null')
-    expect(JSON.stringify(harness.whereCalls[0])).toContain('"status":"ACTIVE"')
+    const where = JSON.stringify(harness.whereCalls[0])
+    const and = (harness.whereCalls[0] as { AND: Array<Record<string, unknown>> }).AND
+
+    expect(where).toContain('"deletedAt":null')
+    expect(where).toContain('"emailVerifiedAt":{"not":null}')
+    expect(and.some((item) => Object.prototype.hasOwnProperty.call(item, 'status'))).toBe(false)
+  })
+
+  it('指定 status 时仍按账号状态精确过滤', async () => {
+    const harness = createHarness()
+
+    await harness.service.list('actor-1', { page: 1, pageSize: 10, status: 'DISABLED' })
+
+    expect(JSON.stringify(harness.whereCalls[0])).toContain('"status":"DISABLED"')
+  })
+
+  it('教职工可见性不再要求必须具备教师身份', async () => {
+    const harness = createHarness()
+
+    await harness.service.list('actor-1', { page: 1, pageSize: 10 })
+
+    expect(JSON.stringify(harness.whereCalls[0])).not.toContain('"teacherProfile"')
   })
 
   it('MAJOR_ADMIN 只看到范围内学生档案，看不到范围外教师档案与角色', async () => {

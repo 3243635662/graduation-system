@@ -16,6 +16,7 @@ import { CounselorClassAssignmentController } from './counselor-class-assignment
 import { CounselorClassAssignmentService } from './counselor-class-assignment.service.js'
 import { MyClassesController } from './my-classes.controller.js'
 import { MyClassesService } from './my-classes.service.js'
+import { PersonnelActivationService } from './personnel-activation.service.js'
 import { PersonnelProfileController } from './personnel-profile.controller.js'
 import { PersonnelProfileService } from './personnel-profile.service.js'
 import { StaffAccountController } from './staff-account.controller.js'
@@ -67,6 +68,7 @@ import { TeacherProfileService } from './teacher-profile.service.js'
     StudentProfileService,
     StudentActivationService,
     PersonnelProfileService,
+    PersonnelActivationService,
     TeacherProfileService,
     TeacherClassDutyService,
     CounselorClassAssignmentService,

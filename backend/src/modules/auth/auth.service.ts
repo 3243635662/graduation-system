@@ -280,6 +280,21 @@ export class AuthService {
    * 用户需要重新获取验证码，这是可接受的；反过来绝不允许「未验证就注册成功」。
    */
   async register(input: RegisterInput, meta: SessionMeta): Promise<SessionResult> {
+    const identityNo = input.identityNo.trim()
+    if (!input.bindingCode) throw new BadRequestException('注册必须提供身份激活码')
+    const bindingCodeHash = hashBindingCode(input.bindingCode)
+    const normalizedEmail = input.email.trim().toLowerCase()
+
+    const personnelCandidate = await this.prisma.personnelProfile.findFirst({
+      where: {
+        employeeNo: identityNo,
+        activationCodeHash: bindingCodeHash,
+        user: { email: normalizedEmail, emailVerifiedAt: null, status: 'ACTIVE' },
+      },
+      select: { id: true },
+    })
+    if (personnelCandidate) return this.registerPersonnel(input, meta)
+
     // 先查重复，避免白白消耗一次有效验证码
     const existing = await this.prisma.user.findUnique({
       where: { email: input.email },
@@ -291,15 +306,9 @@ export class AuthService {
     }
 
     // 绑定码先做只读校验，避免校验失败却白白消耗邮箱验证码
-    if (!input.studentNo || !input.bindingCode) {
-      throw new BadRequestException('注册必须提供学号和激活码')
-    }
-
-    const bindingCodeHash = hashBindingCode(input.bindingCode)
-
     const rosterCandidate = await this.prisma.studentProfile.findFirst({
       where: {
-        studentNo: input.studentNo.trim(),
+        studentNo: identityNo,
         bindingCodeHash,
         userId: null,
         // 注册邮箱必须与花名册登记邮箱完全一致
@@ -309,7 +318,7 @@ export class AuthService {
     })
 
     if (!rosterCandidate) {
-      throw new BadRequestException('学号、邮箱或激活码校验失败')
+      throw new BadRequestException('学号/工号、邮箱或激活码校验失败')
     }
 
     // 原子校验并消费验证码；Redis 不可用时抛出 503，绝不降级放行
@@ -373,7 +382,7 @@ export class AuthService {
       const bound = await tx.studentProfile.updateMany({
         where: {
           id: rosterCandidate.id,
-          studentNo: input.studentNo.trim(),
+          studentNo: identityNo,
           name: rosterCandidate.name,
           email: input.email.trim().toLowerCase(),
           bindingCodeHash,
@@ -409,6 +418,56 @@ export class AuthService {
     }
   }
 
+  /** 激活预置的教职工账号：原有角色与档案保留，只设置本人邮箱验证状态和密码。 */
+  private async registerPersonnel(input: RegisterInput, meta: SessionMeta): Promise<SessionResult> {
+    const identityNo = input.identityNo.trim()
+    const bindingCodeHash = hashBindingCode(input.bindingCode)
+    const normalizedEmail = input.email.trim().toLowerCase()
+    const profile = await this.prisma.personnelProfile.findFirst({
+      where: {
+        employeeNo: identityNo,
+        activationCodeHash: bindingCodeHash,
+        user: { email: normalizedEmail, emailVerifiedAt: null, status: 'ACTIVE' },
+      },
+      select: { id: true, userId: true },
+    })
+    if (!profile) throw new BadRequestException('工号、邮箱或激活码校验失败')
+
+    await this.emailCodeService.verifyAndConsumeRegisterCode({
+      email: normalizedEmail,
+      code: input.emailCode,
+    })
+
+    const passwordHash = await hashPassword(input.password)
+    await this.prisma.$transaction(async (tx) => {
+      const account = await tx.user.updateMany({
+        where: {
+          id: profile.userId,
+          email: normalizedEmail,
+          emailVerifiedAt: null,
+          status: 'ACTIVE',
+        },
+        data: { passwordHash, emailVerifiedAt: new Date() },
+      })
+      if (account.count !== 1) throw new BadRequestException('该账号已激活或资料已变更')
+
+      const activated = await tx.personnelProfile.updateMany({
+        where: {
+          id: profile.id,
+          employeeNo: identityNo,
+          activationCodeHash: bindingCodeHash,
+        },
+        data: { activationCodeHash: null, activationSentAt: null },
+      })
+      if (activated.count !== 1) throw new BadRequestException('激活码已失效，请重新获取')
+    })
+
+    return this.login(
+      { identifier: normalizedEmail, password: input.password, hvTicket: input.hvTicket },
+      meta,
+    )
+  }
+
   /**
    * 邮箱验证码重置/修改密码
    *
@@ -427,7 +486,7 @@ export class AuthService {
 
     const user = await this.prisma.user.findUnique({
       where: { email },
-      select: { id: true, status: true },
+      select: { id: true, status: true, emailVerifiedAt: true },
     })
 
     if (!user) {
@@ -436,6 +495,9 @@ export class AuthService {
 
     if (user.status !== 'ACTIVE') {
       throw new ForbiddenException('账号已被禁用或锁定，无法修改密码')
+    }
+    if (!user.emailVerifiedAt) {
+      throw new BadRequestException('账号尚未激活，请使用学校发送的激活码完成激活')
     }
 
     const passwordHash = await hashPassword(input.password)

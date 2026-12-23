@@ -297,7 +297,10 @@ const roleBadgesByUserId = computed(() => {
 </script>
 
 <template>
-  <BasicPage title="账号管理" description="查看授权组织范围内的账号、角色与人员档案摘要。">
+  <BasicPage
+    title="账号管理"
+    description="查看授权组织范围内已完成注册的账号、角色与人员档案摘要。"
+  >
     <template #actions>
       <RefreshButton :disabled="loading" :loading="refreshing" @click="refresh" />
     </template>

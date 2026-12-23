@@ -100,7 +100,7 @@ const form = useForm({
     emailCode: '',
     password: '',
     confirmPassword: '',
-    studentNo: '',
+    identityNo: '',
     bindingCode: '',
   } satisfies RegisterFormValues,
   // 整表只在提交时校验一次，避免单个输入框失焦就点亮所有报错
@@ -124,7 +124,7 @@ const form = useForm({
       emailCode: value.emailCode,
       password: value.password,
       confirmPassword: value.confirmPassword,
-      studentNo: value.studentNo,
+      identityNo: value.identityNo,
       bindingCode: value.bindingCode,
     }
 
@@ -221,7 +221,7 @@ const fieldValidators = {
   confirmPassword: lazyValidate(registerFieldSchemas.confirmPassword, (value) =>
     value === form.state.values.password ? [] : [{ message: 'validation.passwordMismatch' }],
   ),
-  studentNo: lazyValidate(registerFieldSchemas.studentNo),
+  identityNo: lazyValidate(registerFieldSchemas.identityNo),
   bindingCode: lazyValidate(registerFieldSchemas.bindingCode),
 }
 
@@ -615,35 +615,35 @@ const stepItems = computed(() => registerSteps.map((item, index) => ({ ...item, 
                 </Field>
               </template>
             </form.Field>
-            <div class="grid grid-cols-2 gap-2">
-              <form.Field name="studentNo" :validators="fieldValidators.studentNo">
-                <template #default="{ field, state }">
-                  <Field :data-invalid="state.meta.errors.length > 0">
-                    <FieldLabel :for="field.name" class="sr-only">
-                      {{ $t('registerForm.studentNoLabel') }}
-                    </FieldLabel>
-                    <Input
-                      :id="field.name"
-                      :model-value="field.state.value"
-                      type="text"
-                      autocomplete="off"
-                      :placeholder="$t('registerForm.studentNoPlaceholder')"
-                      class="w-full h-9 px-2.5 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
-                      :aria-invalid="state.meta.errors.length > 0"
-                      @update:model-value="
-                        (value: string | number) => field.handleChange(String(value))
-                      "
-                      @blur="field.handleBlur"
-                    />
-                    <FieldError
-                      smooth
-                      :errors="translateErrors(state.meta.errors)"
-                      class="text-[11px] leading-tight"
-                    />
-                  </Field>
-                </template>
-              </form.Field>
+            <form.Field name="identityNo" :validators="fieldValidators.identityNo">
+              <template #default="{ field, state }">
+                <Field :data-invalid="state.meta.errors.length > 0">
+                  <FieldLabel :for="field.name" class="sr-only">
+                    {{ $t('registerForm.identityNoLabel') }}
+                  </FieldLabel>
+                  <Input
+                    :id="field.name"
+                    :model-value="field.state.value"
+                    type="text"
+                    autocomplete="off"
+                    :placeholder="$t('registerForm.identityNoPlaceholder')"
+                    class="w-full h-9 px-2.5 rounded-lg bg-muted/60 border border-input aria-invalid:border-destructive/60 text-xs text-foreground placeholder:text-muted-foreground focus:bg-background transition-all duration-200"
+                    :aria-invalid="state.meta.errors.length > 0"
+                    @update:model-value="
+                      (value: string | number) => field.handleChange(String(value))
+                    "
+                    @blur="field.handleBlur"
+                  />
+                  <FieldError
+                    smooth
+                    :errors="translateErrors(state.meta.errors)"
+                    class="text-[11px] leading-tight"
+                  />
+                </Field>
+              </template>
+            </form.Field>
 
+            <div class="grid grid-cols-1 gap-2">
               <form.Field name="bindingCode" :validators="fieldValidators.bindingCode">
                 <template #default="{ field, state }">
                   <Field :data-invalid="state.meta.errors.length > 0">

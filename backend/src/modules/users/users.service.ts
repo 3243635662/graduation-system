@@ -197,6 +197,7 @@ export class UsersService {
         AND: [
           { id: userId },
           { deletedAt: null },
+          { emailVerifiedAt: { not: null } },
           this.visibilityWhere(orgIds, qualifiedCoordinators.userIds),
         ],
       },
@@ -393,10 +394,10 @@ export class UsersService {
       OR: [
         { studentProfile: { classId: { in: orgIds } } },
         {
-          // 教师账号可见性：正式组织归属落在范围内，且确实存在教师身份
+          // 教职工账号可见性：只看正式组织归属，不再要求必须具备教师身份。
+          // 未注册的预建账号由 emailVerifiedAt 过滤，不在这里按档案类型区分。
           personnelProfile: {
             primaryOrganizationUnitId: { in: orgIds },
-            teacherProfile: { isNot: null },
           },
         },
         {
@@ -433,9 +434,15 @@ export class UsersService {
     const now = new Date()
     const and: Prisma.UserWhereInput[] = [
       { deletedAt: null },
-      { status: query.status ?? 'ACTIVE' },
+      // 账号管理只列已完成注册的账号；学生与教职工现在都走同一套激活码注册流程。
+      { emailVerifiedAt: { not: null } },
       this.visibilityWhere(orgIds, qualifiedCoordinatorUserIds),
     ]
+
+    // 不传 status 时不再默认 ACTIVE：“全部状态”应覆盖启用/禁用/锁定。
+    if (query.status) {
+      and.push({ status: query.status })
+    }
 
     if (query.keyword) {
       and.push({

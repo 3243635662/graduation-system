@@ -45,11 +45,23 @@ const templateQuerySchema = z.object({
   format: z.enum(['xlsx', 'csv']).default('xlsx'),
 })
 
+const overwriteFormFlag = z
+  .enum(['true', 'false'])
+  .optional()
+  .transform((value) => value === 'true')
+
 const previewBodySchema = z.object({
   type: importTypeSchema,
   batchId: z.uuid().optional().nullable(),
   organizationUnitId: z.uuid().optional().nullable(),
+  overwriteExisting: overwriteFormFlag,
 })
+
+const confirmBodySchema = z
+  .object({
+    overwriteExisting: z.boolean().optional(),
+  })
+  .default({})
 
 const jobIdParamSchema = z.object({ jobId: z.uuid() })
 
@@ -64,6 +76,7 @@ const editRowsBodySchema = z.object({
     )
     .max(1000)
     .default([]),
+  overwriteExisting: z.boolean().optional(),
 })
 
 const rowsQuerySchema = z.object({
@@ -118,6 +131,7 @@ export class ImportCenterController {
       actorUserId: authUser.userId,
       batchId: body.batchId ?? null,
       organizationUnitId: body.organizationUnitId ?? null,
+      overwriteExisting: body.overwriteExisting,
       fileName: file.originalname,
       mimeType: file.mimetype,
       buffer: file.buffer,
@@ -170,6 +184,7 @@ export class ImportCenterController {
       actorUserId: authUser.userId,
       edits: body.edits,
       version: body.version,
+      overwriteExisting: body.overwriteExisting,
     })
   }
 
@@ -179,8 +194,13 @@ export class ImportCenterController {
   async confirm(
     @CurrentUser() authUser: AuthUserContext,
     @Param({ schema: jobIdParamSchema }) params: z.infer<typeof jobIdParamSchema>,
+    @Body({ schema: confirmBodySchema }) body: z.infer<typeof confirmBodySchema>,
   ) {
-    return this.service.confirm({ jobId: params.jobId, actorUserId: authUser.userId })
+    return this.service.confirm({
+      jobId: params.jobId,
+      actorUserId: authUser.userId,
+      overwriteExisting: body.overwriteExisting,
+    })
   }
 
   @Post('jobs/:jobId/cancel')

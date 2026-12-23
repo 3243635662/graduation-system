@@ -115,15 +115,22 @@ export class EmailCodeService {
     const email = normalizeEmail(options.email)
     const emailHash = hashIdentifier(this.config.pepper, 'email', email)
 
-    // 0. 注册邮箱白名单：只有花名册已登记且尚未绑定的邮箱才能获取注册码
+    // 0. 注册邮箱白名单：允许未绑定学生花名册，以及已导入但未激活的教职工账号。
     const rosterProfile = await this.prisma.studentProfile.findFirst({
       where: { email, userId: null },
       select: { id: true },
     })
+    const personnelProfile = await this.prisma.personnelProfile.findFirst({
+      where: {
+        activationCodeHash: { not: null },
+        user: { email, emailVerifiedAt: null, status: 'ACTIVE' },
+      },
+      select: { id: true },
+    })
 
-    if (!rosterProfile) {
+    if (!rosterProfile && !personnelProfile) {
       throw this.badRequest(
-        '该邮箱未在学生花名册中登记，无法获取注册验证码',
+        '该邮箱未登记在待激活的学生或教职工档案中，无法获取注册验证码',
         EMAIL_CODE_ERROR_CODE.NOT_IN_ROSTER,
       )
     }
@@ -169,10 +176,10 @@ export class EmailCodeService {
     // 5. 邮箱已注册：不发送、不暴露，返回与成功完全一致的结构
     const existing = await this.prisma.user.findUnique({
       where: { email },
-      select: { id: true },
+      select: { id: true, emailVerifiedAt: true },
     })
 
-    if (existing) return this.buildResult()
+    if (existing?.emailVerifiedAt) return this.buildResult()
 
     // 6. 生成验证码并保存摘要（Hash：digest / attempts，Key 自带 TTL）
     const code = generateSixDigitCode()
@@ -302,10 +309,10 @@ export class EmailCodeService {
     // 5. 账号检查：不存在或非正常状态则静默返回成功结构，避免账号枚举
     const existing = await this.prisma.user.findUnique({
       where: { email },
-      select: { id: true, realName: true, status: true },
+      select: { id: true, realName: true, status: true, emailVerifiedAt: true },
     })
 
-    if (!existing || existing.status !== 'ACTIVE') {
+    if (!existing || existing.status !== 'ACTIVE' || !existing.emailVerifiedAt) {
       return this.buildResult()
     }
 

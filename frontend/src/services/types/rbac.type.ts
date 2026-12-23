@@ -273,9 +273,11 @@ export interface PersonnelProfileItem {
   organizationName: string
   organizationType: OrganizationType
   realName: string
-  email: string
+  email: string | null
   phone: string | null
   accountStatus: UserStatus
+  isActivated: boolean
+  activationSentAt: string | null
   isTeacher: boolean
   teacherNo: string | null
   title: string | null
@@ -294,7 +296,7 @@ export interface PersonnelProfileDetail {
   account: {
     id: string
     realName: string
-    email: string
+    email: string | null
     phone: string | null
     avatarUrl: string | null
     status: UserStatus
@@ -346,9 +348,10 @@ export interface TeacherProfileItem {
   organizationType: OrganizationType
   userId: string
   realName: string
-  email: string
+  email: string | null
   phone: string | null
   accountStatus: UserStatus
+  isActivated: boolean
   updatedAt: string
 }
 

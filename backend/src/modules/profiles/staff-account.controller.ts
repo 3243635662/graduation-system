@@ -33,7 +33,7 @@ export class StaffAccountController {
   @ApiOperation({ summary: '学校创建教职工账号（教师授予 TEACHER，其余不推断角色）' })
   @ApiSuccessResponse({
     status: 201,
-    description: '创建成功，临时密码仅返回一次',
+    description: '创建成功，教职工可通过登记邮箱接收激活码并自行设置密码',
     dataSchema: { type: 'object' },
   })
   @ApiErrorResponse({
@@ -58,6 +58,7 @@ export class StaffAccountController {
       {
         employeeNo: body.employeeNo,
         name: body.name,
+        email: body.email,
         primaryOrganizationUnitId: body.primaryOrganizationUnitId,
         kind: body.kind,
         positionName: body.positionName,

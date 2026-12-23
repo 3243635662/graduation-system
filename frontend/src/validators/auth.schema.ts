@@ -76,17 +76,18 @@ const confirmPasswordSchema = z.string().min(1, 'validation.confirmPasswordRequi
  *
  * 注册必须同时提供学号与激活码；姓名由服务端从花名册记录中读取。
  */
-const studentNoSchema = z
+const identityNoSchema = z
   .string()
   .trim()
-  .regex(/^[A-Za-z0-9_-]{0,32}$/, 'validation.studentNoFormat')
+  .min(1, 'validation.required')
+  .max(32, 'validation.identityNoFormat')
+  .regex(/^[A-Za-z0-9_-]+$/, 'validation.identityNoFormat')
 
 const bindingCodeSchema = z
   .string()
   .trim()
   .regex(/^[A-Za-z0-9_-]{0,64}$/, 'validation.bindingCodeFormat')
 
-const requiredStudentNoSchema = studentNoSchema.min(1, 'validation.required')
 const requiredBindingCodeSchema = bindingCodeSchema.min(6, 'validation.required')
 
 /** 注册整表校验：提交时统一校验，并处理跨字段规则 */
@@ -96,7 +97,7 @@ export const registerSchema = z
     emailCode: emailCodeSchema,
     password: registerPasswordSchema,
     confirmPassword: confirmPasswordSchema,
-    studentNo: requiredStudentNoSchema,
+    identityNo: identityNoSchema,
     bindingCode: requiredBindingCodeSchema,
   })
   .superRefine((data, ctx) => {
@@ -115,7 +116,7 @@ export const registerFieldSchemas = {
   emailCode: emailCodeSchema,
   password: registerPasswordSchema,
   confirmPassword: confirmPasswordSchema,
-  studentNo: requiredStudentNoSchema,
+  identityNo: identityNoSchema,
   bindingCode: requiredBindingCodeSchema,
 } as const
 

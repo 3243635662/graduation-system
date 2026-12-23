@@ -23,7 +23,7 @@ export const createPersonnelProfileSchema = z.object({
   positionName: z.string().trim().max(64, '岗位名称最多 64 个字符').optional(),
 })
 
-/** 学校统一创建教职工账号：工号即登录标识，邮箱留空 */
+/** 学校统一创建教职工账号：工号即登录标识，邮箱用于激活 */
 export const createStaffAccountSchema = z.object({
   employeeNo: z.string().trim().min(1, '工号不能为空').max(32, '工号最多 32 个字符'),
   name: z
@@ -33,6 +33,7 @@ export const createStaffAccountSchema = z.object({
     .max(50, '真实姓名最多 50 个字符')
     .regex(/^[\u4e00-\u9fa5A-Za-z·\s]+$/, '真实姓名只能包含中文、英文字母、间隔号或空格'),
   primaryOrganizationUnitId: z.uuid('必须指定正式组织归属'),
+  email: z.string().trim().toLowerCase().pipe(z.email('邮箱格式不正确')),
   /** 只有教师会建立教师档案并授予 TEACHER；辅导员与工作人员不推断任何角色 */
   kind: z.enum(['TEACHER', 'COUNSELOR', 'STAFF']),
   positionName: z.string().trim().max(64, '岗位名称最多 64 个字符').optional().nullable(),
@@ -67,3 +68,13 @@ export type CreatePersonnelProfileBody = z.infer<typeof createPersonnelProfileSc
 export type CreateStaffAccountBody = z.infer<typeof createStaffAccountSchema>
 export type UpdatePersonnelProfileBody = z.infer<typeof updatePersonnelProfileSchema>
 export type UpdatePersonnelStatusBody = z.infer<typeof updatePersonnelStatusSchema>
+
+export const correctPersonnelEmailSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email('邮箱格式不正确')),
+})
+export type CorrectPersonnelEmailBody = z.infer<typeof correctPersonnelEmailSchema>
+
+export const sendPersonnelActivationSchema = z.object({
+  profileIds: z.array(z.uuid()).min(1).max(500).optional(),
+})
+export type SendPersonnelActivationBody = z.infer<typeof sendPersonnelActivationSchema>

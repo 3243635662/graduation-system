@@ -4,6 +4,7 @@ import { createTransport } from 'nodemailer'
 import { loadSmtpConfig, SmtpConfigError, type SmtpConfig } from './email.config.js'
 import { renderBatchPurgeCodeEmail } from './templates/batch-purge-code.template.js'
 import { renderBindEmailCodeEmail } from './templates/bind-email-code.template.js'
+import { renderPersonnelActivationEmail } from './templates/personnel-activation-code.template.js'
 import { renderRegisterCodeEmail } from './templates/register-code.template.js'
 import { renderResetPasswordCodeEmail } from './templates/reset-password-code.template.js'
 import { renderStudentActivationEmail } from './templates/student-activation-code.template.js'
@@ -115,6 +116,31 @@ export class EmailService implements OnModuleInit {
     } catch (error) {
       // 只记录错误摘要：不含授权码、不含激活码、不含正文
       this.logger.error(`学生激活码邮件发送失败：${this.describeError(error)}`)
+      throw createServiceUnavailable('激活码邮件发送失败，请稍后重试')
+    }
+  }
+
+  async sendPersonnelActivationCode(
+    options: SendRegisterCodeOptions & { employeeNo: string },
+  ): Promise<void> {
+    const { transporter, config } = this.ensureTransporter()
+    const mail = renderPersonnelActivationEmail({
+      code: options.code,
+      employeeNo: options.employeeNo,
+      appName: config.fromName,
+      displayName: options.displayName ?? null,
+    })
+
+    try {
+      await transporter.sendMail({
+        from: { name: config.fromName, address: config.from },
+        to: options.to,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+      })
+    } catch (error) {
+      this.logger.error(`教职工激活码邮件发送失败：${this.describeError(error)}`)
       throw createServiceUnavailable('激活码邮件发送失败，请稍后重试')
     }
   }

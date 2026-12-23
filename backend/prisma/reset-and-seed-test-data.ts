@@ -908,6 +908,15 @@ function writeLargeImportFiles(): string[] {
 
   const staffRows: Array<Array<string | number | null>> = []
   let staffIndex = 0
+  const staffEmail = (employeeNo: string) => {
+    if (employeeNo === 'EMP0001') return 'h3212278838@gmail.com'
+    const suffix = [...employeeNo]
+      .reduce((acc, char) => (acc * 31 + char.charCodeAt(0)) % 0xffff, 7)
+      .toString(16)
+      .padStart(4, '0')
+
+    return `${employeeNo.toLowerCase()}-${suffix}@demo.local`
+  }
   const addStaff = (
     organizationCode: string,
     kind: '教师' | '辅导员' | '工作人员',
@@ -920,11 +929,13 @@ function writeLargeImportFiles(): string[] {
     staffRows.push([
       employeeNo,
       pickName(500 + staffIndex),
+      staffEmail(employeeNo),
       organizationCode,
       kind,
       positionName,
       kind === '教师' ? `T${String(staffIndex).padStart(4, '0')}` : '',
       title,
+      '在职',
     ])
   }
 
@@ -935,15 +946,27 @@ function writeLargeImportFiles(): string[] {
   }
   for (const major of MAJORS) addStaff(major.code, '辅导员', '辅导员')
 
-  staffRows.push(['EMP9001', '黄文博（工号重复测试）', 'ACCT', '教师', '专任教师', 'T9001', '讲师'])
+  staffRows.push([
+    'EMP9001',
+    '黄文博（工号重复测试）',
+    staffEmail('EMP9001'),
+    'ACCT',
+    '教师',
+    '专任教师',
+    'T9001',
+    '讲师',
+    '在职',
+  ])
   staffRows.push([
     'EMP9004',
     '周雨萱（组织编码不存在测试）',
+    staffEmail('EMP9004'),
     'NOT_EXIST',
     '教师',
     '专任教师',
     'T9004',
     '讲师',
+    '在职',
   ])
 
   const batchRosterRows: Array<Array<string | number | null>> = [...students, specialStudent]
@@ -1033,7 +1056,10 @@ function writeLargeImportFiles(): string[] {
     },
     {
       name: '03-staff.csv',
-      content: csv(['工号', '姓名', '组织编码', '人员类型', '岗位', '教师工号', '职称'], staffRows),
+      content: csv(
+        ['工号', '姓名', '邮箱', '组织编码', '人员类型', '岗位', '教师工号', '职称', '任职状态'],
+        staffRows,
+      ),
     },
     {
       name: '04-batch-roster.csv',

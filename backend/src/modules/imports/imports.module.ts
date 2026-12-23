@@ -4,6 +4,7 @@ import { PrismaModule } from '../../prisma/prisma.module.js'
 import { AuditModule } from '../audit/audit.module.js'
 import { AuthModule } from '../auth/auth.module.js'
 import { FilesModule } from '../files/files.module.js'
+import { MenusModule } from '../menus/menus.module.js'
 import { ProfilesModule } from '../profiles/profiles.module.js'
 import { RoleAssignmentsModule } from '../rbac/assignments/role-assignments.module.js'
 import { AuthorizationModule } from '../rbac/authorization/authorization.module.js'
@@ -32,6 +33,7 @@ import { ImportJobService } from './import-job.service.js'
     AuthModule,
     AuthorizationModule,
     FilesModule,
+    MenusModule,
     OrganizationModule,
     RoleAssignmentsModule,
     ProfilesModule,

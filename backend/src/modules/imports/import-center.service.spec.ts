@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../../prisma/prisma.service.js'
 import type { AuditService } from '../audit/audit.service.js'
 import type { FilesService } from '../files/files.service.js'
+import type { MenuCacheInvalidatorService } from '../menus/menu-cache-invalidator.service.js'
 import type { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
 import { ImportCenterService } from './import-center.service.js'
 import type { ImportHandler, ImportRowVerdict } from './import-handler.js'
@@ -119,16 +120,21 @@ function harness(handler: ImportHandler) {
     findPermissionAssignments: vi.fn(async () => []),
   }
 
+  const menuCacheInvalidator = {
+    invalidate: vi.fn(async () => true),
+  }
+
   const service = new ImportCenterService(
     prisma as unknown as PrismaService,
     jobs as unknown as ImportJobService,
     audit as unknown as AuditService,
     scope as unknown as OrganizationScopeService,
     files as unknown as FilesService,
+    menuCacheInvalidator as unknown as MenuCacheInvalidatorService,
     [handler],
   )
 
-  return { service, jobs, audit, scope, files, prisma, handler }
+  return { service, jobs, audit, scope, files, prisma, handler, menuCacheInvalidator }
 }
 
 const csv = Buffer.from('\uFEFF工号\r\nT001\r\n', 'utf8')
@@ -168,7 +174,7 @@ describe('ImportCenterService', () => {
       errorMessage: null,
       entityId: null,
     })
-    const { service, jobs, audit, prisma } = harness(handler)
+    const { service, jobs, audit, prisma, menuCacheInvalidator } = harness(handler)
 
     const result = await service.confirm({ jobId: 'job-1', actorUserId: 'actor-1' })
 
@@ -182,6 +188,9 @@ describe('ImportCenterService', () => {
       skippedRows: 0,
     })
     expect(result.insertedRows).toBe(1)
+    expect(menuCacheInvalidator.invalidate).toHaveBeenCalledWith(
+      'import.center.confirm:PERSONNEL_ROSTER',
+    )
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'import.center.confirm' }),
     )

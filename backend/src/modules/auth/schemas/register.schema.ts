@@ -18,7 +18,7 @@ export const emailSchema = z
   .pipe(z.email('邮箱格式不正确'))
 
 /**
- * 学生注册 Schema
+ * 学生或教职工激活注册 Schema
  *
  * 密码不做 trim，避免改变用户实际密码。
  * confirmPassword 必须与 password 一致，由 superRefine 做跨字段校验。
@@ -31,10 +31,10 @@ export const registerSchema = z
     password: z.string().min(8, '密码至少 8 位').max(128, '密码最多 128 位'),
     confirmPassword: z.string().min(1, '请再次输入密码'),
     /**
-     * 学校花名册绑定信息。注册必须用学号和激活码证明身份；
+     * 学校花名册绑定信息。注册必须用学号或工号和激活码证明身份；
      * 用户姓名由后端从匹配的花名册记录中读取。
      */
-    studentNo: z.string().trim().min(1).max(32),
+    identityNo: z.string().trim().min(1).max(32),
     bindingCode: z.string().trim().min(6).max(64),
     /** 行为验证码一次性票据 */
     hvTicket: hvTicketSchema,

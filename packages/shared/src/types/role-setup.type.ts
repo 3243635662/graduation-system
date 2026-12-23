@@ -4,6 +4,7 @@ export type StaffKind = 'TEACHER' | 'COUNSELOR' | 'STAFF'
 export interface CreateStaffAccountInput {
   employeeNo: string
   name: string
+  email: string
   primaryOrganizationUnitId: string
   kind: StaffKind
   positionName?: string | null
@@ -15,8 +16,6 @@ export interface StaffAccountResult {
   user: { id: string; realName: string }
   personnelProfile: { id: string; userId: string; employeeNo: string }
   teacherProfile: { id: string; teacherNo: string } | null
-  /** 临时密码仅创建时返回一次 */
-  temporaryPassword: string
 }
 
 export interface BindStudentProfileInput {

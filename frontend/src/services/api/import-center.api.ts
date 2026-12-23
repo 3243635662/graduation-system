@@ -59,6 +59,7 @@ export function previewImport(input: {
   type: ImportCenterType
   batchId?: string
   organizationUnitId?: string
+  overwriteExisting?: boolean
   file: File
 }): Promise<{ job: ImportJobItem; rows: { list: ImportRowItem[]; total: number } }> {
   const body = new FormData()
@@ -66,6 +67,7 @@ export function previewImport(input: {
   body.append('type', input.type)
   if (input.batchId) body.append('batchId', input.batchId)
   if (input.organizationUnitId) body.append('organizationUnitId', input.organizationUnitId)
+  body.append('overwriteExisting', String(input.overwriteExisting === true))
   body.append('file', input.file)
 
   return apiRequest(`${API}/preview`, {
@@ -111,19 +113,27 @@ export function updateImportRows(
   jobId: string,
   version: number,
   edits: ImportRowEdit[],
+  overwriteExisting?: boolean,
 ): Promise<{ job: ImportJobItem; rows: { list: ImportRowItem[]; total: number } }> {
   return apiRequest(`${API}/jobs/${jobId}/rows`, {
     method: 'PATCH',
-    body: { version, edits },
+    body: { version, edits, overwriteExisting },
     timeout: LONG_RUNNING_API_TIMEOUT,
   })
 }
 
 export function confirmImport(
   jobId: string,
-): Promise<{ job: ImportJobItem; insertedRows: number; skippedRows: number }> {
+  overwriteExisting?: boolean,
+): Promise<{
+  job: ImportJobItem
+  insertedRows: number
+  skippedRows: number
+  updatedRows?: number
+}> {
   return apiRequest(`${API}/jobs/${jobId}/confirm`, {
     method: 'POST',
+    body: { overwriteExisting },
     timeout: LONG_RUNNING_API_TIMEOUT,
   })
 }

@@ -23,15 +23,20 @@ import type { AuthUserContext } from '../auth/types/auth-user.type.js'
 import { OrganizationScopeService } from '../rbac/authorization/organization-scope.service.js'
 import { PermissionsGuard } from '../rbac/authorization/permissions.guard.js'
 import { RequirePermissions } from '../rbac/authorization/require-permissions.decorator.js'
+import { PersonnelActivationService } from './personnel-activation.service.js'
 import {
   createPersonnelProfileSchema,
   personnelProfileListQuerySchema,
   updatePersonnelProfileSchema,
   updatePersonnelStatusSchema,
+  correctPersonnelEmailSchema,
+  sendPersonnelActivationSchema,
   type CreatePersonnelProfileBody,
   type PersonnelProfileListQuery,
   type UpdatePersonnelProfileBody,
   type UpdatePersonnelStatusBody,
+  type CorrectPersonnelEmailBody,
+  type SendPersonnelActivationBody,
 } from './personnel-profile.schema.js'
 import { PersonnelProfileService } from './personnel-profile.service.js'
 
@@ -50,6 +55,7 @@ export class PersonnelProfileController {
   constructor(
     private readonly service: PersonnelProfileService,
     private readonly scopeService: OrganizationScopeService,
+    private readonly activation: PersonnelActivationService,
   ) {}
 
   @Get()
@@ -202,6 +208,40 @@ export class PersonnelProfileController {
     )
 
     return this.service.updateStatus(params.id, body.status, authUser.userId)
+  }
+
+  @Post('activations/send')
+  @RequirePermissions(PermissionCode.PERSONNEL_PROFILE_UPDATE)
+  @ApiOperation({ summary: '按授权组织范围向未激活教职工发送激活码，可指定档案 ID' })
+  @ApiSuccessResponse({ description: '发送完成', dataSchema: { type: 'object' } })
+  async sendActivations(
+    @CurrentUser() authUser: AuthUserContext,
+    @Body({ schema: sendPersonnelActivationSchema }) body: SendPersonnelActivationBody,
+  ) {
+    return this.activation.sendBatch(authUser.userId, body.profileIds)
+  }
+
+  @Post(':id/activations/send')
+  @RequirePermissions(PermissionCode.PERSONNEL_PROFILE_UPDATE)
+  @ApiOperation({ summary: '向单个未激活教职工发送激活码' })
+  @ApiSuccessResponse({ description: '发送完成', dataSchema: { type: 'object' } })
+  async sendActivation(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: idParamSchema }) params: IdParam,
+  ) {
+    return this.activation.sendBatch(authUser.userId, [params.id])
+  }
+
+  @Patch(':id/email')
+  @RequirePermissions(PermissionCode.PERSONNEL_PROFILE_UPDATE)
+  @ApiOperation({ summary: '修正未激活教职工的档案邮箱' })
+  @ApiSuccessResponse({ description: '修改成功', dataSchema: { type: 'object' } })
+  async correctEmail(
+    @CurrentUser() authUser: AuthUserContext,
+    @Param({ schema: idParamSchema }) params: IdParam,
+    @Body({ schema: correctPersonnelEmailSchema }) body: CorrectPersonnelEmailBody,
+  ) {
+    return this.activation.correctEmail(params.id, body.email, authUser.userId)
   }
 
   /** 列表范围：授权组织子树；organizationId 只能收窄，不能扩大 */

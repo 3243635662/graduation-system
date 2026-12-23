@@ -10,6 +10,7 @@
  */
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { BasicPage } from '@/components/global-layout'
+import MailBatchSendDialog from '@/components/mail-batch-send-dialog.vue'
 import RefreshButton from '@/components/refresh-button.vue'
 import StatusBadge from '@/components/status-badge.vue'
 import { Badge } from '@/components/ui/badge'
@@ -79,8 +80,8 @@ import {
   teacherEditSchema,
   toOptionalText,
 } from '@/validators/rbac.schema'
-import { MoreHorizontalIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { MailIcon, MoreHorizontalIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from '@lucide/vue'
+import { computed, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
@@ -145,6 +146,98 @@ const personnelPage = personnelList.page
 const personnelPageSize = personnelList.pageSize
 const personnelLoading = personnelList.loading
 const personnelError = personnelList.error
+const selectedPersonnelKeys = ref<string[]>([])
+const personnelSelectionMode = ref(false)
+const selectedPersonnelCount = computed(() => selectedPersonnelKeys.value.length)
+const isPersonnelRowSelectable = (row: PersonnelProfileItem): boolean =>
+  !row.isActivated && Boolean(row.email)
+
+type PersonnelActivationTarget =
+  | { mode: 'all' }
+  | { mode: 'selected'; profileIds: string[] }
+  | { mode: 'single'; profileId: string; employeeNo: string | null; email: string | null }
+
+const activationDialog = shallowRef<InstanceType<typeof MailBatchSendDialog> | null>(null)
+const activationOpen = ref(false)
+const activationSending = ref(false)
+const activationTarget = ref<PersonnelActivationTarget>({ mode: 'all' })
+const activationResult = shallowRef<{
+  total: number
+  sent: number
+  failed: number
+  errors?: Array<{ employeeNo: string; reason: string }>
+} | null>(null)
+
+const activationDescription = computed(() => {
+  const target = activationTarget.value
+  if (target.mode === 'single') {
+    return `将向 ${target.employeeNo ?? '无工号'}（${target.email ?? '未填写邮箱'}）发送新的激活码。`
+  }
+  if (target.mode === 'selected')
+    return `将向已选中的 ${target.profileIds.length} 位未激活教职工发送激活码。`
+  return '将向当前授权组织范围内全部已登记邮箱且尚未激活的教职工发送激活码。'
+})
+
+function openPersonnelActivation(target: PersonnelActivationTarget): void {
+  activationTarget.value = target
+  activationResult.value = null
+  activationOpen.value = true
+}
+
+function openSelectedPersonnelActivation(): void {
+  if (selectedPersonnelKeys.value.length === 0) return
+  openPersonnelActivation({ mode: 'selected', profileIds: [...selectedPersonnelKeys.value] })
+}
+
+async function handleSendPersonnelActivations(): Promise<void> {
+  const target = activationTarget.value
+  activationSending.value = true
+  try {
+    const result =
+      target.mode === 'single'
+        ? await personnelApi.sendPersonnelActivation(target.profileId)
+        : await personnelApi.sendPersonnelActivations(
+            target.mode === 'selected' ? { profileIds: target.profileIds } : {},
+          )
+    activationResult.value = result
+    const firstError = result.errors[0]
+    const summary = `已发送 ${result.sent} 封，失败 ${result.failed} 封${firstError ? `（${firstError.employeeNo}：${firstError.reason}）` : ''}`
+    if (result.failed > 0) toast.warning(summary)
+    else if (result.sent > 0) toast.success(summary)
+    void personnelList.reload()
+    void teacherList.reload()
+  } catch (error) {
+    activationDialog.value?.markFailed()
+    toast.error(error instanceof Error ? error.message : '发送失败')
+  } finally {
+    activationSending.value = false
+  }
+}
+
+const personnelEmailOpen = ref(false)
+const personnelEmailTarget = ref<PersonnelProfileItem | null>(null)
+const personnelEmailValue = ref('')
+
+function openPersonnelEmail(row: PersonnelProfileItem): void {
+  if (row.isActivated) return
+  personnelEmailTarget.value = row
+  personnelEmailValue.value = row.email ?? ''
+  personnelEmailOpen.value = true
+}
+
+async function savePersonnelEmail(): Promise<void> {
+  const target = personnelEmailTarget.value
+  if (!target) return
+  try {
+    await personnelApi.correctPersonnelEmail(target.id, personnelEmailValue.value)
+    toast.success('档案邮箱已更新，可以发送激活码')
+    personnelEmailOpen.value = false
+    void personnelList.reload()
+    void teacherList.reload()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '邮箱更新失败')
+  }
+}
 
 const personnelColumns: DataTableColumn[] = [
   { key: 'realName', title: '姓名', width: '13%' },
@@ -153,7 +246,7 @@ const personnelColumns: DataTableColumn[] = [
   { key: 'positionName', title: '岗位', width: '14%', hideOnMobile: true },
   { key: 'status', title: '任职状态', width: '11%', align: 'center' },
   { key: 'teacherFlag', title: '教师身份', width: '15%', align: 'center' },
-  { key: 'accountStatus', title: '账号状态', width: '11%', align: 'center', hideOnMobile: true },
+  { key: 'accountStatus', title: '账号状态', width: '15%', align: 'center', hideOnMobile: true },
   { key: 'actions', title: '操作', width: '7%', align: 'center' },
 ]
 
@@ -616,6 +709,49 @@ async function submitTeacherEdit(): Promise<void> {
           </div>
         </div>
 
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2"
+        >
+          <p class="text-xs text-muted-foreground">账号激活通过登记邮箱发送一次性激活码。</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              v-if="canUpdatePersonnel"
+              variant="outline"
+              size="sm"
+              @click="
+                () => {
+                  personnelSelectionMode = !personnelSelectionMode
+                  selectedPersonnelKeys = []
+                }
+              "
+            >
+              {{ personnelSelectionMode ? '完成选择' : '选择发送对象' }}
+            </Button>
+            <Button
+              v-if="canUpdatePersonnel"
+              variant="secondary"
+              size="sm"
+              @click="openPersonnelActivation({ mode: 'all' })"
+            >
+              <MailIcon data-icon="inline-start" />
+              批量发送激活码
+            </Button>
+          </div>
+        </div>
+
+        <div
+          v-if="personnelSelectionMode && selectedPersonnelCount > 0"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2"
+        >
+          <p class="text-xs text-muted-foreground">
+            已选择 {{ selectedPersonnelCount }} 位未激活教职工
+          </p>
+          <Button size="sm" variant="secondary" @click="openSelectedPersonnelActivation">
+            <MailIcon data-icon="inline-start" />
+            批量发送激活码（已选 {{ selectedPersonnelCount }} 位）
+          </Button>
+        </div>
+
         <DataTable
           :columns="personnelColumns"
           :rows="personnelRows"
@@ -627,10 +763,14 @@ async function submitTeacherEdit(): Promise<void> {
           table-class="table-fixed"
           cell-class="px-3"
           clickable
+          :selectable="personnelSelectionMode"
+          :selected-keys="selectedPersonnelKeys"
+          :is-row-selectable="isPersonnelRowSelectable"
           empty-title="没有匹配的工作人员"
           empty-description="调整筛选条件，或为账号创建工作人员档案。"
           @update:page="personnelList.changePage"
           @update:page-size="personnelList.changePageSize"
+          @update:selected-keys="selectedPersonnelKeys = $event.map(String)"
           @row-click="openPersonnelDetail"
         >
           <template #cell-realName="{ row }">
@@ -675,11 +815,16 @@ async function submitTeacherEdit(): Promise<void> {
           </template>
 
           <template #cell-accountStatus="{ row }">
-            <StatusBadge
-              :label="USER_STATUS_LABEL[row.accountStatus]"
-              :tone="USER_STATUS_TONE[row.accountStatus]"
-              size="sm"
-            />
+            <div class="flex flex-col items-center gap-1">
+              <StatusBadge
+                :label="USER_STATUS_LABEL[row.accountStatus]"
+                :tone="USER_STATUS_TONE[row.accountStatus]"
+                size="sm"
+              />
+              <Badge :variant="row.isActivated ? 'secondary' : 'outline'" class="text-[10px]">
+                {{ row.isActivated ? '已激活' : '待激活' }}
+              </Badge>
+            </div>
           </template>
 
           <template #cell-actions="{ row }">
@@ -694,6 +839,26 @@ async function submitTeacherEdit(): Promise<void> {
                   <DropdownMenuItem @click="openPersonnelDetail(row)">查看详情</DropdownMenuItem>
                   <DropdownMenuItem v-if="canUpdatePersonnel" @click="openPersonnelEdit(row)">
                     编辑档案
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    v-if="canUpdatePersonnel && !row.isActivated"
+                    :disabled="!row.email"
+                    @click="
+                      openPersonnelActivation({
+                        mode: 'single',
+                        profileId: row.id,
+                        employeeNo: row.employeeNo,
+                        email: row.email,
+                      })
+                    "
+                  >
+                    单独发送激活码
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    v-if="canUpdatePersonnel && !row.isActivated"
+                    @click="openPersonnelEmail(row)"
+                  >
+                    修正档案邮箱
                   </DropdownMenuItem>
                   <DropdownMenuSeparator v-if="canUpdatePersonnel || canCreateTeacher" />
                   <DropdownMenuItem
@@ -833,6 +998,9 @@ async function submitTeacherEdit(): Promise<void> {
               :tone="USER_STATUS_TONE[row.accountStatus]"
               size="sm"
             />
+            <Badge :variant="row.isActivated ? 'secondary' : 'outline'" class="ml-1 text-[10px]">
+              {{ row.isActivated ? '已激活' : '待激活' }}
+            </Badge>
           </template>
 
           <template #cell-actions="{ row }">
@@ -845,6 +1013,20 @@ async function submitTeacherEdit(): Promise<void> {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" class="w-40">
                   <DropdownMenuItem @click="openTeacherDetail(row)">查看详情</DropdownMenuItem>
+                  <DropdownMenuItem
+                    v-if="canUpdatePersonnel && !row.isActivated"
+                    :disabled="!row.email"
+                    @click="
+                      openPersonnelActivation({
+                        mode: 'single',
+                        profileId: row.personnelProfileId,
+                        employeeNo: row.employeeNo,
+                        email: row.email,
+                      })
+                    "
+                  >
+                    单独发送激活码
+                  </DropdownMenuItem>
                   <template v-if="canUpdateTeacher">
                     <DropdownMenuItem @click="openTeacherEdit(row)">编辑教师档案</DropdownMenuItem>
                     <DropdownMenuSeparator />
@@ -1194,5 +1376,48 @@ async function submitTeacherEdit(): Promise<void> {
         </div>
       </SheetContent>
     </Sheet>
+
+    <Dialog v-model:open="personnelEmailOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>修正教职工邮箱</DialogTitle>
+          <DialogDescription>
+            {{ personnelEmailTarget?.realName }}（{{
+              personnelEmailTarget?.employeeNo
+            }}）尚未激活，可更新邮箱后发送激活码。
+          </DialogDescription>
+        </DialogHeader>
+        <div class="flex flex-col gap-1.5">
+          <Label for="personnel-activation-email">邮箱</Label>
+          <Input
+            id="personnel-activation-email"
+            v-model="personnelEmailValue"
+            type="email"
+            autocomplete="email"
+            placeholder="请输入本人可收信的邮箱"
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" @click="personnelEmailOpen = false">取消</Button>
+          <Button @click="savePersonnelEmail">保存</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <MailBatchSendDialog
+      ref="activationDialog"
+      v-model:open="activationOpen"
+      :title="activationTarget.mode === 'single' ? '发送激活码' : '批量发送激活码'"
+      :description="activationDescription"
+      :sending="activationSending"
+      :result="activationResult"
+      :cooldown="20"
+      :send-label="activationTarget.mode === 'single' ? '发送激活码' : '开始发送'"
+      success-title="发送完成"
+      resend-label="重新发送"
+      wait-label="__SECONDS__ 秒后重发"
+      done-label="关闭"
+      @send="handleSendPersonnelActivations"
+    />
   </BasicPage>
 </template>

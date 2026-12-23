@@ -630,6 +630,8 @@ model PersonnelProfile {
   id                        String           @id @default(uuid()) @db.Char(36)
   userId                    String           @unique @map("user_id") @db.Char(36)
   employeeNo                String?          @unique @map("employee_no") @db.VarChar(32)
+  activationCodeHash        String?          @unique @map("activation_code_hash") @db.Char(64)
+  activationSentAt          DateTime?        @map("activation_sent_at") @db.DateTime(3)
   primaryOrganizationUnitId String           @map("primary_organization_unit_id") @db.Char(36)
   positionName              String?          @map("position_name") @db.VarChar(64)
   status                    EmploymentStatus @default(ACTIVE)
@@ -647,6 +649,7 @@ model PersonnelProfile {
 
   @@index([primaryOrganizationUnitId, status])
   @@index([status])
+  @@index([activationSentAt])
   @@index([updatedById])
   @@map("personnel_profiles")
 }

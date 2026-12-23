@@ -14,7 +14,7 @@ export type RegisterValues = RegisterFormValues
 
 const stepFields = [
   ['email', 'emailCode'],
-  ['password', 'confirmPassword', 'studentNo', 'bindingCode'],
+  ['password', 'confirmPassword', 'identityNo', 'bindingCode'],
 ] as const satisfies ReadonlyArray<ReadonlyArray<keyof RegisterValues>>
 
 export const REGISTER_STEP_COUNT = stepFields.length

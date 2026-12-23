@@ -468,8 +468,13 @@ export class RoleAssignmentsService {
    * 事务内：重读当前行 → 写入不可变历史快照 → 删除当前授权行。
    * 返回被撤销的当前授权行 ID。
    */
-  async revoke(actorId: string, assignmentId: string): Promise<string> {
-    const assignment = await this.prisma.userRole.findUnique({
+  async revoke(
+    actorId: string,
+    assignmentId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<string> {
+    const client = tx ?? this.prisma
+    const assignment = await client.userRole.findUnique({
       where: { id: assignmentId },
       select: { id: true, userId: true, scopeOrgUnitId: true, role: { select: { code: true } } },
     })
@@ -504,54 +509,60 @@ export class RoleAssignmentsService {
 
     const revokedAt = new Date()
 
-    await this.menuCacheInvalidator.commitThenInvalidate('user-role.revoke', () =>
-      this.prisma.$transaction(async (tx) => {
-        const current = await tx.userRole.findUnique({
-          where: { id: assignmentId },
-          select: {
-            id: true,
-            userId: true,
-            roleId: true,
-            scopeOrgUnitId: true,
-            scopeKey: true,
-            assignedById: true,
-            validFrom: true,
-            validUntil: true,
-            role: { select: { code: true } },
-          },
-        })
+    const writeHistoryAndDelete = async (db: Prisma.TransactionClient) => {
+      const current = await db.userRole.findUnique({
+        where: { id: assignmentId },
+        select: {
+          id: true,
+          userId: true,
+          roleId: true,
+          scopeOrgUnitId: true,
+          scopeKey: true,
+          assignedById: true,
+          validFrom: true,
+          validUntil: true,
+          role: { select: { code: true } },
+        },
+      })
 
-        // 并发撤销：另一个请求已经删除了该行
-        if (!current) {
-          throw new ConflictException('该角色分配已被撤销')
-        }
+      // 并发撤销：另一个请求已经删除了该行
+      if (!current) {
+        throw new ConflictException('该角色分配已被撤销')
+      }
 
-        // 先写历史快照：roleCode 冗余保存，角色模板后续改名或删除也不影响历史可读性
-        await tx.userRoleHistory.create({
-          data: {
-            userRoleId: current.id,
-            userId: current.userId,
-            roleId: current.roleId,
-            roleCode: current.role.code,
-            scopeOrgUnitId: current.scopeOrgUnitId,
-            scopeKey: current.scopeKey,
-            assignedById: current.assignedById,
-            validFrom: current.validFrom,
-            validUntil: current.validUntil,
-            revokedAt,
-            revokedById: actorId,
-            revocationReason: 'MANUAL',
-          },
-        })
+      // 先写历史快照：roleCode 冗余保存，角色模板后续改名或删除也不影响历史可读性
+      await db.userRoleHistory.create({
+        data: {
+          userRoleId: current.id,
+          userId: current.userId,
+          roleId: current.roleId,
+          roleCode: current.role.code,
+          scopeOrgUnitId: current.scopeOrgUnitId,
+          scopeKey: current.scopeKey,
+          assignedById: current.assignedById,
+          validFrom: current.validFrom,
+          validUntil: current.validUntil,
+          revokedAt,
+          revokedById: actorId,
+          revocationReason: 'MANUAL',
+        },
+      })
 
-        // 再删除当前授权行：撤销后该用户立即失去对应权限与菜单入口
-        const deleted = await tx.userRole.deleteMany({ where: { id: current.id } })
+      // 再删除当前授权行：撤销后该用户立即失去对应权限与菜单入口
+      const deleted = await db.userRole.deleteMany({ where: { id: current.id } })
 
-        if (deleted.count !== 1) {
-          throw new ConflictException('该角色分配已被撤销')
-        }
-      }),
-    )
+      if (deleted.count !== 1) {
+        throw new ConflictException('该角色分配已被撤销')
+      }
+    }
+
+    if (tx) {
+      await writeHistoryAndDelete(tx)
+    } else {
+      await this.menuCacheInvalidator.commitThenInvalidate('user-role.revoke', () =>
+        this.prisma.$transaction(writeHistoryAndDelete),
+      )
+    }
 
     return assignmentId
   }

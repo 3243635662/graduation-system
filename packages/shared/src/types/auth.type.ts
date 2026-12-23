@@ -75,8 +75,8 @@ export interface RegisterInput {
   emailCode: string
   password: string
   confirmPassword: string
-  /** 花名册绑定信息，姓名由后端从匹配记录中读取 */
-  studentNo: string
+  /** 学号或工号；由后端按预置档案匹配身份与角色 */
+  identityNo: string
   bindingCode: string
   /** 行为验证码一次性票据（注册提交时重新验证获得） */
   hvTicket: string

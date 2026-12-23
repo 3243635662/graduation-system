@@ -1,6 +1,10 @@
 import { apiRequest } from '@/lib/api-client'
 import { toQueryParams } from '@/lib/query'
 import type { PaginatedData } from '@graduation/shared'
+import type {
+  SendPersonnelActivationInput,
+  SendPersonnelActivationResult,
+} from '@graduation/shared'
 
 import type {
   CreatePersonnelProfileInput,
@@ -49,5 +53,32 @@ export function updatePersonnelStatus(
   return apiRequest<PersonnelProfileItem>(`/personnel-profiles/${id}/status`, {
     method: 'PATCH',
     body: { status },
+  })
+}
+
+export function sendPersonnelActivations(
+  input: SendPersonnelActivationInput = {},
+): Promise<SendPersonnelActivationResult> {
+  return apiRequest('/personnel-profiles/activations/send', {
+    method: 'POST',
+    body: input,
+    timeout: 120_000,
+  })
+}
+
+export function sendPersonnelActivation(id: string): Promise<SendPersonnelActivationResult> {
+  return apiRequest(`/personnel-profiles/${id}/activations/send`, {
+    method: 'POST',
+    timeout: 30_000,
+  })
+}
+
+export function correctPersonnelEmail(
+  id: string,
+  email: string,
+): Promise<{ id: string; employeeNo: string | null; email: string }> {
+  return apiRequest(`/personnel-profiles/${id}/email`, {
+    method: 'PATCH',
+    body: { email },
   })
 }

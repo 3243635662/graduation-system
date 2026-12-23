@@ -11,6 +11,7 @@ import StatusBadge from '@/components/status-badge.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -101,22 +102,25 @@ const PRESETS: Record<WorkbenchImportType, ImportTypePreset> = {
   PERSONNEL_ROSTER: {
     pageTitle: '批量导入教师与工作人员',
     pageDescription:
-      '统一导入教师、辅导员与工作人员档案并自动创建登录账号；仅教师授予 TEACHER 角色。',
+      '统一导入教师、辅导员与工作人员档案并自动创建登录账号；支持按岗位授予管理员角色与覆盖已存在档案。',
     backLabel: '返回教职工档案',
     templateFilename: 'personnel-roster-template',
     tips: [
       '“人员类型”必填：教师 / 辅导员 / 工作人员；仅“教师”会授予 TEACHER 角色并建立教师档案。',
-      '“组织编码”须填写启用状态的学校、院系或专业编码（不能填写班级编码）。',
-      '已存在工号会在预览阶段标记为“已存在”并自动跳过，不会重复创建。',
+      '“邮箱”必填，用于接收激活码；“任职状态”可选：在职 / 休假 / 离职（留空默认在职）。',
+      '“岗位”填写学校管理员 / 院系管理员（学院管理员）/ 专业管理员时，导入即授予对应角色，组织编码须匹配对应类型。',
+      '勾选「覆盖已存在」后，已存在工号会按表格更新档案，并以表为准增删教师/管理员角色。',
     ],
     columns: [
       { key: 'employeeNo', label: '工号' },
       { key: 'name', label: '姓名' },
+      { key: 'email', label: '邮箱' },
       { key: 'kind', label: '人员类型' },
       { key: 'organizationCode', label: '组织编码' },
       { key: 'positionName', label: '岗位' },
       { key: 'teacherNo', label: '教师工号' },
       { key: 'title', label: '职称' },
+      { key: 'employmentStatus', label: '任职状态' },
     ],
   },
   STUDENT_ROSTER: {
@@ -203,6 +207,7 @@ const currentStep = ref<WizardStep>(1)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const dragActive = ref(false)
+const overwriteExisting = ref(false)
 
 const uploading = ref(false)
 const uploadProgress = ref(0)
@@ -218,7 +223,19 @@ const rowsPage = ref(1)
 const rowsLoading = ref(false)
 const revalidating = ref(false)
 const activeRowTab = ref<RowTab>('ALL')
-const confirmResult = ref<{ insertedRows: number; skippedRows: number } | null>(null)
+const confirmResult = ref<{
+  insertedRows: number
+  skippedRows: number
+  updatedRows?: number
+} | null>(null)
+/** 覆盖模式下已存在行也会被确认写入，因此计入可确认行数 */
+const confirmableRows = computed(() => {
+  if (!job.value) return 0
+
+  const overwriteEnabled = props.type === 'PERSONNEL_ROSTER' && overwriteExisting.value
+
+  return job.value.validRows + (overwriteEnabled ? job.value.existingRows : 0)
+})
 /** 未提交的单元格改动：rowId -> { rowNumber, values } */
 const edits = ref<Map<string, { rowNumber: number; values: Record<string, string> }>>(new Map())
 
@@ -432,7 +449,12 @@ async function handleRevalidate(): Promise<void> {
   }))
 
   try {
-    const result = await importCenterApi.updateImportRows(job.value.id, job.value.version, payload)
+    const result = await importCenterApi.updateImportRows(
+      job.value.id,
+      job.value.version,
+      payload,
+      overwriteExisting.value,
+    )
 
     job.value = result.job
     edits.value.clear()
@@ -463,6 +485,7 @@ async function handleStartPreview(): Promise<void> {
     const res = await importCenterApi.previewImport({
       type: props.type,
       organizationUnitId: props.organizationUnitId,
+      overwriteExisting: overwriteExisting.value,
       file: selectedFile.value,
     })
 
@@ -501,6 +524,7 @@ function resetWizard(): void {
   rowsPage.value = 1
   activeRowTab.value = 'ALL'
   confirmResult.value = null
+  overwriteExisting.value = false
   if (fileInputRef.value) fileInputRef.value.value = ''
 }
 
@@ -575,7 +599,7 @@ async function handleDownloadSource(): Promise<void> {
 }
 
 async function handleConfirm(): Promise<void> {
-  if (!job.value || confirming.value || job.value.validRows === 0) return
+  if (!job.value || confirming.value || confirmableRows.value === 0) return
   if (edits.value.size > 0) {
     toast.error('请先保存改动并重新校验，再确认导入')
     return
@@ -584,12 +608,13 @@ async function handleConfirm(): Promise<void> {
   confirming.value = true
 
   try {
-    const res = await importCenterApi.confirmImport(job.value.id)
+    const res = await importCenterApi.confirmImport(job.value.id, overwriteExisting.value)
 
     job.value = res.job
     confirmResult.value = {
       insertedRows: res.insertedRows,
       skippedRows: res.skippedRows,
+      updatedRows: res.updatedRows,
     }
     currentStep.value = 4
     toast.success(`导入完成：成功写入 ${res.insertedRows} 条`)
@@ -695,6 +720,23 @@ function formatFileSize(bytes: number): string {
               </ul>
             </AlertDescription>
           </Alert>
+
+          <label
+            v-if="props.type === 'PERSONNEL_ROSTER'"
+            class="flex cursor-pointer items-center gap-2.5 rounded-lg border bg-card px-4 py-3 text-sm"
+          >
+            <Checkbox
+              :model-value="overwriteExisting"
+              aria-label="覆盖已存在"
+              @update:model-value="overwriteExisting = $event === true"
+            />
+            <span class="flex flex-col">
+              <span class="font-medium">覆盖已存在</span>
+              <span class="text-xs text-muted-foreground">
+                勾选后按表格更新已存在工号的档案，并以表为准增删教师/管理员角色；不勾选则跳过建号、仅补授缺失角色
+              </span>
+            </span>
+          </label>
 
           <div
             class="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-10 text-center transition-colors"
@@ -806,7 +848,13 @@ function formatFileSize(bytes: number): string {
           </Card>
           <Card class="border-sky-500/20 bg-sky-500/5">
             <CardContent class="pt-5">
-              <p class="text-xs text-sky-700 dark:text-sky-400">已存在（跳过）</p>
+              <p class="text-xs text-sky-700 dark:text-sky-400">
+                {{
+                  props.type === 'PERSONNEL_ROSTER' && overwriteExisting
+                    ? '已存在（覆盖更新）'
+                    : '已存在（跳过）'
+                }}
+              </p>
               <p class="mt-1 text-2xl font-semibold text-sky-700 tabular-nums dark:text-sky-400">
                 {{ job.existingRows }}
               </p>
@@ -972,6 +1020,18 @@ function formatFileSize(bytes: number): string {
 
             <Separator />
 
+            <p
+              v-if="
+                props.type === 'PERSONNEL_ROSTER' &&
+                !overwriteExisting &&
+                job.validRows === 0 &&
+                job.existingRows > 0
+              "
+              class="text-xs text-amber-600"
+            >
+              全部为已存在工号；请点击「重新上传」并在第一步勾选「覆盖已存在」，即可按表格更新档案与角色。
+            </p>
+
             <div class="flex flex-wrap items-center justify-between gap-3">
               <Button
                 variant="outline"
@@ -981,11 +1041,11 @@ function formatFileSize(bytes: number): string {
                 重新上传
               </Button>
               <Button
-                :disabled="confirming || job.status !== 'PREVIEWED' || job.validRows === 0"
+                :disabled="confirming || job.status !== 'PREVIEWED' || confirmableRows === 0"
                 @click="handleConfirm"
               >
                 <Spinner v-if="confirming" class="size-4" />
-                {{ confirming ? '正在写入...' : `确认导入 (${job.validRows} 条)` }}
+                {{ confirming ? '正在写入...' : `确认导入 (${confirmableRows} 条)` }}
               </Button>
             </div>
           </CardContent>
@@ -1003,8 +1063,12 @@ function formatFileSize(bytes: number): string {
           <div>
             <h3 class="text-xl font-semibold">导入完成</h3>
             <p class="mt-1.5 text-sm text-muted-foreground">
-              成功写入
+              新增
               <strong class="text-foreground">{{ confirmResult.insertedRows }}</strong> 条记录，
+              <template v-if="(confirmResult.updatedRows ?? 0) > 0">
+                覆盖更新
+                <strong class="text-foreground">{{ confirmResult.updatedRows }}</strong> 条记录，
+              </template>
               跳过 <strong class="text-foreground">{{ confirmResult.skippedRows }}</strong> 条记录。
             </p>
           </div>

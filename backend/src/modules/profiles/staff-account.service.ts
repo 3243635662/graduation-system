@@ -21,6 +21,7 @@ export type StaffKind = 'TEACHER' | 'COUNSELOR' | 'STAFF'
 export interface CreateStaffAccountInput {
   employeeNo: string
   name: string
+  email: string
   primaryOrganizationUnitId: string
   kind: StaffKind
   positionName?: string | null
@@ -34,7 +35,7 @@ const PRIMARY_ORGANIZATION_TYPES = new Set(['SCHOOL', 'DEPARTMENT', 'MAJOR'])
 /**
  * 学校统一创建教职工账号。
  *
- * - 用户名为工号，邮箱可空，首次登录后自行补绑邮箱并修改初始密码；
+ * - 账号由学校预建，工号为登录标识，邮箱用于收取激活码并由本人设置密码；
  * - 只有教师建立 TeacherProfile 并授予 TEACHER，辅导员/行政人员不建教师档案；
  * - 岗位名称不参与角色推断，管理员角色必须走独立授权流程；
  * - 账号创建时不建立任何指导/负责班级关系，业务关系后续单独维护。
@@ -88,13 +89,13 @@ export class StaffAccountService {
       throw new InternalServerErrorException('TEACHER 角色模板未初始化或已停用')
     }
 
-    const temporaryPassword = randomBytes(18).toString('base64url')
-    const passwordHash = await argon2.hash(temporaryPassword)
+    // 账号激活前不提供可登录密码；随机哈希只是满足数据库字段要求，激活时由本人设置新密码。
+    const passwordHash = await argon2.hash(randomBytes(32).toString('base64url'))
 
     const createAccount = async (db: Prisma.TransactionClient) => {
       const user = await db.user.create({
         data: {
-          email: null,
+          email: input.email.trim().toLowerCase(),
           realName: input.name.trim(),
           passwordHash,
           status: 'ACTIVE',
@@ -119,6 +120,7 @@ export class StaffAccountService {
         data: {
           userId: user.id,
           employeeNo,
+          activationCodeHash: null,
           primaryOrganizationUnitId: input.primaryOrganizationUnitId,
           positionName: input.positionName?.trim() || null,
           createdById: actorId,
@@ -165,7 +167,6 @@ export class StaffAccountService {
       tx,
     )
 
-    // 临时密码只在此处返回一次，服务端不保存明文
-    return { ...created, temporaryPassword }
+    return created
   }
 }

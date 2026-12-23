@@ -61,7 +61,9 @@ const UNROSTERED_EMAILS = new Set<string>()
 const prismaFake = {
   user: {
     async findUnique({ where }: { where: { email?: string } }) {
-      return where.email && REGISTERED_EMAILS.has(where.email) ? { id: 'user-existing' } : null
+      return where.email && REGISTERED_EMAILS.has(where.email)
+        ? { id: 'user-existing', emailVerifiedAt: new Date() }
+        : null
     },
   },
   studentProfile: {
@@ -69,6 +71,15 @@ const prismaFake = {
       if (where?.email && UNROSTERED_EMAILS.has(where.email)) return null
 
       return { id: 'profile-roster' }
+    },
+  },
+  personnelProfile: {
+    async findFirst({ where }: { where?: { user?: { email?: string } } } = {}) {
+      const email = where?.user?.email
+
+      if (email && UNROSTERED_EMAILS.has(email)) return null
+
+      return { id: 'profile-personnel' }
     },
   },
 } as unknown as PrismaService

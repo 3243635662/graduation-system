@@ -16,6 +16,7 @@ import type { ImportJobModel } from '../../../generated/prisma/models.js'
 import { PrismaService } from '../../prisma/prisma.service.js'
 import { AuditService } from '../audit/audit.service.js'
 import { FilesService } from '../files/files.service.js'
+import { MenuCacheInvalidatorService } from '../menus/menu-cache-invalidator.service.js'
 import {
   organizationForbidden,
   OrganizationScopeService,
@@ -44,6 +45,8 @@ export interface PreviewImportInput {
   batchId: string | null
   /** 非批次导入的目标组织节点；学校管理员可传学校根，院系管理员只能传本院 */
   organizationUnitId?: string | null
+  /** 已存在行按表格覆盖更新（仅教职工导入支持） */
+  overwriteExisting?: boolean
   fileName: string
   mimeType: string
   buffer: Buffer
@@ -52,6 +55,7 @@ export interface PreviewImportInput {
 export interface ConfirmImportInput {
   jobId: string
   actorUserId: string
+  overwriteExisting?: boolean
 }
 
 export interface EditImportRowsInput {
@@ -59,6 +63,7 @@ export interface EditImportRowsInput {
   actorUserId: string
   edits: ImportRowEdit[]
   version: number
+  overwriteExisting?: boolean
 }
 
 /**
@@ -88,6 +93,7 @@ export class ImportCenterService {
     private readonly audit: AuditService,
     private readonly scopeService: OrganizationScopeService,
     private readonly files: FilesService,
+    private readonly menuCacheInvalidator: MenuCacheInvalidatorService,
     @Inject('IMPORT_HANDLERS') handlers: ImportHandler[],
   ) {
     for (const handler of handlers) this.handlers.set(handler.type, handler)
@@ -182,6 +188,7 @@ export class ImportCenterService {
         : await handler.validatePreview(parsed.rows, {
             actorUserId: input.actorUserId,
             batchId: input.batchId,
+            overwriteExisting: input.overwriteExisting,
           })
 
     const seeds: ImportRowSeed[] = parsed.rows.map((row, index) => ({
@@ -261,6 +268,7 @@ export class ImportCenterService {
     handler: ImportHandler,
     changedRowNumbers?: Set<number>,
     expectedVersion?: number,
+    overwriteExisting?: boolean,
   ): Promise<void> {
     const genericRows = this.toGenericRows(rows)
     let verdicts: ImportRowVerdict[]
@@ -290,7 +298,7 @@ export class ImportCenterService {
       })
       const affectedVerdicts = await handler.validatePreview(
         affectedIndices.map((index) => genericRows[index]!),
-        { actorUserId, batchId },
+        { actorUserId, batchId, overwriteExisting },
       )
 
       verdicts = genericRows.map((row, index) => {
@@ -317,7 +325,11 @@ export class ImportCenterService {
         }
       })
     } else {
-      verdicts = await handler.validatePreview(genericRows, { actorUserId, batchId })
+      verdicts = await handler.validatePreview(genericRows, {
+        actorUserId,
+        batchId,
+        overwriteExisting,
+      })
     }
 
     const seeds: ImportRowVerdictSeed[] = genericRows.map((row, index) => {
@@ -378,6 +390,7 @@ export class ImportCenterService {
       handler,
       changedRowNumbers,
       input.version,
+      input.overwriteExisting,
     )
 
     await this.audit.record({
@@ -416,7 +429,16 @@ export class ImportCenterService {
 
     // 确认前按当前数据整批重跑业务逻辑（含文件内去重），不信任预览时的旧结论
     const previewRows = await this.jobs.listAllRows(job.id)
-    await this.revalidateRows(job.id, job.batchId, input.actorUserId, previewRows, handler)
+    await this.revalidateRows(
+      job.id,
+      job.batchId,
+      input.actorUserId,
+      previewRows,
+      handler,
+      undefined,
+      undefined,
+      input.overwriteExisting,
+    )
 
     if (!(await this.jobs.claimForConfirm(job.id))) {
       throw new BadRequestException('该任务正在处理或已被确认')
@@ -448,11 +470,18 @@ export class ImportCenterService {
               actorUserId: input.actorUserId,
               batchId: job.batchId,
               jobId: job.id,
+              overwriteExisting: input.overwriteExisting,
             },
             tx,
           ),
         { maxWait: 10_000, timeout: 120_000 },
       )
+
+      // 教职工表会按岗位写入 UserRole，角色授权表也会写 UserRole：
+      // 事务提交后统一提升菜单 generation，避免旧菜单缓存继续生效。
+      if (job.type === 'PERSONNEL_ROSTER' || job.type === 'ROLE_ASSIGNMENT') {
+        await this.menuCacheInvalidator.invalidate(`import.center.confirm:${job.type}`)
+      }
 
       await this.jobs.markSucceeded(job.id, result)
 

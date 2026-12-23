@@ -235,9 +235,9 @@
   "registerForm": {
     "badge": "开始使用",
     "title": "创建账号",
-    "description": "填写以下信息以创建您的学生账号",
-    "studentNoLabel": "学号",
-    "studentNoPlaceholder": "输入学号",
+    "description": "使用学校预先登记的学号或工号，通过邮箱激活并设置密码",
+    "identityNoLabel": "学号/工号",
+    "identityNoPlaceholder": "输入学号或工号",
     "bindingCodeLabel": "激活码",
     "bindingCodePlaceholder": "输入学校发放的激活码",
     "emailLabel": "邮箱地址",
@@ -253,8 +253,8 @@
     "stepIdentity": "验证邮箱",
     "stepSecurity": "完善账号",
     "stepIdentityDesc": "先验证邮箱，倒计时会在后续步骤继续。",
-    "stepSecurityDesc": "设置密码并填写学号和激活码，姓名将从学校花名册自动匹配。",
-    "bindingHint": "姓名将根据学号、激活码和登记邮箱从学校花名册自动匹配。",
+    "stepSecurityDesc": "设置密码并填写学号或工号和激活码，姓名将从学校名单自动匹配。",
+    "bindingHint": "姓名将根据学号/工号、激活码和登记邮箱从学校名单自动匹配。",
     "changeEmail": "修改邮箱",
     "previous": "上一步",
     "next": "下一步",
@@ -296,6 +296,7 @@
     "confirmPasswordRequired": "请再次输入密码",
     "passwordMismatch": "两次输入的密码不一致",
     "studentNoFormat": "学号只能包含字母、数字、下划线或中划线，最多 32 位",
+    "identityNoFormat": "学号或工号只能包含字母、数字、下划线或中划线，最多 32 位",
     "bindingCodeFormat": "绑定码格式不正确"
   }
 }

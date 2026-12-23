@@ -30,7 +30,7 @@ export interface MailBatchResult {
   total: number
   sent: number
   failed: number
-  errors?: Array<{ studentNo: string; reason: string }>
+  errors?: Array<{ studentNo?: string; employeeNo?: string; reason: string }>
 }
 
 const props = withDefaults(
@@ -358,8 +358,11 @@ defineExpose({ markFailed })
             v-if="result?.errors && result.errors.length > 0"
             class="mt-3 max-h-24 w-full space-y-1 overflow-y-auto rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-left text-xs text-destructive"
           >
-            <li v-for="(err, idx) in result.errors" :key="`${err.studentNo}-${idx}`">
-              {{ err.studentNo }}：{{ err.reason }}
+            <li
+              v-for="(err, idx) in result.errors"
+              :key="`${err.studentNo ?? err.employeeNo ?? idx}-${idx}`"
+            >
+              {{ err.studentNo ?? err.employeeNo }}：{{ err.reason }}
             </li>
           </ul>
         </template>

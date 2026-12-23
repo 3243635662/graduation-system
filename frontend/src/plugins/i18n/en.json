@@ -262,9 +262,9 @@
   "registerForm": {
     "badge": "GET STARTED",
     "title": "Create an Account",
-    "description": "Enter your details to create your student account",
-    "studentNoLabel": "Student ID",
-    "studentNoPlaceholder": "Enter your student ID",
+    "description": "Activate your pre-created student or staff account by email and set a password",
+    "identityNoLabel": "Student / Staff ID",
+    "identityNoPlaceholder": "Enter your student or staff ID",
     "bindingCodeLabel": "Activation code",
     "bindingCodePlaceholder": "Enter the code issued by your school",
     "emailLabel": "Email address",
@@ -280,8 +280,8 @@
     "stepIdentity": "Verify email",
     "stepSecurity": "Account details",
     "stepIdentityDesc": "Verify your email first; the resend timer keeps running in later steps.",
-    "stepSecurityDesc": "Set a password and enter your student ID and activation code. Your name is matched from the school roster.",
-    "bindingHint": "Your name is matched from the school roster using your student ID, activation code, and registered email.",
+    "stepSecurityDesc": "Set a password and enter your student or staff ID and activation code. Your name is matched from the school roster.",
+    "bindingHint": "Your name is matched from the school roster using your student/staff ID, activation code, and registered email.",
     "changeEmail": "Change email",
     "previous": "Back",
     "next": "Next",
@@ -323,6 +323,7 @@
     "confirmPasswordRequired": "Please enter the password again",
     "passwordMismatch": "The two passwords do not match",
     "studentNoFormat": "Student ID may only contain letters, digits, underscores or hyphens (max 32)",
+    "identityNoFormat": "Student or staff ID may only contain letters, digits, underscores or hyphens (max 32)",
     "bindingCodeFormat": "Invalid binding code format"
   }
 }

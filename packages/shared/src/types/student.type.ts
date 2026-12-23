@@ -17,3 +17,19 @@ export interface SendStudentActivationResult {
   failed: number
   errors: SendStudentActivationError[]
 }
+
+export interface SendPersonnelActivationInput {
+  profileIds?: string[]
+}
+
+export interface SendPersonnelActivationError {
+  employeeNo: string
+  reason: string
+}
+
+export interface SendPersonnelActivationResult {
+  total: number
+  sent: number
+  failed: number
+  errors: SendPersonnelActivationError[]
+}

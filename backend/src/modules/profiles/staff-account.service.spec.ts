@@ -91,6 +91,7 @@ function createHarness(existingEmployeeNo: string | null = null) {
 const teacherInput = {
   employeeNo: 'T001',
   name: '王老师',
+  email: 'teacher@example.com',
   primaryOrganizationUnitId: ORG.id,
   kind: 'TEACHER' as const,
   positionName: '教授',
@@ -103,10 +104,10 @@ describe('StaffAccountService', () => {
     const result = await harness.service.create(teacherInput, 'admin-1')
 
     expect(harness.users[0]).toMatchObject({
-      email: null,
+      email: 'teacher@example.com',
       realName: '王老师',
     })
-    expect(result.temporaryPassword.length).toBeGreaterThanOrEqual(16)
+    expect(result.user.id).toBe('user-1')
     expect(harness.userRoles).toEqual([
       expect.objectContaining({ roleId: 'role-teacher', scopeKey: 'GLOBAL' }),
     ])

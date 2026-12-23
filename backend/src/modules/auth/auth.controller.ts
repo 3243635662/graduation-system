@@ -183,18 +183,18 @@ export class AuthController {
   }
 
   /**
-   * 学生注册
+   * 学生或教职工账号激活
    *
    * 必须携带邮箱验证码：Redis 原子校验并消费成功后才创建账号。
-   * 默认分配 STUDENT 角色，不接受客户端指定角色。
+   * 学生账号创建后分配 STUDENT 角色；教职工账号由学校预置，激活时保留原有角色。
    */
   @Post('register')
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 10 * 60_000, limit: 10 })
   @ApiOperation({
-    summary: '学生注册（需要邮箱验证码，默认 STUDENT 角色）',
+    summary: '学生或教职工账号激活（需要邮箱验证码和学校发放的激活码）',
     description:
-      '请先调用 POST /api/auth/email-codes/register 获取验证码。请求体使用 realName（真实姓名，2-50 个字符，只允许中文、英文字母、间隔号与空格），不使用昵称或显示名。验证码一次性有效，校验与消费在同一次 Redis 原子操作中完成。',
+      '请先调用 POST /api/auth/email-codes/register 获取验证码，再提交唯一身份编号（学号或工号）、学校发放的一次性激活码与新密码。系统按预置档案匹配学生或教职工身份，姓名和角色不接受客户端指定。验证码一次性有效，校验与消费在同一次 Redis 原子操作中完成。',
   })
   @ApiSuccessResponse({
     status: 201,

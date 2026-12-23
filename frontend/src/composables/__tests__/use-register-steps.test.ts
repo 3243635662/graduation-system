@@ -10,7 +10,7 @@ function values(overrides: Partial<RegisterFormValues> = {}): RegisterFormValues
     emailCode: '',
     password: '',
     confirmPassword: '',
-    studentNo: '',
+    identityNo: '',
     bindingCode: '',
     ...overrides,
   }
@@ -48,7 +48,7 @@ describe('useRegisterSteps', () => {
           emailCode: '123456',
           password: 'password123',
           confirmPassword: 'different123',
-          studentNo: '20240001',
+          identityNo: '20240001',
           bindingCode: 'BIND-CODE-001',
         }),
       ),
@@ -67,7 +67,7 @@ describe('useRegisterSteps', () => {
           emailCode: '123456',
           password: 'password123',
           confirmPassword: 'password123',
-          studentNo: '20240001',
+          identityNo: '20240001',
           bindingCode: 'BIND-CODE-001',
         }),
       ),
@@ -84,7 +84,7 @@ describe('useRegisterSteps', () => {
       emailCode: '123456',
       password: 'password123',
       confirmPassword: 'password123',
-      studentNo: '20240001',
+      identityNo: '20240001',
     })
     const state = ref(current)
     const steps = useRegisterSteps(state)

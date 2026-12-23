@@ -243,7 +243,14 @@ export class TeacherProfileService {
                 primaryOrganizationUnitId: true,
                 primaryOrganization: { select: { id: true, name: true, type: true } },
                 user: {
-                  select: { id: true, realName: true, email: true, phone: true, status: true },
+                  select: {
+                    id: true,
+                    realName: true,
+                    email: true,
+                    phone: true,
+                    status: true,
+                    emailVerifiedAt: true,
+                  },
                 },
               },
             },
@@ -270,6 +277,7 @@ export class TeacherProfileService {
         userId: row.personnelProfile.user.id,
         realName: row.personnelProfile.user.realName,
         email: row.personnelProfile.user.email,
+        isActivated: row.personnelProfile.user.emailVerifiedAt !== null,
         phone: row.personnelProfile.user.phone,
         accountStatus: row.personnelProfile.user.status,
         updatedAt: row.updatedAt,
