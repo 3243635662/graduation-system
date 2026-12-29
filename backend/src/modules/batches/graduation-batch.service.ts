@@ -442,6 +442,33 @@ export class GraduationBatchService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      // Selection 子表外键为 RESTRICT，必须先于批次学生与批次删除
+      const prefs = await tx.studentPreference.findMany({
+        where: { batchId: id },
+        select: { id: true },
+      })
+      const prefIds = prefs.map((p) => p.id)
+      await tx.studentPreferenceHistory.deleteMany({ where: { preferenceId: { in: prefIds } } })
+      await tx.studentPreferenceItem.deleteMany({ where: { preferenceId: { in: prefIds } } })
+      await tx.studentPreference.deleteMany({ where: { id: { in: prefIds } } })
+      await tx.teacherShortlistItem.deleteMany({ where: { batchId: id } })
+      await tx.teacherShortlist.deleteMany({ where: { batchId: id } })
+      const matchRuns = await tx.selectionMatchRun.findMany({
+        where: { batchId: id },
+        select: { id: true },
+      })
+      await tx.selectionMatchResult.deleteMany({
+        where: { runId: { in: matchRuns.map((r) => r.id) } },
+      })
+      await tx.selectionMatchRun.deleteMany({ where: { batchId: id } })
+      await tx.teacherTopicPriority.deleteMany({ where: { batchId: id } })
+      await tx.studentTopicAssignmentHistory.deleteMany({ where: { batchId: id } })
+      await tx.studentTopicAssignment.deleteMany({ where: { batchId: id } })
+      await tx.manualAdjustment.deleteMany({ where: { batchId: id } })
+      await tx.selectionExitRecord.deleteMany({ where: { batchId: id } })
+      await tx.selectionCoordinationDecision.deleteMany({ where: { batchId: id } })
+      await tx.selectionParticipation.deleteMany({ where: { batchId: id } })
+      await tx.selectionRound.deleteMany({ where: { batchId: id } })
       await tx.importJob.deleteMany({ where: { batchId: id } })
       await tx.batchStudent.deleteMany({ where: { batchId: id } })
       await tx.graduationBatch.delete({ where: { id } })

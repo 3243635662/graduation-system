@@ -225,8 +225,13 @@ export class ImportCenterService {
       action: 'import.center.preview',
       targetType: 'IMPORT_JOB',
       targetId: job.id,
-      scopeOrgUnitId: input.batchId,
-      after: { type: input.type, totalRows: job.totalRows, validRows: job.validRows },
+      // 导入任务不属于单一组织节点；批次信息放入 after，不冒充组织范围
+      after: {
+        type: input.type,
+        batchId: input.batchId,
+        totalRows: job.totalRows,
+        validRows: job.validRows,
+      },
     })
 
     return {
@@ -490,8 +495,8 @@ export class ImportCenterService {
         action: 'import.center.confirm',
         targetType: 'IMPORT_JOB',
         targetId: job.id,
-        scopeOrgUnitId: job.batchId,
-        after: { type: job.type, ...result },
+        // 导入任务不属于单一组织节点；批次信息放入 after，不冒充组织范围
+        after: { type: job.type, batchId: job.batchId, ...result },
       })
 
       return { job: await this.jobs.findDetail(job.id), ...result }

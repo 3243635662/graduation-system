@@ -35,9 +35,28 @@ function createHarness(options: HarnessOptions = {}) {
   const history: Array<Record<string, unknown>> = []
   const audits: Array<Record<string, unknown>> = []
   const assignmentWheres: Array<Record<string, unknown>> = []
+  const lockOrder: string[] = []
+  const eventOrder: string[] = []
+  let transactionCount = 0
 
   const prisma = {
-    $transaction: async (callback: (tx: unknown) => unknown) => callback(prisma),
+    $transaction: async (callback: (tx: unknown) => unknown) => {
+      transactionCount += 1
+      return callback(prisma)
+    },
+    async $queryRaw(strings: TemplateStringsArray, ...values: unknown[]) {
+      const sql = strings.join('')
+
+      if (sql.includes('COUNT(*)')) {
+        eventOrder.push('count')
+        return [{ count: assignments.length }]
+      }
+
+      const teacherId = String(values[0])
+      lockOrder.push(teacherId)
+      eventOrder.push(`lock:${teacherId}`)
+      return [{ id: teacherId }]
+    },
     graduationBatch: {
       async findFirst() {
         return { id: 'batch-1', status: 'ACTIVE' }
@@ -49,7 +68,7 @@ function createHarness(options: HarnessOptions = {}) {
 
         if (classIds !== undefined && !classIds.includes(studentClassId)) return null
 
-        return { id: 'participation-1' }
+        return { id: 'participation-1', studentProfile: { classId: studentClassId } }
       },
     },
     studentProfile: {
@@ -138,10 +157,16 @@ function createHarness(options: HarnessOptions = {}) {
       prisma as unknown as PrismaService,
       audit as unknown as AuditService,
     ),
+    prisma,
     assignments,
     history,
     audits,
     assignmentWheres,
+    lockOrder,
+    eventOrder,
+    get transactionCount() {
+      return transactionCount
+    },
   }
 }
 
@@ -173,6 +198,8 @@ describe('SupervisionService', () => {
     expect(harness.audits[0]).toMatchObject({
       action: 'supervision.assignment.create',
       targetId: 'assignment-1',
+      scopeOrgUnitId: 'class-a',
+      after: expect.objectContaining({ batchId: 'batch-1' }),
     })
   })
 
@@ -217,6 +244,11 @@ describe('SupervisionService', () => {
       revocationReason: 'MANUAL',
       reason: '学生主动申请',
     })
+    expect(harness.audits.at(-1)).toMatchObject({
+      action: 'supervision.assignment.revoke',
+      scopeOrgUnitId: 'class-a',
+      after: { batchId: 'batch-1' },
+    })
     expect(harness.assignments).toHaveLength(0)
   })
 
@@ -232,6 +264,11 @@ describe('SupervisionService', () => {
     expect(harness.history[0]).toMatchObject({ revocationReason: 'REASSIGNED' })
     expect(harness.assignments).toHaveLength(1)
     expect(harness.assignments[0]?.teacherProfileId).toBe('teacher-2')
+    expect(harness.audits.at(-1)).toMatchObject({
+      action: 'supervision.assignment.reassign',
+      scopeOrgUnitId: 'class-a',
+      after: expect.objectContaining({ batchId: 'batch-1' }),
+    })
   })
 
   it('撤销不存在的关系返回 404', async () => {
@@ -265,5 +302,44 @@ describe('SupervisionService', () => {
     expect(harness.assignmentWheres[0]).toMatchObject({
       studentProfile: { classId: { in: ['dept-a', 'class-a'] } },
     })
+  })
+
+  it('建立指导关系时在人数统计前锁定教师行，且校验与写入共用同一事务', async () => {
+    await harness.service.assign(baseInput, 'admin-1')
+
+    expect(harness.lockOrder).toEqual(['teacher-1'])
+    expect(harness.eventOrder.indexOf('lock:teacher-1')).toBeLessThan(
+      harness.eventOrder.indexOf('count'),
+    )
+    expect(harness.transactionCount).toBe(1)
+  })
+
+  it('传入外部事务时不另开事务，教师行锁落在同一事务客户端', async () => {
+    await harness.service.assign(baseInput, 'admin-1', harness.prisma as never)
+
+    expect(harness.transactionCount).toBe(0)
+    expect(harness.lockOrder).toEqual(['teacher-1'])
+  })
+
+  it('撤销时锁定教师行后再删当前关系', async () => {
+    const created = await harness.service.assign(baseInput, 'admin-1')
+    harness.lockOrder.length = 0
+
+    await harness.service.revoke(created.id, '学生主动申请', 'admin-1')
+
+    expect(harness.lockOrder).toEqual(['teacher-1'])
+  })
+
+  it('改派时按教师 ID 升序锁定新旧教师且不重复加锁', async () => {
+    const created = await harness.service.assign(baseInput, 'admin-1')
+    harness.lockOrder.length = 0
+
+    await harness.service.reassign(
+      created.id,
+      { teacherProfileId: 'teacher-2', source: 'MANUAL', reason: '教师申请调整' },
+      'admin-1',
+    )
+
+    expect(harness.lockOrder).toEqual(['teacher-1', 'teacher-2'])
   })
 })

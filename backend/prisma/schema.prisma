@@ -683,6 +683,8 @@ model TeacherProfile {
   supervisions       SupervisionAssignment[]        @relation("SupervisionTeacher")
   supervisionHistory SupervisionAssignmentHistory[] @relation("SupervisionHistoryTeacher")
   topics             Topic[]
+  teacherShortlists  TeacherShortlist[]
+  topicPriorities    TeacherTopicPriority[]
 
   @@index([status])
   @@index([updatedById])
@@ -958,6 +960,7 @@ model GraduationBatch {
   supervisions       SupervisionAssignment[]
   supervisionHistory SupervisionAssignmentHistory[]
   topics             Topic[]
+  selectionRounds    SelectionRound[]
 
   @@index([status, academicYear])
   @@index([deletedAt])
@@ -982,6 +985,14 @@ model BatchStudent {
   batch           GraduationBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   studentProfile  StudentProfile  @relation("BatchStudentProfile", fields: [studentProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   sourceImportJob ImportJob?      @relation("BatchStudentSourceJob", fields: [sourceImportJobId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  selectionParticipations SelectionParticipation[]
+  studentPreferences      StudentPreference[]
+  shortlistItems          TeacherShortlistItem[]
+  matchResults            SelectionMatchResult[]
+  exitRecords             SelectionExitRecord[]
+  manualAdjustments       ManualAdjustment[]
+  coordinationDecisions   SelectionCoordinationDecision[]
+  topicAssignments        StudentTopicAssignment[]
 
   /// 同一批次内一个学生只有一条参与关系
   @@unique([batchId, studentProfileId], map: "uk_batch_students_batch_student")
@@ -1187,11 +1198,19 @@ model Topic {
   createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
 
-  batch          GraduationBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  teacherProfile TeacherProfile  @relation(fields: [teacherProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  versions       TopicVersion[]
+  batch           GraduationBatch          @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  teacherProfile  TeacherProfile           @relation(fields: [teacherProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  versions        TopicVersion[]
+  preferenceItems StudentPreferenceItem[]
+  teacherShortlists TeacherShortlist[]
+  topicPriorities   TeacherTopicPriority[]
+  matchResults      SelectionMatchResult[]
+  manualAdjustments ManualAdjustment[]
+  topicAssignments  StudentTopicAssignment[]
 
   @@unique([batchId, code], map: "uk_topics_batch_code")
+  /// 复合外键锚点：供后续 Selection 子表以 (batch_id, topic_id) 引用
+  @@unique([batchId, id], map: "uk_topics_batch_id")
   @@index([batchId, status], map: "idx_topics_batch_status")
   @@index([teacherProfileId, batchId], map: "idx_topics_teacher_batch")
   @@map("topics")
@@ -1226,6 +1245,85 @@ model TopicVersion {
   @@map("topic_versions")
 }
 
+// ========================================
+// 21. Selection P1：选择轮次与参与范围
+// ========================================
+
+/// 参与模式：同一批次/轮次内每名学生仅属于一种
+enum SelectionParticipationMode {
+  BIDIRECTIONAL
+  SELF_SELECTION
+}
+
+enum SelectionParticipationStatus {
+  ACTIVE
+  EXCLUDED
+}
+
+model SelectionRound {
+  id                          String   @id @default(uuid()) @db.Char(36)
+  batchId                     String   @map("batch_id") @db.Char(36)
+  roundNo                     Int      @default(1) @map("round_no")
+
+  /// 五阶段时间：志愿截止 <= 教师开始；自主选题教师处理时限按批次配置
+  preferenceStartAt           DateTime  @map("preference_start_at") @db.DateTime(3)
+  preferenceEndAt             DateTime  @map("preference_end_at") @db.DateTime(3)
+  teacherStartAt              DateTime  @map("teacher_start_at") @db.DateTime(3)
+  teacherEndAt                DateTime  @map("teacher_end_at") @db.DateTime(3)
+  selfSelectTeacherEndAt      DateTime? @map("self_select_teacher_end_at") @db.DateTime(3)
+  coordinationStartAt         DateTime? @map("coordination_start_at") @db.DateTime(3)
+  publishDeadlineAt           DateTime? @map("publish_deadline_at") @db.DateTime(3)
+
+  /// 参与范围显式配置与锁定
+  participationConfiguredAt   DateTime? @map("participation_configured_at") @db.DateTime(3)
+  participationConfiguredById String?   @map("participation_configured_by_id") @db.Char(36)
+  participationLockedAt       DateTime? @map("participation_locked_at") @db.DateTime(3)
+  participationLockedById     String?   @map("participation_locked_by_id") @db.Char(36)
+  publishedAt                 DateTime? @map("published_at") @db.DateTime(3)
+
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  createdById String  @map("created_by_id") @db.Char(36)
+
+  batch          GraduationBatch          @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  participations SelectionParticipation[]
+  preferences    StudentPreference[]
+  teacherShortlists TeacherShortlist[]
+  matchRuns      SelectionMatchRun[]
+  topicPriorities TeacherTopicPriority[]
+  exitRecords    SelectionExitRecord[]
+  manualAdjustments ManualAdjustment[]
+  coordinationDecisions SelectionCoordinationDecision[]
+  topicAssignments StudentTopicAssignment[]
+
+  /// 复合外键锚点：供子表以 (batch_id, round_id) 引用，保证批次一致性
+  @@unique([batchId, id], map: "uk_selection_rounds_batch_id")
+  @@unique([batchId, roundNo], map: "uk_selection_rounds_batch_round")
+  @@index([batchId, participationLockedAt])
+  @@map("selection_rounds")
+}
+
+model SelectionParticipation {
+  id              String                        @id @default(uuid()) @db.Char(36)
+  batchId         String                        @map("batch_id") @db.Char(36)
+  roundId         String                        @map("round_id") @db.Char(36)
+  batchStudentId  String                        @map("batch_student_id") @db.Char(36)
+  mode            SelectionParticipationMode
+  status          SelectionParticipationStatus  @default(ACTIVE)
+  configuredById  String                        @map("configured_by_id") @db.Char(36)
+  configuredAt    DateTime                      @default(now()) @map("configured_at") @db.DateTime(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  round        SelectionRound @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  batchStudent BatchStudent   @relation(fields: [batchId, batchStudentId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// 每名学生在同批次同轮次仅有一种模式，DB 层杜绝双选与自主选题重复参与
+  @@unique([batchId, roundId, batchStudentId], map: "uk_participation_round_student")
+  @@index([batchId, roundId, mode, status], map: "idx_participation_round_mode")
+  @@map("selection_participations")
+}
+
 model TopicReview {
   id             String              @id @default(uuid()) @db.Char(36)
   topicVersionId String              @map("topic_version_id") @db.Char(36)
@@ -1242,4 +1340,375 @@ model TopicReview {
   @@unique([topicVersionId, reviewerUserId], map: "uk_topic_reviews_version_reviewer")
   @@index([reviewerUserId, reviewedAt], map: "idx_topic_reviews_reviewer_time")
   @@map("topic_reviews")
+}
+
+// ========================================
+// 22. Selection P2：学生志愿与风险知情确认
+// ========================================
+
+/// 学生志愿头状态
+enum StudentPreferenceStatus {
+  SUBMITTED
+  LOCKED
+  WITHDRAWN
+}
+
+/// 学生志愿头：每名学生每轮一条当前记录（历史走 History 表）
+model StudentPreference {
+  id                  String                  @id @default(uuid()) @db.Char(36)
+  roundId             String                  @map("round_id") @db.Char(36)
+  batchId             String                  @map("batch_id") @db.Char(36)
+  batchStudentId      String                  @map("batch_student_id") @db.Char(36)
+  status              StudentPreferenceStatus @default(SUBMITTED)
+  version             Int                     @default(1)
+  preferenceCount     Int                     @map("preference_count")
+  riskAcknowledgedAt  DateTime?               @map("risk_acknowledged_at") @db.DateTime(3)
+  riskAcknowledgedById String?                @map("risk_acknowledged_by_id") @db.Char(36)
+  submittedAt         DateTime?               @map("submitted_at") @db.DateTime(3)
+  lockedAt            DateTime?               @map("locked_at") @db.DateTime(3)
+  unlockedAt          DateTime?               @map("unlocked_at") @db.DateTime(3)
+  unlockedById        String?                 @map("unlocked_by_id") @db.Char(36)
+  unlockReason        String?                 @map("unlock_reason") @db.VarChar(500)
+  createdAt           DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  round        SelectionRound            @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  batchStudent BatchStudent              @relation(fields: [batchId, batchStudentId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  items        StudentPreferenceItem[]
+  histories    StudentPreferenceHistory[]
+
+  @@unique([batchId, roundId, batchStudentId], map: "uk_student_preferences_batch_round_student")
+  @@index([batchId, roundId, status], map: "idx_student_preferences_round_status")
+  @@map("student_preferences")
+}
+
+model StudentPreferenceItem {
+  id             String   @id @default(uuid()) @db.Char(36)
+  preferenceId   String   @map("preference_id") @db.Char(36)
+  batchId        String   @map("batch_id") @db.Char(36)
+  roundId        String   @map("round_id") @db.Char(36)
+  batchStudentId String   @map("batch_student_id") @db.Char(36)
+  topicId        String   @map("topic_id") @db.Char(36)
+  priority       Int
+  topicVersion   Int      @map("topic_version")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  preference StudentPreference @relation(fields: [preferenceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  topic      Topic             @relation(fields: [batchId, topicId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([preferenceId, priority], map: "uk_preference_item_priority")
+  @@unique([preferenceId, topicId], map: "uk_preference_item_topic")
+  @@index([roundId, topicId], map: "idx_preference_items_round_topic")
+  @@map("student_preference_items")
+}
+
+/// 只追加：每次提交、撤回、锁定、解锁的快照历史
+model StudentPreferenceHistory {
+  id                 String              @id @default(uuid()) @db.Char(36)
+  preferenceId       String              @map("preference_id") @db.Char(36)
+  batchId            String              @map("batch_id") @db.Char(36)
+  roundId            String              @map("round_id") @db.Char(36)
+  batchStudentId     String              @map("batch_student_id") @db.Char(36)
+  version            Int
+  eventType          String              @map("event_type") @db.VarChar(32)
+  preferenceCount    Int                 @map("preference_count")
+  riskAcknowledgedAt DateTime?           @map("risk_acknowledged_at") @db.DateTime(3)
+  snapshot           Json
+  actorType          AuditActorType       @map("actor_type")
+  actorUserId        String?             @map("actor_user_id") @db.Char(36)
+  reason             String?             @db.VarChar(500)
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  preference StudentPreference @relation(fields: [preferenceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([roundId, batchStudentId, createdAt], map: "idx_pref_history_round_student")
+  @@map("student_preference_history")
+}
+
+// ========================================
+// 23. Selection P3：教师拟接收名单
+// ========================================
+
+/// 名单主体：一个课题在一个轮次中唯一一条；存在即代表教师已保存过名单（允许零明细）
+model TeacherShortlist {
+  id               String   @id @default(uuid()) @db.Char(36)
+  batchId          String   @map("batch_id") @db.Char(36)
+  roundId          String   @map("round_id") @db.Char(36)
+  topicId          String   @map("topic_id") @db.Char(36)
+  teacherProfileId String   @map("teacher_profile_id") @db.Char(36)
+  revision         Int      @default(1)
+  savedAt          DateTime @default(now()) @map("saved_at") @db.DateTime(3)
+  savedById        String   @map("saved_by_id") @db.Char(36)
+  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  round          SelectionRound         @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  topic          Topic                  @relation(fields: [batchId, topicId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  teacherProfile TeacherProfile         @relation(fields: [teacherProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  items          TeacherShortlistItem[]
+
+  @@unique([batchId, roundId, topicId], map: "uk_teacher_shortlists_batch_round_topic")
+  @@index([batchId, roundId, teacherProfileId], map: "idx_shortlists_round_teacher")
+  @@map("teacher_shortlists")
+}
+
+model TeacherShortlistItem {
+  id             String   @id @default(uuid()) @db.Char(36)
+  batchId        String   @map("batch_id") @db.Char(36)
+  roundId        String   @map("round_id") @db.Char(36)
+  topicId        String   @map("topic_id") @db.Char(36)
+  batchStudentId String   @map("batch_student_id") @db.Char(36)
+  rank           Int
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  shortlist    TeacherShortlist @relation(fields: [batchId, roundId, topicId], references: [batchId, roundId, topicId], onDelete: Cascade, onUpdate: Cascade)
+  batchStudent BatchStudent     @relation(fields: [batchId, batchStudentId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([batchId, roundId, topicId, batchStudentId], map: "uk_shortlist_items_student")
+  @@unique([batchId, roundId, topicId, rank], map: "uk_shortlist_items_rank")
+  @@index([batchId, roundId, batchStudentId], map: "idx_shortlist_items_student")
+  @@map("teacher_shortlist_items")
+}
+
+// ========================================
+// 24. Selection P4：匹配快照与结果
+// ========================================
+
+/// 教师显式声明本人课题的跨课题优先级（D1 方案 A）
+model TeacherTopicPriority {
+  id               String   @id @default(uuid()) @db.Char(36)
+  batchId          String   @map("batch_id") @db.Char(36)
+  roundId          String   @map("round_id") @db.Char(36)
+  teacherProfileId String   @map("teacher_profile_id") @db.Char(36)
+  topicId          String   @map("topic_id") @db.Char(36)
+  priority         Int
+  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  round          SelectionRound @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  topic          Topic          @relation(fields: [batchId, topicId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  teacherProfile TeacherProfile @relation(fields: [teacherProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([roundId, teacherProfileId, topicId], map: "uk_topic_priority_round_teacher_topic")
+  @@unique([roundId, teacherProfileId, priority], map: "uk_topic_priority_round_teacher_rank")
+  @@index([batchId, roundId, teacherProfileId], map: "idx_topic_priority_round_teacher")
+  @@map("teacher_topic_priorities")
+}
+
+enum SelectionMatchRunStatus {
+  SUCCEEDED
+  SUPERSEDED
+  FAILED
+}
+
+enum SelectionMatchOutcome {
+  MATCHED
+  UNMATCHED
+  CONFLICT
+}
+
+/// 匹配运行快照：每次运行独立保存输入/输出快照，不直接创建正式分配
+model SelectionMatchRun {
+  id               String                  @id @default(uuid()) @db.Char(36)
+  roundId          String                  @map("round_id") @db.Char(36)
+  batchId          String                  @map("batch_id") @db.Char(36)
+  runNo            Int                     @map("run_no")
+  status           SelectionMatchRunStatus @default(SUCCEEDED)
+  algorithmVersion String                  @map("algorithm_version") @db.VarChar(32)
+  inputHash        String                  @map("input_hash") @db.Char(64)
+  inputSnapshot    Json                    @map("input_snapshot")
+  outputSnapshot   Json                    @map("output_snapshot")
+  statistics       Json
+  triggerType      String                  @map("trigger_type") @db.VarChar(16)
+  triggeredById    String?                 @map("triggered_by_id") @db.Char(36)
+  startedAt        DateTime                @map("started_at") @db.DateTime(3)
+  finishedAt       DateTime?               @map("finished_at") @db.DateTime(3)
+  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  round   SelectionRound      @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  results SelectionMatchResult[]
+
+  @@unique([roundId, runNo], map: "uk_match_runs_round_run_no")
+  @@index([roundId, status, runNo], map: "idx_match_runs_round_status")
+  @@map("selection_match_runs")
+}
+
+model SelectionMatchResult {
+  id                 String                 @id @default(uuid()) @db.Char(36)
+  runId              String                 @map("run_id") @db.Char(36)
+  roundId            String                 @map("round_id") @db.Char(36)
+  batchId            String                 @map("batch_id") @db.Char(36)
+  batchStudentId     String                 @map("batch_student_id") @db.Char(36)
+  topicId            String?                @map("topic_id") @db.Char(36)
+  teacherProfileId   String?                @map("teacher_profile_id") @db.Char(36)
+  outcome            SelectionMatchOutcome
+  studentPriority    Int?                   @map("student_priority")
+  teacherRank        Int?                   @map("teacher_rank")
+  reasonCode         String?                @map("reason_code") @db.VarChar(64)
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  run          SelectionMatchRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  batchStudent BatchStudent      @relation(fields: [batchId, batchStudentId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  topic        Topic?            @relation(fields: [topicId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([runId, batchStudentId], map: "uk_match_results_run_student")
+  @@unique([runId, topicId], map: "uk_match_results_run_topic")
+  @@index([runId, outcome], map: "idx_match_results_run_outcome")
+  @@map("selection_match_results")
+}
+
+// ========================================
+// 25. Selection P5：协调、调剂、退出与统一发布
+// ========================================
+
+enum CoordinationDecisionType {
+  ADOPT_MATCH
+  MANUAL_ASSIGN
+  EXIT_CONFIRMED
+}
+
+enum SelectionExitType {
+  STUDENT_WITHDRAW
+  ADMIN_EXCLUDE
+}
+
+enum SelectionExitStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ManualAdjustmentStatus {
+  PROPOSED
+  STUDENT_CONFIRMED
+  TEACHER_CONFIRMED
+  BOTH_CONFIRMED
+  ADMIN_CONFIRMED
+  REJECTED
+  CANCELLED
+}
+
+enum StudentTopicAssignmentSource {
+  SELECTION
+  SELF_SELECTION
+  MANUAL_ADJUSTMENT
+  IMPORT
+}
+
+model SelectionExitRecord {
+  id            String              @id @default(uuid()) @db.Char(36)
+  batchId       String              @map("batch_id") @db.Char(36)
+  roundId       String              @map("round_id") @db.Char(36)
+  batchStudentId String             @map("batch_student_id") @db.Char(36)
+  exitType      SelectionExitType   @map("exit_type")
+  status        SelectionExitStatus @default(PENDING)
+  reason        String              @db.VarChar(500)
+  requestedById String              @map("requested_by_id") @db.Char(36)
+  approvedById  String?             @map("approved_by_id") @db.Char(36)
+  approvedAt    DateTime?           @map("approved_at") @db.DateTime(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  round        SelectionRound @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  batchStudent BatchStudent   @relation(fields: [batchId, batchStudentId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([batchId, roundId, batchStudentId], map: "uk_exit_records_round_student")
+  @@index([batchId, roundId, status], map: "idx_exit_records_round_status")
+  @@map("selection_exit_records")
+}
+
+model ManualAdjustment {
+  id                   String                 @id @default(uuid()) @db.Char(36)
+  batchId              String                 @map("batch_id") @db.Char(36)
+  roundId              String                 @map("round_id") @db.Char(36)
+  batchStudentId       String                 @map("batch_student_id") @db.Char(36)
+  fromTopicId          String?                @map("from_topic_id") @db.Char(36)
+  toTopicId            String                 @map("to_topic_id") @db.Char(36)
+  targetTeacherProfileId String               @map("target_teacher_profile_id") @db.Char(36)
+  status               ManualAdjustmentStatus @default(PROPOSED)
+  proposedById         String                 @map("proposed_by_id") @db.Char(36)
+  proposedAt           DateTime               @default(now()) @map("proposed_at") @db.DateTime(3)
+  proposedReason       String                 @map("proposed_reason") @db.VarChar(500)
+  studentConfirmedAt   DateTime?              @map("student_confirmed_at") @db.DateTime(3)
+  teacherConfirmedAt   DateTime?              @map("teacher_confirmed_at") @db.DateTime(3)
+  adminConfirmedAt     DateTime?              @map("admin_confirmed_at") @db.DateTime(3)
+  adminConfirmedById   String?                @map("admin_confirmed_by_id") @db.Char(36)
+  rejectReason         String?                @map("reject_reason") @db.VarChar(500)
+  createdAt            DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  round        SelectionRound @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  batchStudent BatchStudent   @relation(fields: [batchId, batchStudentId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  toTopic      Topic          @relation(fields: [batchId, toTopicId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([batchId, roundId, status], map: "idx_adjustments_round_status")
+  @@index([batchId, roundId, batchStudentId], map: "idx_adjustments_round_student")
+  @@map("manual_adjustments")
+}
+
+model SelectionCoordinationDecision {
+  id              String                  @id @default(uuid()) @db.Char(36)
+  batchId         String                  @map("batch_id") @db.Char(36)
+  roundId         String                  @map("round_id") @db.Char(36)
+  batchStudentId  String                  @map("batch_student_id") @db.Char(36)
+  decisionType    CoordinationDecisionType @map("decision_type")
+  topicId         String?                 @map("topic_id") @db.Char(36)
+  resolutionRefId String?                 @map("resolution_ref_id") @db.Char(36)
+  reason          String?                 @db.VarChar(500)
+  decidedById     String                  @map("decided_by_id") @db.Char(36)
+  decidedAt       DateTime                @map("decided_at") @db.DateTime(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  round        SelectionRound @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  batchStudent BatchStudent   @relation(fields: [batchId, batchStudentId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([batchId, roundId, batchStudentId], map: "uk_coordination_round_student")
+  @@index([batchId, roundId, decisionType], map: "idx_coordination_round_type")
+  @@map("selection_coordination_decisions")
+}
+
+model StudentTopicAssignment {
+  id               String                      @id @default(uuid()) @db.Char(36)
+  batchId          String                      @map("batch_id") @db.Char(36)
+  batchStudentId   String                      @map("batch_student_id") @db.Char(36)
+  studentProfileId String                      @map("student_profile_id") @db.Char(36)
+  topicId          String                      @map("topic_id") @db.Char(36)
+  teacherProfileId String                      @map("teacher_profile_id") @db.Char(36)
+  source           StudentTopicAssignmentSource
+  roundId          String                      @map("round_id") @db.Char(36)
+  matchRunId       String?                     @map("match_run_id") @db.Char(36)
+  publishedById    String                      @map("published_by_id") @db.Char(36)
+  effectiveAt      DateTime                    @map("effective_at") @db.DateTime(3)
+  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  round        SelectionRound @relation(fields: [batchId, roundId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  batchStudent BatchStudent   @relation(fields: [batchId, batchStudentId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+  topic        Topic          @relation(fields: [batchId, topicId], references: [batchId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([batchId, batchStudentId], map: "uk_sta_batch_student")
+  @@unique([batchId, topicId], map: "uk_sta_batch_topic")
+  @@index([batchId, teacherProfileId], map: "idx_sta_batch_teacher")
+  @@map("student_topic_assignments")
+}
+
+model StudentTopicAssignmentHistory {
+  id               String                      @id @default(uuid()) @db.Char(36)
+  assignmentId     String                      @map("assignment_id") @db.Char(36)
+  batchId          String                      @map("batch_id") @db.Char(36)
+  batchStudentId   String                      @map("batch_student_id") @db.Char(36)
+  studentProfileId String                      @map("student_profile_id") @db.Char(36)
+  topicId          String                      @map("topic_id") @db.Char(36)
+  teacherProfileId String                      @map("teacher_profile_id") @db.Char(36)
+  source           StudentTopicAssignmentSource
+  effectiveAt      DateTime                    @map("effective_at") @db.DateTime(3)
+  releasedAt       DateTime                    @map("released_at") @db.DateTime(3)
+  releasedById     String?                     @map("released_by_id") @db.Char(36)
+  releaseReason    String                      @map("release_reason") @db.VarChar(255)
+  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([batchStudentId, releasedAt], map: "idx_sta_history_student")
+  @@map("student_topic_assignment_history")
 }

@@ -82,7 +82,13 @@ describe('角色菜单矩阵', () => {
   it('学生角色只有个人入口，不拥有任何管理页面', () => {
     const studentMenus = ROLE_MENU_CODES[RoleCode.STUDENT]
 
-    expect([...studentMenus]).toEqual(['DASHBOARD', 'TOPIC_CENTER', 'MY_PROFILE'])
+    expect([...studentMenus]).toEqual([
+      'DASHBOARD',
+      'TOPIC_CENTER',
+      'SELECTION_PREFERENCE',
+      'SELECTION_ADJUSTMENTS',
+      'MY_PROFILE',
+    ])
 
     for (const managementCode of MANAGEMENT_PAGE_CODES) {
       expect(studentMenus).not.toContain(managementCode)
@@ -96,6 +102,8 @@ describe('角色菜单矩阵', () => {
         'MY_CLASS_DUTIES',
         'TOPIC_CENTER',
         'TOPIC_MY',
+        'SELECTION_APPLICATIONS',
+        'SELECTION_ADJUSTMENTS',
         'MY_PROFILE',
       ],
       [RoleCode.CLASS_COORDINATOR]: ['DASHBOARD', 'MY_CLASSES', 'MY_PROFILE'],

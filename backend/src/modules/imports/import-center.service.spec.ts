@@ -87,7 +87,7 @@ function harness(handler: ImportHandler) {
     saveRowEdits: vi.fn(async () => undefined),
     saveVerdicts: vi.fn(async () => ({ id: 'job-1' })),
   }
-  const audit = { record: vi.fn(async () => ({})) }
+  const audit = { record: vi.fn(async (_input: unknown) => ({})) }
   const files = {
     uploadImportSource: vi.fn(async () => ({
       id: 'file-1',
@@ -163,8 +163,12 @@ describe('ImportCenterService', () => {
     expect(handler.confirm).not.toHaveBeenCalled()
     expect(jobs.createWithRows).toHaveBeenCalledTimes(1)
     expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'import.center.preview' }),
+      expect.objectContaining({
+        action: 'import.center.preview',
+        after: expect.objectContaining({ batchId: null }),
+      }),
     )
+    expect(audit.record.mock.calls[0]?.[0]).not.toHaveProperty('scopeOrgUnitId')
   })
 
   it('确认阶段调用对应业务处理器写入，并标记任务成功', async () => {
@@ -192,8 +196,12 @@ describe('ImportCenterService', () => {
       'import.center.confirm:PERSONNEL_ROSTER',
     )
     expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'import.center.confirm' }),
+      expect.objectContaining({
+        action: 'import.center.confirm',
+        after: expect.objectContaining({ batchId: null }),
+      }),
     )
+    expect(audit.record.mock.calls[0]?.[0]).not.toHaveProperty('scopeOrgUnitId')
   })
 
   it('编辑预览行时保存改动并整批重校验', async () => {

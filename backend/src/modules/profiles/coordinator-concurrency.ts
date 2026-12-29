@@ -1,3 +1,5 @@
+import { NotFoundException } from '@nestjs/common'
+
 import type { Prisma } from '../../../generated/prisma/client.js'
 
 /**
@@ -53,5 +55,33 @@ export async function lockClassRows(
 
   for (const classId of ordered) {
     await tx.$queryRaw`SELECT id FROM organization_units WHERE id = ${classId} FOR UPDATE`
+  }
+}
+
+/**
+ * 教师指导人数并发防护
+ *
+ * 所有会改变教师当前指导人数的写操作（建立、撤销、改派、导入），
+ * 都必须在同一业务事务中、在指导人数统计（当前读）之前调用本方法，
+ * 以保证「加锁 → 统计人数 → 写入」串行化，避免两个事务同时读到旧人数而突破上限。
+ *
+ * 改派涉及原教师与目标教师时必须一次性传入两个 ID：
+ * 去重后按 ID 升序逐行加排他锁，固定顺序可避免双向改派互相死锁。
+ * 禁止使用进程内 Mutex 替代数据库行锁（多实例部署下无效）。
+ */
+export async function lockTeacherProfileRows(
+  tx: Prisma.TransactionClient,
+  teacherProfileIds: string[],
+): Promise<void> {
+  const ordered = [...new Set(teacherProfileIds)].toSorted()
+
+  for (const teacherProfileId of ordered) {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM teacher_profiles WHERE id = ${teacherProfileId} FOR UPDATE
+    `
+
+    if (rows.length !== 1) {
+      throw new NotFoundException('指导教师不存在')
+    }
   }
 }

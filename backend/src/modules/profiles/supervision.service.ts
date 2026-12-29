@@ -17,6 +17,7 @@ import {
   organizationForbidden,
   type OrganizationScope,
 } from '../rbac/authorization/organization-scope.service.js'
+import { lockTeacherProfileRows } from './coordinator-concurrency.js'
 import type {
   AssignSupervisionBody,
   ReassignSupervisionBody,
@@ -26,7 +27,8 @@ import type {
 /** 默认指导人数上限；部署时可用环境变量覆盖 */
 const DEFAULT_MAX_STUDENTS_PER_TEACHER = 10
 
-function maxStudentsPerTeacher(): number {
+/** 导出供 Selection 匹配与发布共用同一教师容量口径 */
+export function maxStudentsPerTeacher(): number {
   const raw = Number(process.env['SUPERVISION_MAX_STUDENTS_PER_TEACHER'])
 
   return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_MAX_STUDENTS_PER_TEACHER
@@ -79,7 +81,8 @@ function assertScopeOrgUnit(
  * - 当前表只保存生效关系，撤销写不可变历史；
  * - 同一学生同一批次只有一名主指导教师；
  * - 改派必须显式撤销旧关系并给出原因，禁止静默覆盖；
- * - 教师指导人数有上限；教师角色本身不依赖是否存在指导关系。
+ * - 教师指导人数有上限，所有人数变更操作都在同一事务中先按 ID 升序锁定 teacher_profiles 行再统计；
+ * - 教师角色本身不依赖是否存在指导关系。
  */
 @Injectable()
 export class SupervisionService {
@@ -98,7 +101,9 @@ export class SupervisionService {
     skipPrimaryConflict = false,
     /** 仅 HTTP 接口传入；导入等内部受信任链路保持原签名 */
     scope?: OrganizationScope,
-  ) {
+    /** 改派已对原/新教师一次性按固定顺序加锁，无需重复加锁 */
+    teacherRowsLocked = false,
+  ): Promise<string | null> {
     if (scope?.kind === 'NONE') {
       throw organizationForbidden('没有可用的指导关系组织范围')
     }
@@ -123,7 +128,7 @@ export class SupervisionService {
     }
     const participation = await client.batchStudent.findFirst({
       where: participationWhere,
-      select: { id: true },
+      select: { id: true, studentProfile: { select: { classId: true } } },
     })
 
     if (!participation) {
@@ -181,13 +186,22 @@ export class SupervisionService {
         throw new ConflictException('该学生在此批次已有主指导教师，请先撤销或走改派流程')
     }
 
-    const count = await client.supervisionAssignment.count({
-      where: { teacherProfileId: input.teacherProfileId, batchId: input.batchId },
-    })
+    // 必须在 count 之前锁定教师行：并发建立/改派/撤销在同一事务内串行化，
+    // 避免两个事务同时读到旧人数而突破教师指导人数上限。
+    if (!teacherRowsLocked) {
+      await lockTeacherProfileRows(client, [input.teacherProfileId])
+    }
+
+    // InnoDB REPEATABLE READ 下普通 SELECT COUNT 使用事务早期快照，
+    // 等待行锁后仍可能读到旧人数；必须用 FOR UPDATE 当前读获取最新已提交计数。
+    const count = await countSupervisionsForUpdate(client, input.teacherProfileId, input.batchId)
 
     if (count >= maxStudentsPerTeacher()) {
       throw new BadRequestException('该教师在本批次指导人数已达上限')
     }
+
+    // 学生所属班级是真实的组织节点，用于审计范围；未分班时返回 null，绝不伪造组织 ID
+    return participation.studentProfile.classId
   }
 
   async assign(
@@ -196,16 +210,19 @@ export class SupervisionService {
     tx?: Prisma.TransactionClient,
     scope?: OrganizationScope,
   ) {
-    const client = tx ?? this.prisma
-    await this.assertAssignable(input, client, false, scope)
-
     const validUntil = input.validUntil ? new Date(input.validUntil) : null
 
     if (validUntil && Number.isNaN(validUntil.getTime())) {
       throw new BadRequestException('指导关系有效期格式不正确')
     }
 
+    // 校验（含教师行锁与人数统计）与写入必须在同一个事务中；
+    // 外部传入 tx 时（如导入确认）直接复用，不另起事务。
+    // 教师行锁放在事务首句，保证后续一致性读的 MVCC 快照在锁释放/获取之后建立。
     const createAssignment = async (db: Prisma.TransactionClient) => {
+      await lockTeacherProfileRows(db, [input.teacherProfileId])
+      const scopeOrgUnitId = await this.assertAssignable(input, db, false, scope, true)
+
       const created = await db.supervisionAssignment.create({
         data: {
           studentProfileId: input.studentProfileId,
@@ -229,7 +246,7 @@ export class SupervisionService {
           action: 'supervision.assignment.create',
           targetType: 'SUPERVISION_ASSIGNMENT',
           targetId: created.id,
-          scopeOrgUnitId: input.batchId,
+          scopeOrgUnitId,
           after: {
             studentProfileId: input.studentProfileId,
             teacherProfileId: input.teacherProfileId,
@@ -293,16 +310,12 @@ export class SupervisionService {
     await tx.supervisionAssignment.delete({ where: { id: assignment.id } })
   }
 
-  /** 按指导关系关联的学生校验范围，写操作不能只凭关系 ID 直接改 */
+  /** 按指导关系关联的学生校验范围；同时返回学生所属班级作为审计组织范围 */
   private async assertAssignmentScope(
     tx: Prisma.TransactionClient,
     assignment: { studentProfileId: string },
     scope?: OrganizationScope,
-  ): Promise<void> {
-    if (!scope) return
-    if (scope.kind === 'NONE') throw organizationForbidden('没有可用的指导关系组织范围')
-    if (scope.kind === 'ALL') return
-
+  ): Promise<string | null> {
     const student = await tx.studentProfile.findUnique({
       where: { id: assignment.studentProfileId },
       select: { classId: true },
@@ -310,7 +323,11 @@ export class SupervisionService {
 
     if (!student) throw new NotFoundException('学生档案不存在')
 
-    assertScopeOrgUnit(scope, student.classId, '该指导关系不在授权范围内')
+    if (scope) {
+      assertScopeOrgUnit(scope, student.classId, '该指导关系不在授权范围内')
+    }
+
+    return student.classId
   }
 
   async revoke(
@@ -337,7 +354,9 @@ export class SupervisionService {
 
       if (!assignment) throw new NotFoundException('指导关系不存在')
 
-      await this.assertAssignmentScope(tx, assignment, scope)
+      const scopeOrgUnitId = await this.assertAssignmentScope(tx, assignment, scope)
+      // 锁定教师行后再撤销：与该教师的并发分配/改派串行化，保证人数统计与历史一致
+      await lockTeacherProfileRows(tx, [assignment.teacherProfileId])
       await this.revokeInTx(tx, assignment, 'MANUAL', reasonText, actorId)
 
       await this.audit.record(
@@ -346,8 +365,9 @@ export class SupervisionService {
           action: 'supervision.assignment.revoke',
           targetType: 'SUPERVISION_ASSIGNMENT',
           targetId: assignmentId,
-          scopeOrgUnitId: assignment.batchId,
+          scopeOrgUnitId,
           reason: reasonText,
+          after: { batchId: assignment.batchId },
         },
         tx,
       )
@@ -381,10 +401,14 @@ export class SupervisionService {
 
       if (!current) throw new NotFoundException('指导关系不存在')
 
-      await this.assertAssignmentScope(tx, current, scope)
+      const scopeOrgUnitId = await this.assertAssignmentScope(tx, current, scope)
       if (current.teacherProfileId === input.teacherProfileId) {
         throw new BadRequestException('新指导教师与原教师相同')
       }
+
+      // 原教师与新教师必须一次性按 ID 升序加锁，避免双向改派互相死锁；
+      // 锁必须在撤销旧关系与人数统计之前获取。
+      await lockTeacherProfileRows(tx, [current.teacherProfileId, input.teacherProfileId])
 
       // 先撤销旧关系再校验新关系；事务保证校验失败时撤销也会回滚
       await this.revokeInTx(tx, current, 'REASSIGNED', input.reason, actorId)
@@ -399,6 +423,7 @@ export class SupervisionService {
         tx,
         true,
         scope,
+        true,
       )
 
       const created = await tx.supervisionAssignment.create({
@@ -427,9 +452,10 @@ export class SupervisionService {
           action: 'supervision.assignment.reassign',
           targetType: 'SUPERVISION_ASSIGNMENT',
           targetId: created.id,
-          scopeOrgUnitId: current.batchId,
+          scopeOrgUnitId,
           reason: input.reason,
           after: {
+            batchId: current.batchId,
             fromTeacherProfileId: current.teacherProfileId,
             toTeacherProfileId: input.teacherProfileId,
           },
@@ -486,4 +512,20 @@ export class SupervisionService {
       () => this.prisma.supervisionAssignmentHistory.count({ where }),
     )
   }
+}
+
+/** 当前读统计教师在本批次的有效指导人数（避免 REPEATABLE READ 快照读到旧值） */
+async function countSupervisionsForUpdate(
+  tx: Prisma.TransactionClient,
+  teacherProfileId: string,
+  batchId: string,
+): Promise<number> {
+  const rows = await tx.$queryRaw<Array<{ count: number | bigint }>>`
+    SELECT COUNT(*) AS count
+    FROM supervision_assignments
+    WHERE teacher_profile_id = ${teacherProfileId} AND batch_id = ${batchId}
+    FOR UPDATE
+  `
+
+  return Number(rows[0]?.count ?? 0)
 }
