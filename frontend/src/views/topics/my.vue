@@ -80,12 +80,10 @@ const { submitting: detailLoading, submit: loadDetail } = useSubmitAction()
 // ——————————————————————————————————————————————
 
 const keyword = ref('')
-const batchId = ref('')
 const statusFilter = ref<TopicStatus | 'ALL'>('ALL')
 
 const filters = (): TopicFilters => ({
   keyword: keyword.value.trim() || undefined,
-  batchId: batchId.value.trim() || undefined,
   status: statusFilter.value === 'ALL' ? undefined : statusFilter.value,
 })
 
@@ -108,13 +106,12 @@ const {
 })
 
 const columns: DataTableColumn[] = [
-  { key: 'code', title: '课题编码', width: '14%' },
-  { key: 'title', title: '课题名称', width: '24%' },
-  { key: 'batchName', title: '所属批次', width: '13%', hideOnMobile: true },
+  { key: 'code', title: '课题编码', width: '16%' },
+  { key: 'title', title: '课题名称', width: '28%' },
   { key: 'status', title: '状态', width: '10%', align: 'center' },
-  { key: 'version', title: '版本', width: '9%', align: 'center' },
-  { key: 'submittedAt', title: '提交时间', width: '13%', hideOnMobile: true },
-  { key: 'actions', title: '操作', width: '30%', align: 'center' },
+  { key: 'version', title: '版本', width: '8%', align: 'center' },
+  { key: 'submittedAt', title: '提交时间', width: '16%', hideOnMobile: true },
+  { key: 'actions', title: '操作', width: '22%', align: 'center' },
 ]
 
 function handleStatusChange(value: unknown): void {
@@ -124,7 +121,6 @@ function handleStatusChange(value: unknown): void {
 
 function handleReset(): void {
   keyword.value = ''
-  batchId.value = ''
   statusFilter.value = 'ALL'
   void search()
 }
@@ -308,14 +304,6 @@ function openDetail(row: TopicListItem): void {
           </button>
         </div>
 
-        <Input
-          :model-value="batchId"
-          class="sm:w-48"
-          placeholder="批次 ID（非编码，可选）"
-          @update:model-value="batchId = String($event)"
-          @keyup.enter="search"
-        />
-
         <Select :model-value="statusFilter" @update:model-value="handleStatusChange">
           <SelectTrigger class="w-full sm:w-[150px]" aria-label="课题状态">
             <SelectValue placeholder="全部状态" />
@@ -353,15 +341,11 @@ function openDetail(row: TopicListItem): void {
         @update:page-size="changePageSize"
       >
         <template #cell-code="{ row }">
-          <span class="font-mono text-xs">{{ row.code }}</span>
+          <span class="block truncate font-mono text-xs" :title="row.code">{{ row.code }}</span>
         </template>
 
         <template #cell-title="{ row }">
-          <span class="font-medium">{{ row.title }}</span>
-        </template>
-
-        <template #cell-batchName="{ row }">
-          <span class="text-muted-foreground">{{ orPlaceholder(row.batchName) }}</span>
+          <span class="block truncate font-medium" :title="row.title">{{ row.title }}</span>
         </template>
 
         <template #cell-status="{ row }">
@@ -377,7 +361,9 @@ function openDetail(row: TopicListItem): void {
         </template>
 
         <template #cell-submittedAt="{ row }">
-          <span class="text-muted-foreground">{{ formatDateTime(row.submittedAt) }}</span>
+          <span class="block truncate whitespace-nowrap text-muted-foreground">
+            {{ formatDateTime(row.submittedAt) }}
+          </span>
         </template>
 
         <template #cell-actions="{ row }">

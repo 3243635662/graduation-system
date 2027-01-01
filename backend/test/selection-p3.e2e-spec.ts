@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 
@@ -295,6 +296,7 @@ describe('双向选择 P3：教师拟接收名单（真实数据库）', () => {
     })
     const pIds = prefs.map((p) => p.id)
 
+    await prisma.auditLog.deleteMany({ where: { scopeOrgUnitId: { in: createdOrgIds } } })
     await prisma.auditLog.deleteMany({
       where: { targetId: { in: [...slIds, ...pIds, roundId] } },
     })
@@ -316,7 +318,9 @@ describe('双向选择 P3：教师拟接收名单（真实数据库）', () => {
     await prisma.userRole.deleteMany({ where: { id: { in: createdUserRoleIds } } })
     await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } })
     for (const orgId of createdOrgIds.toReversed()) {
-      await prisma.organizationUnit.delete({ where: { id: orgId } }).catch(() => undefined)
+      await prisma.organizationUnit.delete({ where: { id: orgId } }).catch((error: unknown) => {
+        console.warn(`[cleanup] 测试组织删除失败 (${orgId})，可能残留脏数据:`, error)
+      })
     }
     await prisma.$disconnect()
   }

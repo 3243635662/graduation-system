@@ -65,13 +65,11 @@ const canOpenReview = computed(() =>
 // ——————————————————————————————————————————————
 
 const keyword = ref('')
-const batchId = ref('')
 /** 课题中心默认只看已发布课题 */
 const statusFilter = ref<TopicStatus | 'ALL'>('PUBLISHED')
 
 const filters = (): TopicFilters => ({
   keyword: keyword.value.trim() || undefined,
-  batchId: batchId.value.trim() || undefined,
   status: statusFilter.value === 'ALL' ? undefined : statusFilter.value,
 })
 
@@ -93,12 +91,11 @@ const {
 })
 
 const columns: DataTableColumn[] = [
-  { key: 'code', title: '课题编码', width: '15%' },
-  { key: 'title', title: '课题名称', width: '27%' },
-  { key: 'batchName', title: '所属批次', width: '14%', hideOnMobile: true },
-  { key: 'teacherName', title: '指导教师', width: '12%', hideOnMobile: true },
+  { key: 'code', title: '课题编码', width: '18%' },
+  { key: 'title', title: '课题名称', width: '32%' },
+  { key: 'teacherName', title: '指导教师', width: '16%', hideOnMobile: true },
   { key: 'status', title: '状态', width: '10%', align: 'center' },
-  { key: 'publishedAt', title: '发布时间', width: '14%', hideOnMobile: true },
+  { key: 'publishedAt', title: '发布时间', width: '16%', hideOnMobile: true },
   { key: 'actions', title: '操作', width: '8%', align: 'center' },
 ]
 
@@ -109,7 +106,6 @@ function handleStatusChange(value: unknown): void {
 
 function handleReset(): void {
   keyword.value = ''
-  batchId.value = ''
   statusFilter.value = 'PUBLISHED'
   void search()
 }
@@ -210,14 +206,6 @@ function openDetail(row: TopicListItem): void {
           </button>
         </div>
 
-        <Input
-          :model-value="batchId"
-          class="sm:w-48"
-          placeholder="批次 ID（非编码，可选）"
-          @update:model-value="batchId = String($event)"
-          @keyup.enter="search"
-        />
-
         <Select :model-value="statusFilter" @update:model-value="handleStatusChange">
           <SelectTrigger class="w-full sm:w-[150px]" aria-label="课题状态">
             <SelectValue placeholder="全部状态" />
@@ -257,19 +245,17 @@ function openDetail(row: TopicListItem): void {
         @row-click="openDetail"
       >
         <template #cell-code="{ row }">
-          <span class="font-mono text-xs">{{ row.code }}</span>
+          <span class="block truncate font-mono text-xs" :title="row.code">{{ row.code }}</span>
         </template>
 
         <template #cell-title="{ row }">
-          <span class="font-medium">{{ row.title }}</span>
-        </template>
-
-        <template #cell-batchName="{ row }">
-          <span class="text-muted-foreground">{{ orPlaceholder(row.batchName) }}</span>
+          <span class="block truncate font-medium" :title="row.title">{{ row.title }}</span>
         </template>
 
         <template #cell-teacherName="{ row }">
-          <span>{{ orPlaceholder(row.teacherName) }}</span>
+          <span class="block truncate" :title="row.teacherName || undefined">
+            {{ orPlaceholder(row.teacherName) }}
+          </span>
         </template>
 
         <template #cell-status="{ row }">
@@ -281,7 +267,9 @@ function openDetail(row: TopicListItem): void {
         </template>
 
         <template #cell-publishedAt="{ row }">
-          <span class="text-muted-foreground">{{ formatDateTime(row.publishedAt) }}</span>
+          <span class="block truncate whitespace-nowrap text-muted-foreground">
+            {{ formatDateTime(row.publishedAt) }}
+          </span>
         </template>
 
         <template #cell-actions="{ row }">
@@ -296,8 +284,7 @@ function openDetail(row: TopicListItem): void {
         <DialogHeader>
           <DialogTitle>{{ topicDetail?.title ?? '课题详情' }}</DialogTitle>
           <DialogDescription v-if="topicDetail">
-            {{ topicDetail.code }} · {{ orPlaceholder(topicDetail.batchName) }} ·
-            {{ orPlaceholder(topicDetail.teacherName) }}
+            {{ topicDetail.code }} · 指导教师：{{ orPlaceholder(topicDetail.teacherName) }}
           </DialogDescription>
         </DialogHeader>
 

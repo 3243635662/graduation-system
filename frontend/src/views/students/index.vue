@@ -119,6 +119,8 @@ const {
   loading: classOptionsLoading,
   error: classOptionsError,
   reload: reloadClassOptions,
+  refreshing: classOptionsRefreshing,
+  refresh: refreshClassOptions,
 } = useOrganizationOptions()
 const { submitting, submit } = useSubmitAction()
 const route = useRoute()
@@ -919,6 +921,12 @@ async function submitStatus(): Promise<void> {
         :loading="refreshing"
         @click="refresh"
       />
+      <RefreshButton
+        v-else
+        :disabled="classOptionsLoading"
+        :loading="classOptionsRefreshing"
+        @click="refreshClassOptions"
+      />
       <Button
         v-if="selectedClass"
         :variant="selectionMode ? 'secondary' : 'outline'"
@@ -1178,8 +1186,12 @@ async function submitStatus(): Promise<void> {
 
     <div v-else class="flex flex-col gap-4">
       <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/25 px-4 py-3"
+        class="flex flex-wrap items-center gap-x-2 gap-y-3 rounded-xl border bg-muted/25 px-4 py-3"
       >
+        <Button variant="ghost" size="sm" @click="returnToClasses">
+          <ArrowLeftIcon data-icon="inline-start" />
+          切换班级
+        </Button>
         <div class="flex min-w-0 items-center gap-3">
           <span
             class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary"
@@ -1192,10 +1204,6 @@ async function submitStatus(): Promise<void> {
           </div>
           <Badge variant="secondary" class="ml-1 shrink-0 font-normal">{{ total }} 条记录</Badge>
         </div>
-        <Button variant="ghost" size="sm" @click="returnToClasses">
-          <ArrowLeftIcon data-icon="inline-start" />
-          切换班级
-        </Button>
       </div>
 
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">

@@ -17,13 +17,25 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { listGraduationBatches } from '@/services/api/graduation-batches.api'
 import { TOPIC_VERSION_STATUS_LABEL } from '@/services/api/topics.api'
+import type { GraduationBatchItem } from '@/services/types/graduation-batch.type'
 import type { CreateTopicInput, TopicDetail, UpdateTopicInput } from '@graduation/shared'
 import { InfoIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { z } from 'zod'
+
+/** 教师可申报课题的批次状态（与后端 OPEN_BATCH_STATUSES 保持一致） */
+const OPEN_BATCH_STATUSES = new Set(['DRAFT', 'UPCOMING', 'ACTIVE'])
 
 /** 空字符串转 undefined，避免给后端传入空的可选字段 */
 function optionalText(value: string): string | undefined {
@@ -71,6 +83,22 @@ function emptyForm(): TopicFormState {
 }
 
 const form = ref<TopicFormState>(emptyForm())
+const batchOptions = ref<GraduationBatchItem[]>([])
+const batchesLoading = ref(false)
+
+async function loadBatchOptions(): Promise<void> {
+  batchesLoading.value = true
+
+  try {
+    const result = await listGraduationBatches({ page: 1, pageSize: 100 })
+    batchOptions.value = result.list.filter((batch) => OPEN_BATCH_STATUSES.has(batch.status))
+  } catch (error) {
+    batchOptions.value = []
+    toast.error(error instanceof Error ? error.message : '加载毕业批次列表失败')
+  } finally {
+    batchesLoading.value = false
+  }
+}
 
 const isEdit = computed(() => props.topic !== null)
 
@@ -112,6 +140,10 @@ watch(
   [open, () => props.topic],
   ([value, topic]) => {
     if (!value) return
+
+    if (!topic) {
+      void loadBatchOptions()
+    }
 
     const version = topic?.versions.find((item) => item.version === topic.currentVersion)
     const next = emptyForm()
@@ -218,15 +250,37 @@ function handleSubmit(): void {
 
           <Field>
             <FieldLabel for="topic-batch"
-              >所属批次 ID <span class="text-destructive">*</span></FieldLabel
+              >所属批次 <span class="text-destructive">*</span></FieldLabel
             >
             <Input
+              v-if="isEdit"
               id="topic-batch"
-              :model-value="form.batchId"
-              :disabled="isEdit"
-              placeholder="填写批次 ID（非批次编码）"
-              @update:model-value="form.batchId = String($event)"
+              :model-value="topic?.batchName || form.batchId"
+              disabled
             />
+            <Select
+              v-else
+              :model-value="form.batchId"
+              :disabled="batchesLoading || batchOptions.length === 0"
+              @update:model-value="(val) => (form.batchId = val ? String(val) : '')"
+            >
+              <SelectTrigger id="topic-batch" class="w-full">
+                <SelectValue
+                  :placeholder="
+                    batchesLoading
+                      ? '正在加载批次…'
+                      : batchOptions.length === 0
+                        ? '暂无可申报的毕业批次'
+                        : '请选择所属批次'
+                  "
+                />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="batch in batchOptions" :key="batch.id" :value="batch.id">
+                  {{ batch.name }}（{{ batch.code }}）
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </Field>
         </FieldGroup>
 

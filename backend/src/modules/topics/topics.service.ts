@@ -68,8 +68,12 @@ interface ReviewRow extends TopicReviewModel {
   reviewer: { realName: string }
 }
 
-interface TopicDetailRow extends TopicListRow {
+interface TopicVersionDetailRow extends TopicVersionModel {
   reviews: ReviewRow[]
+}
+
+interface TopicDetailRow extends Omit<TopicListRow, 'versions'> {
+  versions: TopicVersionDetailRow[]
 }
 
 const TOPIC_DETAIL_INCLUDE = {
@@ -86,18 +90,22 @@ const TOPIC_DETAIL_INCLUDE = {
       },
     },
   },
-  versions: { orderBy: { version: 'asc' } },
-  reviews: {
-    orderBy: { reviewedAt: 'asc' },
-    select: {
-      id: true,
-      topicVersionId: true,
-      reviewerUserId: true,
-      decision: true,
-      comment: true,
-      reviewedAt: true,
-      version: { select: { version: true } },
-      reviewer: { select: { realName: true } },
+  versions: {
+    orderBy: { version: 'asc' },
+    include: {
+      reviews: {
+        orderBy: { reviewedAt: 'asc' },
+        select: {
+          id: true,
+          topicVersionId: true,
+          reviewerUserId: true,
+          decision: true,
+          comment: true,
+          reviewedAt: true,
+          version: { select: { version: true } },
+          reviewer: { select: { realName: true } },
+        },
+      },
     },
   },
 } as const
@@ -630,7 +638,10 @@ export class TopicsService {
     if (!row) throw new NotFoundException('课题不存在')
     assertAdminScope(row, scope)
 
-    return row.reviews.map((item) => this.toReviewItem(item))
+    return row.versions
+      .flatMap((version) => version.reviews ?? [])
+      .toSorted((a, b) => a.reviewedAt.getTime() - b.reviewedAt.getTime())
+      .map((item) => this.toReviewItem(item))
   }
 
   // ---------------------------------------------------------------------------
@@ -892,11 +903,17 @@ export class TopicsService {
       viewer === 'STUDENT'
         ? row.versions.filter((item) => item.version === row.publishedVersion)
         : row.versions
+    const allReviews =
+      viewer === 'STUDENT'
+        ? []
+        : row.versions
+            .flatMap((version) => version.reviews ?? [])
+            .toSorted((a, b) => a.reviewedAt.getTime() - b.reviewedAt.getTime())
 
     return {
       ...this.toItem(row, titleVersion),
       versions: visibleVersions.map((item) => this.toVersionItem(item)),
-      reviews: viewer === 'STUDENT' ? [] : row.reviews.map((item) => this.toReviewItem(item)),
+      reviews: allReviews.map((item) => this.toReviewItem(item)),
     }
   }
 }

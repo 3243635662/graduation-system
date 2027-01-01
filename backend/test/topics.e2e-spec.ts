@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import { PermissionCode } from '@graduation/shared'
 import type { ExecutionContext, INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'

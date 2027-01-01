@@ -190,11 +190,26 @@ async function submitPublish(): Promise<void> {
     description="审查匹配建议、处理未匹配学生，全员明确终态后统一发布正式分配。"
   >
     <template #actions>
-      <Select :model-value="selectedRoundId" class="w-64" @update:model-value="onRoundChange">
+      <Select
+        :model-value="selectedRoundId"
+        :disabled="loading || rounds.length === 0"
+        class="w-64"
+        @update:model-value="onRoundChange"
+      >
         <SelectTrigger size="sm" class="w-64">
-          <SelectValue placeholder="选择轮次" />
+          <SelectValue
+            :placeholder="
+              loading ? '正在加载轮次…' : rounds.length === 0 ? '暂无可选轮次' : '选择轮次'
+            "
+          />
         </SelectTrigger>
         <SelectContent>
+          <div
+            v-if="rounds.length === 0"
+            class="px-3 py-2 text-center text-xs text-muted-foreground"
+          >
+            暂无可选轮次
+          </div>
           <SelectItem v-for="r in rounds" :key="r.id" :value="r.id">
             {{ r.batchName }} · 第 {{ r.roundNo }} 轮
           </SelectItem>

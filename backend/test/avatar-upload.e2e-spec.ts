@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import 'reflect-metadata'
 import { PassThrough } from 'node:stream'
 

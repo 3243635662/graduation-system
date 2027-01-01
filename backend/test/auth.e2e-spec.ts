@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import { API_PREFIX } from '@graduation/shared'
 import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'

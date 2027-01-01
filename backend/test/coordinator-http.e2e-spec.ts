@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import 'dotenv/config'
 import { buildMenuCacheVersionKey } from '@graduation/shared'
 import type { INestApplication } from '@nestjs/common'

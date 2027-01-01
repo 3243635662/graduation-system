@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import 'dotenv/config'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 

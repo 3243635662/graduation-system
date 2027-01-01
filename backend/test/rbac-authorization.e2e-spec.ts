@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import {
   API_PREFIX,
   DEFAULT_MENU_TREE,

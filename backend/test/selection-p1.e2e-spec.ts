@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 

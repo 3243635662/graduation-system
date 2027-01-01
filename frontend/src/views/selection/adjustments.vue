@@ -39,6 +39,8 @@ const lastExit = ref<SelectionExitRecordItem | null>(null)
 
 const exitOpen = ref(false)
 const exitRoundId = ref('')
+const exitRoundLabel = ref('')
+const exitRoundLoading = ref(false)
 const exitReason = ref('')
 
 async function load(): Promise<void> {
@@ -77,13 +79,21 @@ async function submitExit(): Promise<void> {
 
 async function openExit(): Promise<void> {
   exitReason.value = ''
+  exitRoundId.value = ''
+  exitRoundLabel.value = ''
+  exitOpen.value = true
+  exitRoundLoading.value = true
+
   try {
     const pref = await getMyPreference()
     exitRoundId.value = pref.round.id
+    exitRoundLabel.value = `${pref.round.batchName} · 第 ${pref.round.roundNo} 轮`
   } catch {
     exitRoundId.value = ''
+    exitRoundLabel.value = ''
+  } finally {
+    exitRoundLoading.value = false
   }
-  exitOpen.value = true
 }
 </script>
 
@@ -164,25 +174,35 @@ async function openExit(): Promise<void> {
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>申请退出双向选择</DialogTitle>
-          <DialogDescription
-            >需填写当前双向选择轮次 ID
-            与原因，提交后由管理员审批。不参加双选不等于退出毕业批次。</DialogDescription
-          >
+          <DialogDescription>
+            系统将自动定位你当前参与的双向选择轮次，提交后需由管理员审批。不参加双选不等于退出毕业批次。
+          </DialogDescription>
         </DialogHeader>
         <div class="flex flex-col gap-3">
           <Field>
-            <FieldLabel>轮次 ID</FieldLabel>
-            <Input v-model="exitRoundId" placeholder="在「我的志愿」或管理员处获取轮次 ID" />
+            <FieldLabel>当前轮次</FieldLabel>
+            <Input v-if="exitRoundLoading" model-value="正在加载当前轮次…" disabled />
+            <Input v-else-if="exitRoundId" :model-value="exitRoundLabel" disabled />
+            <div
+              v-else
+              class="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
+            >
+              当前未检测到你有可退出的进行中双向选择轮次。
+            </div>
           </Field>
           <Field>
             <FieldLabel>退出原因</FieldLabel>
-            <Input v-model="exitReason" placeholder="必填" />
+            <Input
+              v-model="exitReason"
+              :disabled="!exitRoundId || exitRoundLoading"
+              placeholder="必填"
+            />
           </Field>
         </div>
         <DialogFooter>
           <Button variant="outline" @click="exitOpen = false">取消</Button>
           <Button
-            :disabled="submitting || !exitRoundId.trim() || !exitReason.trim()"
+            :disabled="submitting || exitRoundLoading || !exitRoundId || !exitReason.trim()"
             @click="submitExit"
           >
             提交申请

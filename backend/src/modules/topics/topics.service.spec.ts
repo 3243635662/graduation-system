@@ -163,17 +163,16 @@ function createHarness(initialRoleCodes: string[] = ['TEACHER']) {
     const topicVersions = versions
       .filter((item) => item.topicId === topic.id)
       .toSorted((a, b) => a.version - b.version)
-    const topicReviews = reviews
-      .filter((item) => topicVersions.some((version) => version.id === item.topicVersionId))
-      .map((item) => {
-        const version = topicVersions.find((candidate) => candidate.id === item.topicVersionId)!
-
-        return {
-          ...item,
-          version: { version: version.version },
-          reviewer: { realName: '审核管理员' },
-        }
-      })
+      .map((version) => ({
+        ...version,
+        reviews: reviews
+          .filter((item) => item.topicVersionId === version.id)
+          .map((item) => ({
+            ...item,
+            version: { version: version.version },
+            reviewer: { realName: '审核管理员' },
+          })),
+      }))
 
     return {
       ...topic,
@@ -187,7 +186,6 @@ function createHarness(initialRoleCodes: string[] = ['TEACHER']) {
         },
       },
       versions: topicVersions,
-      reviews: topicReviews,
     }
   }
 

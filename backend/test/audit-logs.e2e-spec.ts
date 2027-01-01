@@ -1,3 +1,4 @@
+import './fixtures/ensure-test-database.js'
 import 'dotenv/config'
 import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
